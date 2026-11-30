@@ -123,14 +123,16 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
   const { user } = useAuth();
   const isGuest = !user;
 
-  // Strictly require is_admin === true for admin room destruction
- const isAdmin = Boolean(user?.isAdmin === true || user?.is_admin === true);
+  // Strictly require isAdmin / is_admin === true for admin room destruction
+  const isAdmin = Boolean(user?.isAdmin === true || user?.is_admin === true);
 
   const isSafeMode = user?.isSafeMode ?? true;
   const canChat = Boolean(user && !isSafeMode && (user.isVerified || isAdmin));
 
   const wsRef = useRef<WebSocket | null>(null);
   const handoffToMatchRef = useRef<boolean>(false);
+  const destroyedRoomCodesRef = useRef<Set<string>>(new Set());
+
   const [starterDecks, setStarterDecks] = useState<SelectableDeck[]>(DEFAULT_STARTER_DECKS);
   const [availableDecks, setAvailableDecks] = useState<SelectableDeck[]>(DEFAULT_STARTER_DECKS);
   const [liveRooms, setLiveRooms] = useState<LobbyRoom[]>([]);
@@ -328,14 +330,18 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
       try {
         const data = JSON.parse(event.data);
         if (data.type === 'ROOMS_LIST' && Array.isArray(data.rooms)) {
-          setLiveRooms(data.rooms);
+          const blocked = destroyedRoomCodesRef.current;
+          setLiveRooms(
+            data.rooms.filter((r: LobbyRoom) => !blocked.has(String(r.code || '').toUpperCase()))
+          );
         } else if (data.type === 'QUEUED') {
           setQueueStatusText(data.message || 'Waiting for opponent...');
         } else if (data.type === 'QUEUE_CANCELLED') {
           setIsSearchingQueue(false);
-		} else if (data.type === 'ADMIN_ROOM_DESTROYED') {
+        } else if (data.type === 'ADMIN_ROOM_DESTROYED') {
           const destroyedCode = String(data.roomCode || '').toUpperCase();
           if (destroyedCode) {
+            destroyedRoomCodesRef.current.add(destroyedCode);
             setLiveRooms((prev) => prev.filter((r) => r.code.toUpperCase() !== destroyedCode));
           }
           socket.send(JSON.stringify({ type: 'GET_ROOMS' }));
@@ -486,7 +492,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
     executeRoomAction(room, action);
   };
 
-const sendAdminDestroyPayload = (socket: WebSocket, code: string) => {
+  const sendAdminDestroyPayload = (socket: WebSocket, code: string) => {
     const token = localStorage.getItem('token') || undefined;
     socket.send(
       JSON.stringify({
@@ -509,6 +515,7 @@ const sendAdminDestroyPayload = (socket: WebSocket, code: string) => {
       return;
     }
 
+    destroyedRoomCodesRef.current.add(code);
     setLiveRooms((prev) => prev.filter((r) => r.code.toUpperCase() !== code));
 
     const currentWs = wsRef.current;
