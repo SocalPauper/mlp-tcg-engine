@@ -12,7 +12,8 @@ interface NavbarProps {
 export default function Navbar({ currentTab, setCurrentTab, onOpenAuth }: NavbarProps) {
   const { user, logout } = useAuth();
 
-  const isAdmin = user && (user.role === 'admin' || user.isSafeMode === false);
+  // Strictly require is_admin === true (never isVerified or isSafeMode === false)
+  const isAdmin = Boolean(user?.is_admin === true);
   const displayPoints = user?.reward_points !== undefined ? user.reward_points : 500;
 
   const statusLabel = user?.isVerified ? 'Verified ✓' : user?.isSafeMode ? 'Safe Mode 🔒' : 'Member';

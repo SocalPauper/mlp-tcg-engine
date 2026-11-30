@@ -216,18 +216,17 @@ export class GameManager {
     return undefined;
   }
 
-  private async verifyAdminAccess(msg: any): Promise<boolean> {
+private async verifyAdminAccess(msg: any): Promise<boolean> {
     if (!msg.token) return false;
     const decoded = verifyJwtToken(String(msg.token));
     if (!decoded?.id) return false;
-    if (decoded.is_admin === true || decoded.role === 'admin') return true;
+    if (decoded.is_admin === true) return true;
     try {
       const { rows } = await pool.query(
-        'SELECT is_admin, role FROM auth.users WHERE id = $1 LIMIT 1',
+        'SELECT is_admin FROM auth.users WHERE id = $1 LIMIT 1',
         [String(decoded.id)]
       );
-      if (rows.length === 0) return false;
-      return Boolean(rows[0].is_admin === true || rows[0].role === 'admin');
+      return Boolean(rows[0]?.is_admin === true);
     } catch {
       return false;
     }

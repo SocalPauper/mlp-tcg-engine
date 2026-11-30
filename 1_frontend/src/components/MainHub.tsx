@@ -122,7 +122,9 @@ const WELCOME_CHAT_MSG: HubChatEntry = {
 export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) {
   const { user } = useAuth();
   const isGuest = !user;
-  const isAdmin = Boolean(user && (user.is_admin === true || user.role === 'admin'));
+
+  // Strictly require is_admin === true for admin room destruction
+  const isAdmin = Boolean(user?.is_admin === true);
 
   const isSafeMode = user?.isSafeMode ?? true;
   const canChat = Boolean(user && !isSafeMode && (user.isVerified || isAdmin));

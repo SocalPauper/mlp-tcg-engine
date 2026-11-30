@@ -371,6 +371,9 @@ function AppContent() {
   };
 
   const handleTabChange = (tab: string) => {
+    if (tab === 'admin' && user?.is_admin !== true) {
+      return;
+    }
     if (activeMatch) {
       handleLeaveMatch();
     }
@@ -498,7 +501,7 @@ function AppContent() {
                   )}
                   {currentTab === 'fanPage' && <FanPageHub currentUser={user} />}
                   {currentTab === 'rules' && <RulesGlossaryTab />}
-                  {currentTab === 'admin' && <AdminPanel />}
+                  {currentTab === 'admin' && (user?.is_admin === true ? <AdminPanel /> : null)}
                 </>
               )
             }
