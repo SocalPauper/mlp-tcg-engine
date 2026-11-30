@@ -4,6 +4,7 @@ import axios from 'axios';
 import { API_BASE_URL } from './config';
 import Navbar from './components/Navbar';
 import MainHub from './components/MainHub';
+import MatchLobbyView, { LobbySnapshot } from './components/MatchLobbyView';
 import GameBoard, { LiveGameState } from './components/GameBoard';
 import StableHub from './components/StableHub';
 import DeckBuilder from './components/DeckBuilder';
@@ -184,6 +185,7 @@ function AppContent() {
   const [activeMatch, setActiveMatch] = useState<{
     ws: WebSocket;
     state: LiveGameState;
+    lobby?: LobbySnapshot;
     seat: '0' | '1' | 'spectator';
     isReconnecting?: boolean;
   } | null>(null);
@@ -194,7 +196,8 @@ function AppContent() {
   const attachMatchSocketHandlers = (
     ws: WebSocket,
     initialState: LiveGameState | null,
-    seat: '0' | '1' | 'spectator'
+    seat: '0' | '1' | 'spectator',
+    initialLobby?: LobbySnapshot
   ) => {
     intentionalLeaveRef.current = false;
 
@@ -217,7 +220,12 @@ function AppContent() {
             ) {
               updateUserPoints(data.state.rewardSummary[activeSeat].newBalance);
             }
-          } else if (data.roomCode && data.sessionToken && (data.seat === '0' || data.seat === '1')) {
+          } else if (
+            data.state.phase !== 'WAITING_FOR_PLAYERS' &&
+            data.roomCode &&
+            data.sessionToken &&
+            (data.seat === '0' || data.seat === '1')
+          ) {
             localStorage.setItem(
               MATCH_SESSION_KEY,
               JSON.stringify({
@@ -231,12 +239,22 @@ function AppContent() {
           setActiveMatch((prev) => ({
             ws,
             state: data.state,
+            lobby: data.lobby || prev?.lobby,
             seat: data.seat || prev?.seat || seat,
             isReconnecting: false,
           }));
+        } else if (data.type === 'ROOM_CLOSED') {
+          intentionalLeaveRef.current = true;
+          localStorage.removeItem(MATCH_SESSION_KEY);
+          setActiveMatch(null);
+          if (data.reason) {
+            alert(data.reason);
+          }
         } else if (data.type === 'RECONNECT_FAILED') {
           localStorage.removeItem(MATCH_SESSION_KEY);
           setActiveMatch(null);
+        } else if (data.type === 'ERROR') {
+          alert(data.message || 'Room error');
         }
       } catch (err) {
         console.error('[MATCH WS ERROR]', err);
@@ -281,7 +299,13 @@ function AppContent() {
     };
 
     if (initialState) {
-      setActiveMatch({ ws, state: initialState, seat, isReconnecting: false });
+      setActiveMatch({
+        ws,
+        state: initialState,
+        lobby: initialLobby,
+        seat,
+        isReconnecting: false,
+      });
     }
   };
 
@@ -313,9 +337,14 @@ function AppContent() {
   const handleMatchJoined = (
     ws: WebSocket,
     initialState: LiveGameState,
-    seat: '0' | '1' | 'spectator'
+    seat: '0' | '1' | 'spectator',
+    initialLobby?: LobbySnapshot
   ) => {
-    if (initialState.roomId && (seat === '0' || seat === '1')) {
+    if (
+      initialState.phase !== 'WAITING_FOR_PLAYERS' &&
+      initialState.roomId &&
+      (seat === '0' || seat === '1')
+    ) {
       const existing = localStorage.getItem(MATCH_SESSION_KEY);
       if (!existing) {
         localStorage.setItem(
@@ -324,7 +353,7 @@ function AppContent() {
         );
       }
     }
-    attachMatchSocketHandlers(ws, initialState, seat);
+    attachMatchSocketHandlers(ws, initialState, seat, initialLobby);
   };
 
   const handleLeaveMatch = () => {
@@ -335,6 +364,7 @@ function AppContent() {
       reconnectTimerRef.current = null;
     }
     if (activeMatch && activeMatch.ws.readyState === WebSocket.OPEN) {
+      activeMatch.ws.send(JSON.stringify({ type: 'LEAVE_ROOM' }));
       activeMatch.ws.close();
     }
     setActiveMatch(null);
@@ -359,6 +389,9 @@ function AppContent() {
     setBuilderConfig({ id: deckId, mode });
   };
 
+  const isInWaitingLobby =
+    activeMatch !== null && activeMatch.state.phase === 'WAITING_FOR_PLAYERS';
+
   return (
     <div className="app-container">
       {!activeMatch && (
@@ -376,13 +409,22 @@ function AppContent() {
             path="*"
             element={
               activeMatch ? (
-                <GameBoard
-                  ws={activeMatch.ws}
-                  gameState={activeMatch.state}
-                  seat={activeMatch.seat}
-                  isReconnecting={activeMatch.isReconnecting}
-                  onLeaveMatch={handleLeaveMatch}
-                />
+                isInWaitingLobby && activeMatch.lobby ? (
+                  <MatchLobbyView
+                    ws={activeMatch.ws}
+                    lobby={activeMatch.lobby}
+                    seat={activeMatch.seat}
+                    onLeaveLobby={handleLeaveMatch}
+                  />
+                ) : (
+                  <GameBoard
+                    ws={activeMatch.ws}
+                    gameState={activeMatch.state}
+                    seat={activeMatch.seat}
+                    isReconnecting={activeMatch.isReconnecting}
+                    onLeaveMatch={handleLeaveMatch}
+                  />
+                )
               ) : (
                 <>
                   {currentTab === 'hub' && (

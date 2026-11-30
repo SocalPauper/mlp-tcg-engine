@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useAuth } from '../App';
 import { API_BASE_URL } from '../config';
 import { LiveGameState } from './GameBoard';
+import { LobbySnapshot } from './MatchLobbyView';
 import './MainHub.css';
 
 interface SelectableDeck {
@@ -18,7 +19,7 @@ interface LobbyRoom {
   host: string;
   mode: 'Casual' | 'Ranked';
   hasPassword: boolean;
-  status: 'Waiting' | 'In-Progress';
+  status: 'Waiting' | 'Lobby Ready' | 'In-Progress';
   allowSpectators: boolean;
   playerCount: number;
 }
@@ -31,7 +32,12 @@ interface HubChatEntry {
 }
 
 interface MainHubProps {
-  onMatchJoined: (ws: WebSocket, state: LiveGameState, seat: '0' | '1' | 'spectator') => void;
+  onMatchJoined: (
+    ws: WebSocket,
+    state: LiveGameState,
+    seat: '0' | '1' | 'spectator',
+    lobby?: LobbySnapshot
+  ) => void;
   onNavigateTab?: (tab: string) => void;
 }
 
@@ -121,6 +127,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
   const canChat = Boolean(user && !isSafeMode && (user.isVerified || user.role === 'admin'));
 
   const wsRef = useRef<WebSocket | null>(null);
+  const handoffToMatchRef = useRef<boolean>(false);
   const [starterDecks, setStarterDecks] = useState<SelectableDeck[]>(DEFAULT_STARTER_DECKS);
   const [availableDecks, setAvailableDecks] = useState<SelectableDeck[]>(DEFAULT_STARTER_DECKS);
   const [liveRooms, setLiveRooms] = useState<LobbyRoom[]>([]);
@@ -140,6 +147,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
   const [privatePassword, setPrivatePassword] = useState('');
   const [allowSpectators, setAllowSpectators] = useState(true);
 
+  const [joinCodeInput, setJoinCodeInput] = useState('');
   const [passwordPromptRoom, setPasswordPromptRoom] = useState<{
     room: LobbyRoom;
     action: 'JOIN' | 'SPECTATE';
@@ -153,8 +161,10 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
   const [customBgUrl, setCustomBgUrl] = useState<string>('');
   const [bgOpacity, setBgOpacity] = useState<number>(1);
 
-  const playerDisplayName =
-    user?.displayName || user?.username || `Pony_${Math.floor(100 + Math.random() * 900)}`;
+  const [playerDisplayName] = useState<string>(
+    () => user?.displayName || user?.username || `Pony_${Math.floor(100 + Math.random() * 900)}`
+  );
+  const activeDisplayName = user?.displayName || user?.username || playerDisplayName;
 
   useEffect(() => {
     if (sessionStorage.getItem('mlp_visit_recorded')) return;
@@ -302,6 +312,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
   }, [isGuest]);
 
   useEffect(() => {
+    handoffToMatchRef.current = false;
     const wsUrl = API_BASE_URL.replace(/^http/, 'ws');
     const socket = new WebSocket(wsUrl);
     wsRef.current = socket;
@@ -317,10 +328,13 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
           setLiveRooms(data.rooms);
         } else if (data.type === 'QUEUED') {
           setQueueStatusText(data.message || 'Waiting for opponent...');
+        } else if (data.type === 'QUEUE_CANCELLED') {
+          setIsSearchingQueue(false);
         } else if (data.type === 'STATE_UPDATE' && data.state) {
+          handoffToMatchRef.current = true;
           setIsSearchingQueue(false);
           setShowQuickPlayStarterModal(false);
-          onMatchJoined(socket, data.state, data.seat);
+          onMatchJoined(socket, data.state, data.seat, data.lobby);
         } else if (data.type === 'ERROR') {
           setIsSearchingQueue(false);
           alert(data.message || 'Matchmaking error');
@@ -338,6 +352,9 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
 
     return () => {
       clearInterval(roomRefreshInterval);
+      if (!handoffToMatchRef.current && socket.readyState === WebSocket.OPEN) {
+        socket.close();
+      }
     };
   }, []);
 
@@ -350,14 +367,16 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
       alert('Please sign in to your account to play Ranked placement & ladder matches!');
       return;
     }
+    const token = localStorage.getItem('token') || undefined;
     setIsSearchingQueue(true);
     setQueueStatusText(`Joining ${modeToUse} queue...`);
     wsRef.current.send(
       JSON.stringify({
         type: 'QUICK_PLAY',
+        token,
         deckId: deckIdToUse,
         mode: modeToUse,
-        username: playerDisplayName,
+        username: activeDisplayName,
         userId: user?.id ? String(user.id) : undefined,
       })
     );
@@ -376,32 +395,56 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
       alert('Connecting to game server... Please try again.');
       return;
     }
-    const code = `priv-${Math.floor(1000 + Math.random() * 9000)}`;
+    const token = localStorage.getItem('token') || undefined;
+    const trimmedPass = privatePassword.trim();
     wsRef.current.send(
       JSON.stringify({
         type: 'CREATE_ROOM',
-        roomCode: code,
-        roomName: privateRoomName.trim() || `${playerDisplayName}'s Private Match`,
+        token,
+        roomName: privateRoomName.trim() || `${activeDisplayName}'s Lobby`,
         mode: matchMode,
-        password: privatePassword.trim() || undefined,
+        isPrivate: Boolean(trimmedPass),
+        password: trimmedPass || undefined,
         allowSpectators,
         deckId: selectedDeck,
-        username: playerDisplayName,
+        username: activeDisplayName,
         userId: user?.id ? String(user.id) : undefined,
       })
     );
   };
 
+  const handleJoinByCode = (e: React.FormEvent) => {
+    e.preventDefault();
+    const code = joinCodeInput.trim().toUpperCase();
+    if (!code) return;
+    executeRoomAction(
+      {
+        code,
+        name: `Room ${code}`,
+        host: 'Host',
+        mode: 'Casual',
+        hasPassword: false,
+        status: 'Waiting',
+        allowSpectators: true,
+        playerCount: 1,
+      },
+      'JOIN',
+      joinPasswordInput.trim()
+    );
+  };
+
   const executeRoomAction = (room: LobbyRoom, action: 'JOIN' | 'SPECTATE', suppliedPass = '') => {
     if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
+    const token = localStorage.getItem('token') || undefined;
     if (action === 'JOIN') {
       wsRef.current.send(
         JSON.stringify({
           type: 'JOIN_ROOM',
+          token,
           roomCode: room.code,
-          password: suppliedPass,
+          password: suppliedPass || undefined,
           deckId: selectedDeck,
-          username: playerDisplayName,
+          username: activeDisplayName,
           userId: user?.id ? String(user.id) : undefined,
         })
       );
@@ -409,8 +452,9 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
       wsRef.current.send(
         JSON.stringify({
           type: 'SPECTATE_ROOM',
+          token,
           roomCode: room.code,
-          password: suppliedPass,
+          password: suppliedPass || undefined,
         })
       );
     }
@@ -600,10 +644,32 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
                 </button>
               </div>
 
+              <form
+                onSubmit={handleJoinByCode}
+                style={{ display: 'flex', gap: '8px', marginBottom: '12px' }}
+              >
+                <input
+                  type="text"
+                  className="hub-input"
+                  placeholder="Enter Room Code (e.g. AB12CD)"
+                  value={joinCodeInput}
+                  onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
+                  maxLength={8}
+                  style={{ padding: '8px 12px', fontSize: '12.5px' }}
+                />
+                <button
+                  type="submit"
+                  className="mlp-cloud-btn secondary small-pill"
+                  style={{ whiteSpace: 'nowrap' }}
+                >
+                  Join Code
+                </button>
+              </form>
+
               {liveRooms.length === 0 ? (
                 <div
                   style={{
-                    padding: '32px 16px',
+                    padding: '28px 16px',
                     textAlign: 'center',
                     color: '#e9d5ff',
                     background: 'rgba(18, 5, 29, 0.5)',
@@ -612,7 +678,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
                     fontSize: '13.5px',
                   }}
                 >
-                  No open or active games right now. Create a match or start Quick Play!
+                  No open or active public lobbies right now. Host a room or start Quick Play!
                 </div>
               ) : (
                 <div className="live-rooms-list">
@@ -624,7 +690,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
                           {room.name}
                         </span>
                         <span className="live-room-sub">
-                          Host: {room.host} • {room.mode} • {room.playerCount}/2 Players
+                          Host: {room.host} • {room.mode} • {room.playerCount}/2 Players • {room.status}
                         </span>
                       </div>
 
@@ -658,19 +724,19 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
             </div>
 
             <div className="cloud-panel">
-              <h3>🔐 Create Private Match</h3>
+              <h3>🔐 Host Custom / Private Lobby</h3>
               <form className="private-match-form" onSubmit={handleCreatePrivateMatch}>
                 <input
                   type="text"
                   className="hub-input"
-                  placeholder="Room Title (e.g., Friendship Duel)"
+                  placeholder="Lobby Title (e.g., Friendship Duel)"
                   value={privateRoomName}
                   onChange={(e) => setPrivateRoomName(e.target.value)}
                 />
                 <input
                   type="password"
                   className="hub-input"
-                  placeholder="Room Password (optional)"
+                  placeholder="Password (leave blank for public lobby)"
                   value={privatePassword}
                   onChange={(e) => setPrivatePassword(e.target.value)}
                 />
@@ -683,7 +749,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
                   />
                 </label>
                 <button type="submit" className="mlp-cloud-btn" style={{ padding: '12px 20px', fontSize: '14.5px' }}>
-                  ✨ Host Private Room
+                  ✨ Create Waiting Lobby
                 </button>
               </form>
             </div>
