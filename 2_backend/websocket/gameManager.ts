@@ -218,9 +218,9 @@ export class GameManager {
 
 private async verifyAdminAccess(msg: any): Promise<boolean> {
     if (!msg.token) return false;
-    const decoded = verifyJwtToken(String(msg.token));
+    const decoded = verifyJwtToken(String(msg.token)) as any;
     if (!decoded?.id) return false;
-    if (decoded.is_admin === true) return true;
+    if (decoded.isAdmin === true || decoded.is_admin === true) return true;
     try {
       const { rows } = await pool.query(
         'SELECT is_admin FROM auth.users WHERE id = $1 LIMIT 1',

@@ -19,6 +19,7 @@ router.get('/me', authenticateToken, async (req: AuthenticatedRequest, res) => {
     if (result.rows.length === 0) return res.status(404).json({ success: false });
 
     const user = result.rows[0];
+    const adminFlag = Boolean(user.is_admin === true);
     return res.json({
       success: true,
       user: {
@@ -26,9 +27,10 @@ router.get('/me', authenticateToken, async (req: AuthenticatedRequest, res) => {
         username: user.username,
         displayName: user.display_name,
         email: user.email,
-        isSafeMode: user.is_safe_mode,
-        isVerified: user.is_verified,
-        isAdmin: user.is_admin,
+        isSafeMode: Boolean(user.is_safe_mode),
+        isVerified: Boolean(user.is_verified),
+        isAdmin: adminFlag,
+        is_admin: adminFlag,
         reward_points: user.reward_points ?? 500,
         win_streak: user.win_streak ?? 0,
       },
@@ -103,7 +105,6 @@ router.post('/register', async (req, res) => {
 
     const newUser = insertResult.rows[0];
 
-    // Seed starter collection: 4x playset (1x for Mane Characters) of C, U, R, SPR, SD01*, & Everyday scenes
     await client.query(
       `INSERT INTO auth.user_cards (user_id, card_id, quantity, user_alerted)
        SELECT $1, id,
@@ -122,7 +123,7 @@ router.post('/register', async (req, res) => {
       {
         id: newUser.id,
         username: newUser.username,
-        isSafeMode: newUser.is_safe_mode,
+        isSafeMode: Boolean(newUser.is_safe_mode),
         isVerifiedAdult: false,
         isAdmin: false,
       },
@@ -149,9 +150,10 @@ router.post('/register', async (req, res) => {
         username: newUser.username,
         displayName: newUser.display_name,
         email: newUser.email,
-        isSafeMode: newUser.is_safe_mode,
-        isVerified: newUser.is_verified,
-        isAdmin: newUser.is_admin,
+        isSafeMode: Boolean(newUser.is_safe_mode),
+        isVerified: Boolean(newUser.is_verified),
+        isAdmin: false,
+        is_admin: false,
         reward_points: newUser.reward_points ?? 500,
       },
     });
@@ -194,13 +196,15 @@ router.post('/login', async (req, res) => {
       currentSafeMode = false;
     }
 
+    const adminFlag = Boolean(user.is_admin === true);
+
     const token = jwt.sign(
       {
         id: user.id,
         username: user.username,
-        isSafeMode: currentSafeMode,
-        isVerifiedAdult: user.is_verified_adult,
-        isAdmin: user.is_admin,
+        isSafeMode: Boolean(currentSafeMode),
+        isVerifiedAdult: Boolean(user.is_verified_adult),
+        isAdmin: adminFlag,
       },
       JWT_SECRET,
       { expiresIn: '7d' }
@@ -215,9 +219,10 @@ router.post('/login', async (req, res) => {
         username: user.username,
         displayName: user.display_name,
         email: user.email,
-        isSafeMode: currentSafeMode,
-        isVerified: user.is_verified,
-        isAdmin: user.is_admin,
+        isSafeMode: Boolean(currentSafeMode),
+        isVerified: Boolean(user.is_verified),
+        isAdmin: adminFlag,
+        is_admin: adminFlag,
         reward_points: user.reward_points ?? 500,
       },
     });

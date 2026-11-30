@@ -124,7 +124,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
   const isGuest = !user;
 
   // Strictly require is_admin === true for admin room destruction
-  const isAdmin = Boolean(user?.is_admin === true);
+ const isAdmin = Boolean(user?.isAdmin === true || user?.is_admin === true);
 
   const isSafeMode = user?.isSafeMode ?? true;
   const canChat = Boolean(user && !isSafeMode && (user.isVerified || isAdmin));

@@ -5,6 +5,7 @@ import { authenticateToken, AuthenticatedRequest } from '../middleware/authMiddl
 const router = express.Router();
 
 const STATS_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour cache to keep DB overhead minimal
+const MAX_POINT_DELTA = 1_000_000;
 
 interface CachedStatsPayload {
   computedAt: number;
@@ -22,39 +23,6 @@ interface CachedStatsPayload {
 }
 
 let statsCache: CachedStatsPayload | null = null;
-let schemasEnsured = false;
-
-async function ensureAdminTables() {
-  if (schemasEnsured) return;
-  await pool.query(`
-    CREATE SCHEMA IF NOT EXISTS game;
-    CREATE TABLE IF NOT EXISTS game.global_announcements (
-      id SERIAL PRIMARY KEY,
-      message TEXT NOT NULL,
-      updated_by VARCHAR(100) DEFAULT 'admin',
-      created_at TIMESTAMPTZ DEFAULT NOW(),
-      updated_at TIMESTAMPTZ DEFAULT NOW()
-    );
-    CREATE TABLE IF NOT EXISTS game.chat_messages (
-      id SERIAL PRIMARY KEY,
-      channel VARCHAR(30) NOT NULL DEFAULT 'HUB',
-      author_id VARCHAR(100),
-      author_name VARCHAR(120) NOT NULL,
-      content TEXT NOT NULL,
-      is_censored BOOLEAN DEFAULT FALSE,
-      created_at TIMESTAMPTZ DEFAULT NOW()
-    );
-    CREATE TABLE IF NOT EXISTS game.site_metrics (
-      metric_key VARCHAR(80) PRIMARY KEY,
-      metric_value BIGINT NOT NULL DEFAULT 0,
-      updated_at TIMESTAMPTZ DEFAULT NOW()
-    );
-    INSERT INTO game.site_metrics (metric_key, metric_value)
-    VALUES ('total_visits', 0)
-    ON CONFLICT (metric_key) DO NOTHING;
-  `);
-  schemasEnsured = true;
-}
 
 const requireAdmin = async (
   req: AuthenticatedRequest,
@@ -62,49 +30,54 @@ const requireAdmin = async (
   next: express.NextFunction
 ) => {
   const userId = req.user?.id;
-  if (!userId) return res.status(401).json({ error: 'Unauthorized: No user ID in token' });
+  if (!userId) {
+    return res.status(401).json({ success: false, error: 'Unauthorized: No user ID in token' });
+  }
 
   try {
     const { rows } = await pool.query(
-      'SELECT id, username, is_admin FROM auth.users WHERE id = $1',
+      'SELECT id, username, is_admin FROM auth.users WHERE id = $1 LIMIT 1',
       [userId]
     );
     if (rows.length === 0) {
-      return res.status(403).json({ error: 'Forbidden: User record not found' });
+      return res.status(403).json({ success: false, error: 'Forbidden: User record not found' });
     }
-    const userRow = rows[0];
-    if (!userRow.is_admin && userRow.username !== 'BigMeatyPawz') {
-      return res.status(403).json({ error: 'Forbidden: Admin privileges required' });
+    if (rows[0].is_admin !== true) {
+      return res.status(403).json({ success: false, error: 'Forbidden: Admin privileges required' });
     }
     next();
   } catch (err: any) {
     console.error('[ADMIN AUTH ERROR]', err.message);
-    res.status(500).json({ error: err.message });
+    return res.status(500).json({ success: false, error: 'Authorization check failed' });
   }
 };
+
+function normalizeChannel(rawChannel: unknown): 'HUB' | 'FAN_PAGE' {
+  return String(rawChannel || 'HUB').toUpperCase() === 'FAN_PAGE' ? 'FAN_PAGE' : 'HUB';
+}
 
 // Public lightweight visit incrementer
 router.post('/visit', async (_req, res) => {
   try {
-    await ensureAdminTables();
     const { rows } = await pool.query(
-      `UPDATE game.site_metrics
-       SET metric_value = metric_value + 1, updated_at = NOW()
-       WHERE metric_key = 'total_visits'
+      `INSERT INTO game.site_metrics (metric_key, metric_value, updated_at)
+       VALUES ('total_visits', 1, NOW())
+       ON CONFLICT (metric_key)
+       DO UPDATE SET metric_value = game.site_metrics.metric_value + 1,
+                     updated_at = NOW()
        RETURNING metric_value`
     );
-    res.json({ success: true, totalWebsiteVisits: Number(rows[0]?.metric_value || 0) });
+    return res.json({ success: true, totalWebsiteVisits: Number(rows[0]?.metric_value || 0) });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+    console.error('[VISIT METRIC ERROR]', err.message);
+    return res.status(500).json({ success: false, error: 'Unable to record visit' });
   }
 });
 
 // Public/non-admin chat feed reader so MainHub & Fan Page users see censored/deleted updates
 router.get('/chat/feed', async (req, res) => {
   try {
-    await ensureAdminTables();
-    const channelParam = String(req.query.channel || 'HUB').toUpperCase();
-    const channel = channelParam === 'FAN_PAGE' ? 'FAN_PAGE' : 'HUB';
+    const channel = normalizeChannel(req.query.channel);
 
     const { rows } = await pool.query(
       `SELECT id,
@@ -123,32 +96,34 @@ router.get('/chat/feed', async (req, res) => {
     return res.json({ success: true, messages: rows });
   } catch (err: any) {
     console.error('[CHAT FEED GET ERROR]', err.message);
-    return res.status(500).json({ success: false, error: err.message });
+    return res.status(500).json({ success: false, error: 'Unable to load chat feed' });
   }
 });
 
 // Post a chat message to HUB or FAN_PAGE (any non-safe-mode authenticated user)
 router.post('/chat-messages', authenticateToken, async (req: AuthenticatedRequest, res) => {
   try {
-    await ensureAdminTables();
     const userId = req.user?.id;
-    if (!userId) return res.status(401).json({ success: false, error: 'Unauthorized' });
+    if (!userId) {
+      return res.status(401).json({ success: false, error: 'Unauthorized' });
+    }
 
     const { rows: uRows } = await pool.query(
-      'SELECT id, username, display_name, is_safe_mode FROM auth.users WHERE id = $1',
+      'SELECT id, username, display_name, is_safe_mode FROM auth.users WHERE id = $1 LIMIT 1',
       [userId]
     );
-    if (uRows.length === 0 || uRows[0].is_safe_mode) {
+    if (uRows.length === 0 || uRows[0].is_safe_mode === true) {
       return res.status(403).json({ success: false, error: 'Account cannot post in chat' });
     }
 
-    const channel =
-      String(req.body?.channel || 'HUB').toUpperCase() === 'FAN_PAGE' ? 'FAN_PAGE' : 'HUB';
+    const channel = normalizeChannel(req.body?.channel);
     const content = String(req.body?.content || '').trim().slice(0, 1000);
-    if (!content) return res.status(400).json({ success: false, error: 'Message required' });
+    if (!content) {
+      return res.status(400).json({ success: false, error: 'Message required' });
+    }
 
     const authorName = String(
-      req.body?.authorName || uRows[0].display_name || uRows[0].username || 'Duelist'
+      uRows[0].display_name || uRows[0].username || 'Duelist'
     ).slice(0, 120);
 
     const { rows } = await pool.query(
@@ -167,7 +142,7 @@ router.post('/chat-messages', authenticateToken, async (req: AuthenticatedReques
     return res.json({ success: true, message: rows[0] });
   } catch (err: any) {
     console.error('[CHAT POST ERROR]', err.message);
-    return res.status(500).json({ success: false, error: err.message });
+    return res.status(500).json({ success: false, error: 'Unable to post chat message' });
   }
 });
 
@@ -181,8 +156,6 @@ router.get('/stats', authenticateToken, requireAdmin, async (req, res) => {
   }
 
   try {
-    await ensureAdminTables();
-
     const usersTotalRes = await pool.query(`SELECT COUNT(*)::int AS total FROM auth.users`);
     const usersTodayRes = await pool.query(
       `SELECT COUNT(*)::int AS today FROM auth.users WHERE created_at >= CURRENT_DATE`
@@ -225,7 +198,7 @@ router.get('/stats', authenticateToken, requireAdmin, async (req, res) => {
     }
 
     const visitsRes = await pool.query(
-      `SELECT metric_value FROM game.site_metrics WHERE metric_key = 'total_visits'`
+      `SELECT metric_value FROM game.site_metrics WHERE metric_key = 'total_visits' LIMIT 1`
     );
     const totalWebsiteVisits = Number(visitsRes.rows[0]?.metric_value || 0);
 
@@ -245,14 +218,13 @@ router.get('/stats', authenticateToken, requireAdmin, async (req, res) => {
     return res.json({ success: true, stats: payload, fromCache: false });
   } catch (err: any) {
     console.error('[ADMIN STATS ERROR]', err.message);
-    return res.status(500).json({ success: false, error: err.message });
+    return res.status(500).json({ success: false, error: 'Unable to load site statistics' });
   }
 });
 
 // Global Announcements: List, Create, Edit, Delete
 router.get('/announcements', authenticateToken, requireAdmin, async (_req, res) => {
   try {
-    await ensureAdminTables();
     let { rows } = await pool.query(
       `SELECT id,
               message,
@@ -290,15 +262,14 @@ router.get('/announcements', authenticateToken, requireAdmin, async (_req, res) 
     return res.json({ success: true, announcements: rows });
   } catch (err: any) {
     console.error('[ADMIN ANNOUNCEMENTS GET ERROR]', err.message);
-    return res.status(500).json({ success: false, error: err.message });
+    return res.status(500).json({ success: false, error: 'Unable to load announcements' });
   }
 });
 
 router.post('/announcements', authenticateToken, requireAdmin, async (req: AuthenticatedRequest, res) => {
   try {
-    await ensureAdminTables();
-    const message = String(req.body?.message || '').trim();
-    const updatedBy = String(req.body?.updatedBy || req.user?.username || 'admin').slice(0, 80);
+    const message = String(req.body?.message || '').trim().slice(0, 1000);
+    const updatedBy = String(req.user?.username || 'admin').slice(0, 80);
     if (!message) {
       return res.status(400).json({ success: false, error: 'Announcement message is required' });
     }
@@ -327,18 +298,17 @@ router.post('/announcements', authenticateToken, requireAdmin, async (req: Authe
     return res.json({ success: true, announcement: rows[0] });
   } catch (err: any) {
     console.error('[ADMIN ANNOUNCEMENTS POST ERROR]', err.message);
-    return res.status(500).json({ success: false, error: err.message });
+    return res.status(500).json({ success: false, error: 'Unable to create announcement' });
   }
 });
 
 router.patch('/announcements/:id', authenticateToken, requireAdmin, async (req: AuthenticatedRequest, res) => {
   try {
-    await ensureAdminTables();
     const id = Number(req.params.id);
-    const message = String(req.body?.message || '').trim();
-    const updatedBy = String(req.body?.updatedBy || req.user?.username || 'admin').slice(0, 80);
+    const message = String(req.body?.message || '').trim().slice(0, 1000);
+    const updatedBy = String(req.user?.username || 'admin').slice(0, 80);
 
-    if (!Number.isInteger(id) || !message) {
+    if (!Number.isInteger(id) || id <= 0 || !message) {
       return res.status(400).json({ success: false, error: 'Valid announcement ID and message required' });
     }
 
@@ -371,15 +341,14 @@ router.patch('/announcements/:id', authenticateToken, requireAdmin, async (req: 
     return res.json({ success: true, announcement: rows[0] });
   } catch (err: any) {
     console.error('[ADMIN ANNOUNCEMENTS PATCH ERROR]', err.message);
-    return res.status(500).json({ success: false, error: err.message });
+    return res.status(500).json({ success: false, error: 'Unable to update announcement' });
   }
 });
 
 router.delete('/announcements/:id', authenticateToken, requireAdmin, async (req, res) => {
   try {
-    await ensureAdminTables();
     const id = Number(req.params.id);
-    if (!Number.isInteger(id)) {
+    if (!Number.isInteger(id) || id <= 0) {
       return res.status(400).json({ success: false, error: 'Invalid announcement ID' });
     }
 
@@ -400,50 +369,62 @@ router.delete('/announcements/:id', authenticateToken, requireAdmin, async (req,
     return res.json({ success: true });
   } catch (err: any) {
     console.error('[ADMIN ANNOUNCEMENTS DELETE ERROR]', err.message);
-    return res.status(500).json({ success: false, error: err.message });
+    return res.status(500).json({ success: false, error: 'Unable to delete announcement' });
   }
 });
 
 // Chat Moderation (Main Hub & Fan Page)
 router.get('/chat-messages', authenticateToken, requireAdmin, async (req, res) => {
   try {
-    await ensureAdminTables();
-    const channel = String(req.query.channel || 'ALL').toUpperCase();
+    const channelParam = String(req.query.channel || 'ALL').toUpperCase();
 
-    let query = `
-      SELECT id,
-             channel,
-             author_id AS "authorId",
-             author_name AS "authorName",
-             content,
-             is_censored AS "isCensored",
-             created_at AS "createdAt"
-      FROM game.chat_messages
-    `;
-    const params: any[] = [];
-    if (channel === 'HUB' || channel === 'FAN_PAGE') {
-      query += ` WHERE UPPER(channel) = $1`;
-      params.push(channel);
+    if (channelParam === 'HUB' || channelParam === 'FAN_PAGE') {
+      const { rows } = await pool.query(
+        `SELECT id,
+                channel,
+                author_id AS "authorId",
+                author_name AS "authorName",
+                content,
+                is_censored AS "isCensored",
+                created_at AS "createdAt"
+         FROM game.chat_messages
+         WHERE UPPER(channel) = $1
+         ORDER BY created_at DESC
+         LIMIT 100`,
+        [channelParam]
+      );
+      return res.json({ success: true, messages: rows });
     }
-    query += ` ORDER BY created_at DESC LIMIT 100`;
 
-    const { rows } = await pool.query(query, params);
+    const { rows } = await pool.query(
+      `SELECT id,
+              channel,
+              author_id AS "authorId",
+              author_name AS "authorName",
+              content,
+              is_censored AS "isCensored",
+              created_at AS "createdAt"
+       FROM game.chat_messages
+       ORDER BY created_at DESC
+       LIMIT 100`
+    );
     return res.json({ success: true, messages: rows });
   } catch (err: any) {
     console.error('[ADMIN CHAT GET ERROR]', err.message);
-    return res.status(500).json({ success: false, error: err.message });
+    return res.status(500).json({ success: false, error: 'Unable to load chat messages' });
   }
 });
 
 router.patch('/chat-messages/:id/censor', authenticateToken, requireAdmin, async (req, res) => {
   try {
-    await ensureAdminTables();
     const id = Number(req.params.id);
-    if (!Number.isInteger(id)) {
+    if (!Number.isInteger(id) || id <= 0) {
       return res.status(400).json({ success: false, error: 'Invalid message ID' });
     }
 
-    const replacement = String(req.body?.replacement || '[Message censored by moderator]').trim();
+    const replacement = String(req.body?.replacement || '[Message censored by moderator]')
+      .trim()
+      .slice(0, 500);
 
     const { rows } = await pool.query(
       `UPDATE game.chat_messages
@@ -466,15 +447,14 @@ router.patch('/chat-messages/:id/censor', authenticateToken, requireAdmin, async
     return res.json({ success: true, message: rows[0] });
   } catch (err: any) {
     console.error('[ADMIN CHAT CENSOR ERROR]', err.message);
-    return res.status(500).json({ success: false, error: err.message });
+    return res.status(500).json({ success: false, error: 'Unable to censor message' });
   }
 });
 
 router.delete('/chat-messages/:id', authenticateToken, requireAdmin, async (req, res) => {
   try {
-    await ensureAdminTables();
     const id = Number(req.params.id);
-    if (!Number.isInteger(id)) {
+    if (!Number.isInteger(id) || id <= 0) {
       return res.status(400).json({ success: false, error: 'Invalid message ID' });
     }
 
@@ -482,7 +462,7 @@ router.delete('/chat-messages/:id', authenticateToken, requireAdmin, async (req,
     return res.json({ success: true });
   } catch (err: any) {
     console.error('[ADMIN CHAT DELETE ERROR]', err.message);
-    return res.status(500).json({ success: false, error: err.message });
+    return res.status(500).json({ success: false, error: 'Unable to delete chat message' });
   }
 });
 
@@ -504,8 +484,8 @@ router.post('/seed-meta-decks', authenticateToken, requireAdmin, async (req, res
     const unknownIds = new Set<string>();
 
     for (const item of decksInput) {
-      const name = String(item.name || '').trim();
-      const author = String(item.author || 'Equestria Meta Archive').trim();
+      const name = String(item?.name || '').trim().slice(0, 120);
+      const author = String(item?.author || 'Equestria Meta Archive').trim().slice(0, 120);
       if (!name) continue;
 
       const slug = `meta-${name
@@ -514,14 +494,14 @@ router.post('/seed-meta-decks', authenticateToken, requireAdmin, async (req, res
         .replace(/^-|-$/g, '')
         .slice(0, 48)}`;
 
-      let maneId: string | null = item.mane_character
+      let maneId: string | null = item?.mane_character
         ? String(item.mane_character).trim().toUpperCase()
         : null;
       const storyDeck: string[] = [];
       const sceneDeck: string[] = [];
       const mainDeck: string[] = [];
 
-      if (typeof item.decklistText === 'string') {
+      if (typeof item?.decklistText === 'string') {
         const lines = item.decklistText.split(/\r?\n/);
         for (const rawLine of lines) {
           const match = rawLine.trim().match(/^(\d+)\s*x?\s+([※A-Za-z0-9_-]+)/i);
@@ -546,9 +526,9 @@ router.post('/seed-meta-decks', authenticateToken, requireAdmin, async (req, res
           }
         }
       } else {
-        if (Array.isArray(item.story_deck)) storyDeck.push(...item.story_deck);
-        if (Array.isArray(item.scene_deck)) sceneDeck.push(...item.scene_deck);
-        if (Array.isArray(item.main_deck)) mainDeck.push(...item.main_deck);
+        if (Array.isArray(item?.story_deck)) storyDeck.push(...item.story_deck);
+        if (Array.isArray(item?.scene_deck)) sceneDeck.push(...item.scene_deck);
+        if (Array.isArray(item?.main_deck)) mainDeck.push(...item.main_deck);
       }
 
       await pool.query(
@@ -583,69 +563,86 @@ router.post('/seed-meta-decks', authenticateToken, requireAdmin, async (req, res
     });
   } catch (err: any) {
     console.error('[SEED META DECKS ERROR]', err.message);
-    return res.status(500).json({ success: false, error: err.message });
+    return res.status(500).json({ success: false, error: 'Unable to seed meta decks' });
   }
 });
 
 // 1. Search or list users from auth.users
 router.get('/users', authenticateToken, requireAdmin, async (req: AuthenticatedRequest, res) => {
-  const search = String(req.query.search || '').trim();
+  const search = String(req.query.search || '').trim().slice(0, 100);
   try {
-    let query = `
-      SELECT id, username, COALESCE(display_name, username) as display_name, email, COALESCE(reward_points, 0) as reward_points, created_at 
-      FROM auth.users
-    `;
-    let params: any[] = [];
-
     if (search) {
-      query += ` WHERE username ILIKE $1 OR COALESCE(display_name, '') ILIKE $1 OR COALESCE(email, '') ILIKE $1`; params.push(`\%${search}%`);
+      const pattern = `%${search}%`;
+      const { rows } = await pool.query(
+        `SELECT id, username, COALESCE(display_name, username) AS display_name, email, COALESCE(reward_points, 0) AS reward_points, created_at
+         FROM auth.users
+         WHERE username ILIKE $1 OR COALESCE(display_name, '') ILIKE $1 OR COALESCE(email, '') ILIKE $1
+         ORDER BY created_at DESC
+         LIMIT 50`,
+        [pattern]
+      );
+      return res.json({ success: true, users: rows });
     }
-    query += ` ORDER BY created_at DESC LIMIT 50`;
 
-    const { rows } = await pool.query(query, params);
-    res.json({ success: true, users: rows });
+    const { rows } = await pool.query(
+      `SELECT id, username, COALESCE(display_name, username) AS display_name, email, COALESCE(reward_points, 0) AS reward_points, created_at
+       FROM auth.users
+       ORDER BY created_at DESC
+       LIMIT 50`
+    );
+    return res.json({ success: true, users: rows });
   } catch (err: any) {
-    console.error('[ADMIN USERS GET ERROR]', err.message, err.stack);
-    res.status(500).json({ success: false, error: err.message });
+    console.error('[ADMIN USERS GET ERROR]', err.message);
+    return res.status(500).json({ success: false, error: 'Unable to query users' });
   }
 });
 
 // 2. Award Pony Points to a user
 router.post('/users/award-points', authenticateToken, requireAdmin, async (req: AuthenticatedRequest, res) => {
-  const { userId, points } = req.body;
-  const ptsToAdd = parseInt(points, 10);
+  const userId = String(req.body?.userId || '').trim();
+  const ptsToAdd = Number(req.body?.points);
 
-  if (!userId || isNaN(ptsToAdd)) {
-    return res.status(400).json({ error: 'Invalid user ID or point amount' });
+  if (!userId || !Number.isInteger(ptsToAdd) || ptsToAdd === 0 || Math.abs(ptsToAdd) > MAX_POINT_DELTA) {
+    return res.status(400).json({
+      success: false,
+      error: `Invalid user ID or point amount (must be a non-zero integer within ±${MAX_POINT_DELTA})`,
+    });
   }
 
   try {
     const { rows } = await pool.query(
-      `UPDATE auth.users SET reward_points = COALESCE(reward_points, 0) + $1 WHERE id = $2 RETURNING id, username, reward_points`,
+      `UPDATE auth.users
+       SET reward_points = GREATEST(0, COALESCE(reward_points, 0) + $1)
+       WHERE id = $2
+       RETURNING id, username, reward_points`,
       [ptsToAdd, userId]
     );
-    if (rows.length === 0) return res.status(404).json({ error: 'User not found' });
-    res.json({ success: true, user: rows[0] });
+    if (rows.length === 0) {
+      return res.status(404).json({ success: false, error: 'User not found' });
+    }
+    return res.json({ success: true, user: rows[0] });
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    console.error('[ADMIN AWARD POINTS ERROR]', err.message);
+    return res.status(500).json({ success: false, error: 'Unable to update points' });
   }
 });
 
 // 3. Gift a specific card to a user
 router.post('/users/gift-card', authenticateToken, requireAdmin, async (req: AuthenticatedRequest, res) => {
-  const { userId, cardId } = req.body;
+  const userId = String(req.body?.userId || '').trim();
+  const cardId = String(req.body?.cardId || '').trim();
   if (!userId || !cardId) {
-    return res.status(400).json({ error: 'Missing user ID or card ID' });
+    return res.status(400).json({ success: false, error: 'Missing user ID or card ID' });
   }
 
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
 
-    const cardCheck = await client.query('SELECT id, name FROM game.cards WHERE id = $1', [cardId]);
+    const cardCheck = await client.query('SELECT id, name FROM game.cards WHERE id = $1 LIMIT 1', [cardId]);
     if (cardCheck.rows.length === 0) {
       await client.query('ROLLBACK');
-      return res.status(404).json({ error: 'Card not found in database' });
+      return res.status(404).json({ success: false, error: 'Card not found in database' });
     }
 
     await client.query(
@@ -657,10 +654,11 @@ router.post('/users/gift-card', authenticateToken, requireAdmin, async (req: Aut
     );
 
     await client.query('COMMIT');
-    res.json({ success: true, message: `Successfully gifted ${cardCheck.rows[0].name} (${cardId})!` });
+    return res.json({ success: true, message: `Successfully gifted ${cardCheck.rows[0].name} (${cardId})!` });
   } catch (err: any) {
     await client.query('ROLLBACK');
-    res.status(500).json({ error: err.message });
+    console.error('[ADMIN GIFT CARD ERROR]', err.message);
+    return res.status(500).json({ success: false, error: 'Unable to gift card' });
   } finally {
     client.release();
   }
@@ -668,22 +666,21 @@ router.post('/users/gift-card', authenticateToken, requireAdmin, async (req: Aut
 
 // 4. Moderate user status
 router.post('/users/moderate', authenticateToken, requireAdmin, async (req: AuthenticatedRequest, res) => {
-  const { userId, action } = req.body;
+  const userId = String(req.body?.userId || '').trim();
+  const action = String(req.body?.action || '').trim().toUpperCase();
   if (!userId || !action) {
-    return res.status(400).json({ error: 'Missing user ID or action' });
+    return res.status(400).json({ success: false, error: 'Missing user ID or action' });
   }
 
   try {
     let updateQuery = '';
     const params = [userId];
 
-    switch (action.toUpperCase()) {
+    switch (action) {
       case 'SILENCE':
         updateQuery = `UPDATE auth.users SET is_safe_mode = TRUE WHERE id = $1 RETURNING id, username`;
         break;
       case 'SUSPEND':
-        updateQuery = `UPDATE auth.users SET is_safe_mode = TRUE, is_verified = FALSE WHERE id = $1 RETURNING id, username`;
-        break;
       case 'BAN':
         updateQuery = `UPDATE auth.users SET is_safe_mode = TRUE, is_verified = FALSE WHERE id = $1 RETURNING id, username`;
         break;
@@ -691,14 +688,17 @@ router.post('/users/moderate', authenticateToken, requireAdmin, async (req: Auth
         updateQuery = `UPDATE auth.users SET is_safe_mode = FALSE, is_verified = TRUE WHERE id = $1 RETURNING id, username`;
         break;
       default:
-        return res.status(400).json({ error: 'Invalid moderation action' });
+        return res.status(400).json({ success: false, error: 'Invalid moderation action' });
     }
 
     const { rows } = await pool.query(updateQuery, params);
-    if (rows.length === 0) return res.status(404).json({ error: 'User not found' });
-    res.json({ success: true, message: `User ${rows[0].username} status updated to${action.toUpperCase()}` });
+    if (rows.length === 0) {
+      return res.status(404).json({ success: false, error: 'User not found' });
+    }
+    return res.json({ success: true, message: `User ${rows[0].username} status updated to ${action}` });
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    console.error('[ADMIN MODERATE ERROR]', err.message);
+    return res.status(500).json({ success: false, error: 'Unable to update user status' });
   }
 });
 

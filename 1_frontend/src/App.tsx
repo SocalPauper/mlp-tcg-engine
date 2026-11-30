@@ -28,8 +28,8 @@ interface User {
   displayName: string;
   isSafeMode: boolean;
   isVerified: boolean;
+  isAdmin?: boolean;
   is_admin?: boolean;
-  role?: string;
   reward_points?: number;
 }
 
@@ -112,6 +112,25 @@ export const useAuth = () => {
 
 type BuilderMode = 'CREATE' | 'EDIT' | 'VIEW' | 'COPY';
 
+const TUTORIAL_STEPS = [
+  {
+    title: '1. Your Mane Character & Story Stages',
+    body: 'Each duel centers on your Mane Character and 4 sequential Story Stages. Advance through all 4 Story Stages by winning unblocked lanes during Contact to win the game!',
+  },
+  {
+    title: '2. Force of Harmony (Scenes)',
+    body: 'At the start of your turn, you draw 1 card and flip 1 Scene face-up in your Scene Area. Tap face-up Scenes to pay the Force of Harmony cost for Characters, Events, and Items.',
+  },
+  {
+    title: '3. Adventure Area Lanes (Left, Center, Right)',
+    body: 'Deploy Characters into Left, Center, or Right lanes during your Main Phase. Characters can trigger Appear abilities when played, Adventure abilities on the field, or Farewell abilities when retired.',
+  },
+  {
+    title: '4. Contact Phase & Inspiration Boosts',
+    body: 'Enter Contact to resolve lanes from Left to Right. Both players may tap Scenes for Inspo Boosts (+1 Inspiration). Higher Inspiration wins the clash and retires the rival Character—or breaks through an open lane to advance your Story!',
+  },
+];
+
 function VerifyEmailRoute() {
   const [searchParams] = useSearchParams();
   const token = searchParams.get('token');
@@ -176,7 +195,11 @@ const MATCH_SESSION_KEY = 'mlp_active_match_session';
 function AppContent() {
   const [currentTab, setCurrentTab] = useState<string>('hub');
   const [showAuthModal, setShowAuthModal] = useState(false);
-  const { user, updateUserPoints } = useAuth();
+  const [showTutorialModal, setShowTutorialModal] = useState(false);
+  const [tutorialStep, setTutorialStep] = useState(0);
+  const { user, loading, updateUserPoints } = useAuth();
+
+  const isAdmin = Boolean(user?.isAdmin === true || user?.is_admin === true);
 
   const [builderConfig, setBuilderConfig] = useState<{ id: string | null; mode: BuilderMode } | null>(
     null
@@ -192,6 +215,14 @@ function AppContent() {
 
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const intentionalLeaveRef = useRef<boolean>(false);
+
+  // Prompt new unauthenticated visitors once per browser session
+  useEffect(() => {
+    if (loading) return;
+    if (!user && !sessionStorage.getItem('mlp_guest_acknowledged')) {
+      setShowAuthModal(true);
+    }
+  }, [loading, user]);
 
   const attachMatchSocketHandlers = (
     ws: WebSocket,
@@ -371,7 +402,7 @@ function AppContent() {
   };
 
   const handleTabChange = (tab: string) => {
-    if (tab === 'admin' && user?.is_admin !== true) {
+    if (tab === 'admin' && !isAdmin) {
       return;
     }
     if (activeMatch) {
@@ -436,6 +467,10 @@ function AppContent() {
           currentTab={currentTab}
           setCurrentTab={handleTabChange}
           onOpenAuth={() => setShowAuthModal(true)}
+          onOpenTutorial={() => {
+            setTutorialStep(0);
+            setShowTutorialModal(true);
+          }}
         />
       )}
 
@@ -501,7 +536,7 @@ function AppContent() {
                   )}
                   {currentTab === 'fanPage' && <FanPageHub currentUser={user} />}
                   {currentTab === 'rules' && <RulesGlossaryTab />}
-                  {currentTab === 'admin' && (user?.is_admin === true ? <AdminPanel /> : null)}
+                  {currentTab === 'admin' && (isAdmin ? <AdminPanel /> : null)}
                 </>
               )
             }
@@ -509,7 +544,147 @@ function AppContent() {
         </Routes>
       </main>
 
-      {showAuthModal && <AuthModal onClose={() => setShowAuthModal(false)} />}
+      {showAuthModal && (
+        <AuthModal
+          onClose={() => {
+            sessionStorage.setItem('mlp_guest_acknowledged', '1');
+            setShowAuthModal(false);
+          }}
+          onContinueAsGuest={() => {
+            sessionStorage.setItem('mlp_guest_acknowledged', '1');
+            setShowAuthModal(false);
+          }}
+          onOpenTutorial={() => {
+            setTutorialStep(0);
+            setShowTutorialModal(true);
+          }}
+        />
+      )}
+
+      {showTutorialModal && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(12, 4, 24, 0.88)',
+            backdropFilter: 'blur(6px)',
+            zIndex: 10000,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '20px',
+          }}
+          onClick={() => setShowTutorialModal(false)}
+        >
+          <div
+            style={{
+              background: 'radial-gradient(circle at top, #3b0764 0%, #1a0b2e 100%)',
+              border: '3px solid #ffd700',
+              borderRadius: '28px',
+              padding: '26px 30px',
+              maxWidth: '540px',
+              width: '100%',
+              color: '#fce7f3',
+              fontFamily: "'Nunito', sans-serif",
+              boxShadow: '0 24px 60px rgba(0, 0, 0, 0.9)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ fontSize: '12px', color: '#ff9ebb', fontWeight: 900 }}>
+              📘 NEW DUELIST TUTORIAL • STEP {tutorialStep + 1} OF {TUTORIAL_STEPS.length}
+            </div>
+            <h3 style={{ margin: '6px 0 10px', color: '#ffd700', fontSize: '1.35rem' }}>
+              {TUTORIAL_STEPS[tutorialStep].title}
+            </h3>
+            <p style={{ margin: '0 0 20px', fontSize: '14px', color: '#f3e8ff', lineHeight: 1.55 }}>
+              {TUTORIAL_STEPS[tutorialStep].body}
+            </p>
+
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '10px',
+                flexWrap: 'wrap',
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setShowTutorialModal(false)}
+                style={{
+                  background: 'transparent',
+                  border: '1.5px solid #c084fc',
+                  color: '#e9d5ff',
+                  borderRadius: '999px',
+                  padding: '8px 16px',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                }}
+              >
+                Close Guide
+              </button>
+
+              <div style={{ display: 'flex', gap: '8px' }}>
+                {tutorialStep > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setTutorialStep((s) => s - 1)}
+                    style={{
+                      background: 'rgba(147, 51, 234, 0.35)',
+                      border: '1.5px solid #c084fc',
+                      color: '#fff',
+                      borderRadius: '999px',
+                      padding: '8px 16px',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    ← Back
+                  </button>
+                )}
+
+                {tutorialStep < TUTORIAL_STEPS.length - 1 ? (
+                  <button
+                    type="button"
+                    onClick={() => setTutorialStep((s) => s + 1)}
+                    style={{
+                      background: 'linear-gradient(135deg, #ff4d94, #a21caf)',
+                      border: '2px solid #ffd700',
+                      color: '#fff',
+                      borderRadius: '999px',
+                      padding: '8px 20px',
+                      fontWeight: 900,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Next →
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowTutorialModal(false);
+                      setCurrentTab('rules');
+                    }}
+                    style={{
+                      background: 'linear-gradient(135deg, #059669, #10b981)',
+                      border: '2px solid #ffd700',
+                      color: '#fff',
+                      borderRadius: '999px',
+                      padding: '8px 20px',
+                      fontWeight: 900,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Open Full Rules Glossary 📜
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

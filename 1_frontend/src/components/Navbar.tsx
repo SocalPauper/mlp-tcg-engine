@@ -7,19 +7,24 @@ interface NavbarProps {
   currentTab: string;
   setCurrentTab: (tab: string) => void;
   onOpenAuth: () => void;
+  onOpenTutorial: () => void;
 }
 
-export default function Navbar({ currentTab, setCurrentTab, onOpenAuth }: NavbarProps) {
+export default function Navbar({
+  currentTab,
+  setCurrentTab,
+  onOpenAuth,
+  onOpenTutorial,
+}: NavbarProps) {
   const { user, logout } = useAuth();
 
-  // Strictly require is_admin === true (never isVerified or isSafeMode === false)
-  const isAdmin = Boolean(user?.is_admin === true);
+  // Strictly require isAdmin / is_admin === true (never isVerified or isSafeMode === false)
+  const isAdmin = Boolean(user?.isAdmin === true || user?.is_admin === true);
   const displayPoints = user?.reward_points !== undefined ? user.reward_points : 500;
 
   const statusLabel = user?.isVerified ? 'Verified ✓' : user?.isSafeMode ? 'Safe Mode 🔒' : 'Member';
   const statusColor = user?.isVerified ? '#34d399' : user?.isSafeMode ? '#fbbf24' : '#c084fc';
 
-  // Global Bug Report Modal State
   const [showBugModal, setShowBugModal] = useState(false);
   const [bugCategory, setBugCategory] = useState('UI_UX');
   const [bugSummary, setBugSummary] = useState('');
@@ -123,6 +128,20 @@ export default function Navbar({ currentTab, setCurrentTab, onOpenAuth }: Navbar
         </div>
 
         <div className="nav-auth-container">
+          <button
+            type="button"
+            className="nav-bug-report-btn"
+            style={{
+              background: 'rgba(147, 51, 234, 0.28)',
+              borderColor: '#c084fc',
+              color: '#f3e8ff',
+            }}
+            onClick={onOpenTutorial}
+            title="New Player Guide & Rules Walkthrough"
+          >
+            📘 Tutorial
+          </button>
+
           <button
             type="button"
             className="nav-bug-report-btn"
