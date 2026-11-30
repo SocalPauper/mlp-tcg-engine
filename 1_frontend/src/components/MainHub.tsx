@@ -433,8 +433,16 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
     );
   };
 
-  const executeRoomAction = (room: LobbyRoom, action: 'JOIN' | 'SPECTATE', suppliedPass = '') => {
+const executeRoomAction = (room: LobbyRoom, action: 'JOIN' | 'SPECTATE', suppliedPass = '') => {
     if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
+    if (
+      action === 'JOIN' &&
+      room.host &&
+      room.host.toLowerCase() === activeDisplayName.toLowerCase()
+    ) {
+      alert('You cannot join your own room as the opponent. Use Spectate or sign in with another account.');
+      return;
+    }
     const token = localStorage.getItem('token') || undefined;
     if (action === 'JOIN') {
       wsRef.current.send(

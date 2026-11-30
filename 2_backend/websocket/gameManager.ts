@@ -41,11 +41,12 @@ const startermaps: any[] = JSON.parse(
 );
 
 const TURN_DURATION_MS = 180_000;
-const DISCONNECT_GRACE_MS = 180_000;
+const PREMATCH_PHASE_TIMEOUT_MS = 90_000; // 90s cap for VS_INTRO and MULLIGAN
+const DISCONNECT_GRACE_MS = 90_000; // 90s reconnect grace before auto-forfeit
 const RANKED_REMATCH_COOLDOWN_MS = 10 * 60 * 1000;
-const WAITING_ROOM_TTL_MS = 15 * 60 * 1000; // 15 min idle waiting lobby TTL
-const FINISHED_ROOM_TTL_MS = 5 * 60 * 1000; // 5 min post-game cleanup TTL
-const ABANDONED_ROOM_TTL_MS = 4 * 60 * 1000; // 4 min if both sockets disconnected
+const WAITING_ROOM_TTL_MS = 10 * 60 * 1000; // 10 min idle waiting lobby TTL
+const FINISHED_ROOM_TTL_MS = 2 * 60 * 1000; // 2 min post-game cleanup TTL
+const ABANDONED_ROOM_TTL_MS = 60 * 1000; // 60s cleanup when 0 players are connected
 
 interface SeatConnection {
   ws: WebSocket | null;
@@ -134,7 +135,7 @@ export class GameManager {
 
         const isStaleWaiting =
           room.state.phase === 'WAITING_FOR_PLAYERS' &&
-          now - room.lastActivityAt > WAITING_ROOM_TTL_MS;
+          (noPlayersConnected || now - room.lastActivityAt > WAITING_ROOM_TTL_MS);
 
         const isExpiredGameOver =
           room.state.phase === 'GAME_OVER' &&
@@ -159,7 +160,26 @@ export class GameManager {
       if (roomsChanged) {
         this.broadcastRoomList();
       }
-    }, 30_000);
+    }, 15_000);
+  }
+
+  private purgeUserStaleWaitingRooms(userId: string | undefined, displayName: string) {
+    let removed = false;
+    for (const [code, room] of this.rooms.entries()) {
+      if (room.state.phase !== 'WAITING_FOR_PLAYERS') continue;
+      const hostSeat = room.seats['0'];
+      if (!hostSeat) continue;
+      const sameUser =
+        (userId && hostSeat.userId === userId) ||
+        hostSeat.displayName.toLowerCase() === displayName.toLowerCase();
+      if (sameUser) {
+        this.notifyRoomClosed(room, 'Replaced by a new lobby session.');
+        this.clearRoomTimers(room);
+        this.rooms.delete(code);
+        removed = true;
+      }
+    }
+    if (removed) this.broadcastRoomList();
   }
 
   private notifyRoomClosed(room: GameRoom, reason: string) {
@@ -378,22 +398,25 @@ export class GameManager {
           return;
         }
 
-        this.quickPlayQueue = this.quickPlayQueue.filter(
-          (q) => q.ws !== ws && q.ws.readyState === WebSocket.OPEN
-        );
+        this.purgeUserStaleWaitingRooms(verifiedUserId, displayName);
 
-        const incomingKey = verifiedUserId || `${displayName}:${this.getClientIp(ws)}`;
+        const incomingKey = verifiedUserId || `${displayName.toLowerCase()}:${this.getClientIp(ws)}`;
+        this.quickPlayQueue = this.quickPlayQueue.filter((q) => {
+          if (q.ws === ws || q.ws.readyState !== WebSocket.OPEN) return false;
+          const qKey = q.userId || `${q.displayName.toLowerCase()}:${this.getClientIp(q.ws)}`;
+          return qKey !== incomingKey;
+        });
 
         let matchIdx = -1;
         for (let i = 0; i < this.quickPlayQueue.length; i++) {
           const candidate = this.quickPlayQueue[i];
           if (candidate.mode !== mode) continue;
 
-          if (isRankedQueue) {
-            const candidateKey =
-              candidate.userId || `${candidate.displayName}:${this.getClientIp(candidate.ws)}`;
-            if (candidateKey === incomingKey) continue;
+          const candidateKey =
+            candidate.userId || `${candidate.displayName.toLowerCase()}:${this.getClientIp(candidate.ws)}`;
+          if (candidateKey === incomingKey) continue;
 
+          if (isRankedQueue) {
             const lastForIncoming = this.recentRankedOpponents.get(incomingKey);
             const lastForCandidate = this.recentRankedOpponents.get(candidateKey);
             const now = Date.now();
@@ -420,7 +443,7 @@ export class GameManager {
 
           if (isRankedQueue) {
             const oppKey =
-              opponent.userId || `${opponent.displayName}:${this.getClientIp(opponent.ws)}`;
+              opponent.userId || `${opponent.displayName.toLowerCase()}:${this.getClientIp(opponent.ws)}`;
             const now = Date.now();
             this.recentRankedOpponents.set(incomingKey, { opponentId: oppKey, timestamp: now });
             this.recentRankedOpponents.set(oppKey, { opponentId: incomingKey, timestamp: now });
@@ -445,7 +468,6 @@ export class GameManager {
           room.state.roomId = roomCode;
           this.rooms.set(roomCode, room);
 
-          // Random matchmaking auto-readies and launches immediately once paired
           await this.seatPlayer(
             room,
             '0',
@@ -488,10 +510,11 @@ export class GameManager {
           return;
         }
 
+        const displayName = String(msg.username || msg.displayName || 'Host Pony').slice(0, 40);
         this.quickPlayQueue = this.quickPlayQueue.filter((q) => q.ws !== ws);
+        this.purgeUserStaleWaitingRooms(verifiedUserId, displayName);
 
         const roomCode = this.generateRoomCode();
-        const displayName = String(msg.username || msg.displayName || 'Host Pony').slice(0, 40);
         const isPrivate = Boolean(msg.password || msg.isPrivate);
         const now = Date.now();
         const room: GameRoom = {
@@ -513,7 +536,6 @@ export class GameManager {
         room.state.roomId = roomCode;
         this.rooms.set(roomCode, room);
 
-        // Seat host in Seat '0' inside the pre-match waiting lobby (never auto-started)
         await this.seatPlayer(room, '0', ws, verifiedUserId, displayName, deckId, false);
         this.broadcastRoomList();
         break;
@@ -537,6 +559,23 @@ export class GameManager {
         const displayName = String(msg.username || msg.displayName || 'Duelist').slice(0, 40);
         const deckId = String(msg.deckId || 'starter-sd01').trim();
 
+        // Block joining your own room from a second tab/phone as Seat 2
+        if (!asSpectator && room.seats['0']) {
+          const host = room.seats['0'];
+          const isSameAccount =
+            (verifiedUserId && host.userId === verifiedUserId) ||
+            host.displayName.toLowerCase() === displayName.toLowerCase();
+          if (isSameAccount) {
+            ws.send(
+              JSON.stringify({
+                type: 'ERROR',
+                message: 'You cannot join your own room as the opponent. Use Spectate or sign in with another account.',
+              })
+            );
+            return;
+          }
+        }
+
         if (!asSpectator && (!room.seats['0'] || !room.seats['1'])) {
           const ownershipCheck = await this.verifyDeckOwnership(verifiedUserId, deckId);
           if (!ownershipCheck.valid) {
@@ -545,7 +584,6 @@ export class GameManager {
           }
           const targetSeat: '0' | '1' = !room.seats['0'] ? '0' : '1';
           room.lastActivityAt = Date.now();
-          // Join custom/private room in lobby waiting area until both players ready up
           await this.seatPlayer(room, targetSeat, ws, verifiedUserId, displayName, deckId, false);
         } else {
           if (!room.allowSpectators) {
@@ -748,10 +786,7 @@ export class GameManager {
             break;
         }
 
-        if (
-          room.state.phase === 'MAIN_PHASE' &&
-          (prevPhase !== 'MAIN_PHASE' || prevTurnPlayer !== room.state.turnPlayerId)
-        ) {
+        if (prevPhase !== room.state.phase || prevTurnPlayer !== room.state.turnPlayerId) {
           this.resetTurnTimer(room);
         }
 
@@ -909,19 +944,33 @@ export class GameManager {
     if (room.turnTimer) clearTimeout(room.turnTimer);
     if (room.state.phase === 'GAME_OVER' || room.state.phase === 'WAITING_FOR_PLAYERS') return;
 
-    room.state.turnDeadlineMs = Date.now() + TURN_DURATION_MS;
+    const isPreMatchPhase =
+      room.state.phase === 'VS_INTRO' || room.state.phase === 'MULLIGAN';
+    const durationMs = isPreMatchPhase ? PREMATCH_PHASE_TIMEOUT_MS : TURN_DURATION_MS;
+
+    room.state.turnDeadlineMs = Date.now() + durationMs;
     room.turnTimer = setTimeout(async () => {
       if (room.state.phase === 'GAME_OVER' || room.state.phase === 'WAITING_FOR_PLAYERS') return;
-      const idleSeat = room.state.turnPlayerId;
+
+      // Determine idle seat (if in MULLIGAN/VS_INTRO, prefer disconnected seat)
+      let idleSeat: '0' | '1' = room.state.turnPlayerId;
+      if (room.state.phase === 'VS_INTRO' || room.state.phase === 'MULLIGAN') {
+        if (!room.state.players['0'].isConnected) idleSeat = '0';
+        else if (!room.state.players['1'].isConnected) idleSeat = '1';
+      }
+
       room.forfeitedBySeat = idleSeat;
       room.state = forfeitMatch(
         room.state,
         idleSeat,
-        `${room.state.players[idleSeat].displayName} ran out of turn time (3 minutes of inactivity)!`
+        isPreMatchPhase
+          ? `${room.state.players[idleSeat].displayName} did not complete opening setup within 90 seconds.`
+          : `${room.state.players[idleSeat].displayName} ran out of turn time (3 minutes of inactivity)!`
       );
       await this.finalizeMatchOutcome(room);
       this.broadcastState(room);
-    }, TURN_DURATION_MS);
+      this.broadcastRoomList();
+    }, durationMs);
   }
 
   private clearRoomTimers(room: GameRoom) {
@@ -1060,7 +1109,7 @@ export class GameManager {
     const reachedTurn4 = room.state.turnNumber >= 4;
     const isForfeitOrDisconnect =
       Boolean(room.forfeitedBySeat) ||
-      /forfeit|disconnected|inactivity/i.test(room.state.winReason || '');
+      /forfeit|disconnected|inactivity|setup/i.test(room.state.winReason || '');
 
     const client = await pool.connect();
     try {
@@ -1356,23 +1405,33 @@ export class GameManager {
 
   private sendOpenRooms(ws: WebSocket) {
     const roomsList = Array.from(this.rooms.values())
-      .filter((r) => !r.isPrivate && r.state.phase !== 'GAME_OVER')
-      .map((r) => ({
-        code: r.roomCode,
-        roomCode: r.roomCode,
-        name: r.roomName,
-        host: r.seats['0']?.displayName || 'Host',
-        mode: r.mode,
-        hasPassword: Boolean(r.password),
-        allowSpectators: r.allowSpectators,
-        playerCount: (r.seats['0'] ? 1 : 0) + (r.seats['1'] ? 1 : 0),
-        status:
-          r.state.phase !== 'WAITING_FOR_PLAYERS'
-            ? 'In-Progress'
-            : r.seats['0'] && r.seats['1']
-            ? 'Lobby Ready'
-            : 'Waiting',
-      }));
+      .filter((r) => {
+        if (r.isPrivate || r.state.phase === 'GAME_OVER') return false;
+        const s0Open = r.seats['0']?.ws?.readyState === WebSocket.OPEN;
+        const s1Open = r.seats['1']?.ws?.readyState === WebSocket.OPEN;
+        return s0Open || s1Open;
+      })
+      .map((r) => {
+        const s0Connected = r.seats['0']?.ws?.readyState === WebSocket.OPEN;
+        const s1Connected = r.seats['1']?.ws?.readyState === WebSocket.OPEN;
+        const activeCount = (s0Connected ? 1 : 0) + (s1Connected ? 1 : 0);
+        return {
+          code: r.roomCode,
+          roomCode: r.roomCode,
+          name: r.roomName,
+          host: r.seats['0']?.displayName || 'Host',
+          mode: r.mode,
+          hasPassword: Boolean(r.password),
+          allowSpectators: r.allowSpectators,
+          playerCount: activeCount,
+          status:
+            r.state.phase !== 'WAITING_FOR_PLAYERS'
+              ? 'In-Progress'
+              : activeCount >= 2
+              ? 'Lobby Ready'
+              : 'Waiting',
+        };
+      });
     if (ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ type: 'ROOMS_LIST', rooms: roomsList }));
     }
@@ -1438,6 +1497,7 @@ export class GameManager {
 
     room.state.players[seat].isConnected = false;
     this.broadcastState(room);
+    this.broadcastRoomList();
 
     seatConn.disconnectTimer = setTimeout(async () => {
       if (room.state.phase !== 'GAME_OVER') {
@@ -1445,11 +1505,12 @@ export class GameManager {
         room.state = forfeitMatch(
           room.state,
           seat,
-          `${room.state.players[seat].displayName} disconnected and did not return within 3 minutes.`
+          `${room.state.players[seat].displayName} disconnected and did not return within 90 seconds.`
         );
         this.clearRoomTimers(room);
         await this.finalizeMatchOutcome(room);
         this.broadcastState(room);
+        this.broadcastRoomList();
       }
     }, DISCONNECT_GRACE_MS);
   }
