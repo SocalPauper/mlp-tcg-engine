@@ -122,7 +122,6 @@ export class GameManager {
 
       // 2. Prune expired, finished, or abandoned game rooms
       for (const [code, room] of this.rooms.entries()) {
-        // Clean closed spectator sockets
         for (const spec of Array.from(room.spectators)) {
           if (spec.readyState !== WebSocket.OPEN) {
             room.spectators.delete(spec);
@@ -442,10 +441,11 @@ export class GameManager {
             seats: {},
             spectators: new Set(),
           };
+          room.state.phase = 'WAITING_FOR_PLAYERS';
           room.state.roomId = roomCode;
           this.rooms.set(roomCode, room);
 
-          // Random matchmaking auto-readies and starts immediately once paired
+          // Random matchmaking auto-readies and launches immediately once paired
           await this.seatPlayer(
             room,
             '0',
@@ -488,7 +488,6 @@ export class GameManager {
           return;
         }
 
-        // Remove creator from any existing waiting room or queue first
         this.quickPlayQueue = this.quickPlayQueue.filter((q) => q.ws !== ws);
 
         const roomCode = this.generateRoomCode();
@@ -510,10 +509,11 @@ export class GameManager {
           seats: {},
           spectators: new Set(),
         };
+        room.state.phase = 'WAITING_FOR_PLAYERS';
         room.state.roomId = roomCode;
         this.rooms.set(roomCode, room);
 
-        // Seat host in Seat '0' inside the pre-match waiting lobby (not auto-started)
+        // Seat host in Seat '0' inside the pre-match waiting lobby (never auto-started)
         await this.seatPlayer(room, '0', ws, verifiedUserId, displayName, deckId, false);
         this.broadcastRoomList();
         break;
@@ -770,13 +770,11 @@ export class GameManager {
           this.clearRoomTimers(room);
           if (room.state.phase === 'WAITING_FOR_PLAYERS') {
             if (seat === '0') {
-              // Host closed the lobby — notify guest if seated and destroy the room
               this.notifyRoomClosed(room, 'The host closed the room.');
               this.rooms.delete(room.roomCode);
               this.broadcastRoomList();
               return;
             } else {
-              // Challenger left the lobby — keep host in waiting room and reset host ready state
               delete room.seats['1'];
               if (room.seats['0']) room.seats['0'].ready = false;
               this.broadcastState(room);
@@ -895,7 +893,6 @@ export class GameManager {
     room.state.players[seat].leader = hydratedDeck.leader;
     room.state.players[seat].isConnected = true;
 
-    // Only auto-start when autoReady is true (e.g. Quick Play pairing) or both lobby seats clicked Ready
     if (
       room.seats['0']?.hydratedDeck &&
       room.seats['1']?.hydratedDeck &&
@@ -1019,7 +1016,7 @@ export class GameManager {
                 [newWElo, winnerUserId]
               );
               await client.query(
-                'UPDATE auth.users SET ranked_elo = $1, ranked_losses = COALESCE(ranked_losses, 0) + 1 WHERE id = $2',
+                'UPDATE auth.users SET ranked_losses = COALESCE(ranked_losses, 0) + 1 WHERE id = $2',
                 [newLElo, loserUserId]
               );
             }
@@ -1416,7 +1413,6 @@ export class GameManager {
 
     if (room.state.phase === 'WAITING_FOR_PLAYERS') {
       if (seat === '0') {
-        // Host disconnected while still in lobby — close room and notify guest
         this.notifyRoomClosed(room, 'Host disconnected from the lobby.');
         this.clearRoomTimers(room);
         this.rooms.delete(room.roomCode);

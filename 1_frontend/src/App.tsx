@@ -392,6 +392,40 @@ function AppContent() {
   const isInWaitingLobby =
     activeMatch !== null && activeMatch.state.phase === 'WAITING_FOR_PLAYERS';
 
+  const resolvedLobby: LobbySnapshot | null = activeMatch
+    ? activeMatch.lobby || {
+        roomCode: activeMatch.state.roomId || 'LOBBY',
+        roomName: `${activeMatch.state.players['0']?.displayName || 'Host'}'s Lobby`,
+        mode: 'Casual',
+        isPrivate: false,
+        isRandomMatch: false,
+        allowSpectators: true,
+        createdAt: Date.now(),
+        expiresAt: Date.now() + 15 * 60 * 1000,
+        seats: {
+          '0': activeMatch.state.players['0']?.displayName
+            ? {
+                displayName: activeMatch.state.players['0'].displayName,
+                leader: activeMatch.state.players['0'].leader || null,
+                ready: false,
+                isConnected: true,
+                isGuest: false,
+              }
+            : null,
+          '1': activeMatch.state.players['1']?.displayName
+            ? {
+                displayName: activeMatch.state.players['1'].displayName,
+                leader: activeMatch.state.players['1'].leader || null,
+                ready: false,
+                isConnected: true,
+                isGuest: false,
+              }
+            : null,
+        },
+        spectatorCount: 0,
+      }
+    : null;
+
   return (
     <div className="app-container">
       {!activeMatch && (
@@ -409,10 +443,10 @@ function AppContent() {
             path="*"
             element={
               activeMatch ? (
-                isInWaitingLobby && activeMatch.lobby ? (
+                isInWaitingLobby && resolvedLobby ? (
                   <MatchLobbyView
                     ws={activeMatch.ws}
-                    lobby={activeMatch.lobby}
+                    lobby={resolvedLobby}
                     seat={activeMatch.seat}
                     onLeaveLobby={handleLeaveMatch}
                   />
