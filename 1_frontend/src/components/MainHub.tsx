@@ -333,7 +333,11 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
           setQueueStatusText(data.message || 'Waiting for opponent...');
         } else if (data.type === 'QUEUE_CANCELLED') {
           setIsSearchingQueue(false);
-        } else if (data.type === 'ADMIN_ROOM_DESTROYED') {
+		} else if (data.type === 'ADMIN_ROOM_DESTROYED') {
+          const destroyedCode = String(data.roomCode || '').toUpperCase();
+          if (destroyedCode) {
+            setLiveRooms((prev) => prev.filter((r) => r.code.toUpperCase() !== destroyedCode));
+          }
           socket.send(JSON.stringify({ type: 'GET_ROOMS' }));
         } else if (data.type === 'STATE_UPDATE' && data.state) {
           handoffToMatchRef.current = true;
@@ -482,8 +486,19 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
     executeRoomAction(room, action);
   };
 
+const sendAdminDestroyPayload = (socket: WebSocket, code: string) => {
+    const token = localStorage.getItem('token') || undefined;
+    socket.send(
+      JSON.stringify({
+        type: 'ADMIN_DESTROY_ROOM',
+        token,
+        roomCode: code,
+      })
+    );
+  };
+
   const handleAdminDestroyRoom = (roomCode: string, roomName?: string) => {
-    if (!isAdmin || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
+    if (!isAdmin) return;
     const code = roomCode.trim().toUpperCase();
     if (!code) return;
     if (
@@ -493,14 +508,25 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
     ) {
       return;
     }
-    const token = localStorage.getItem('token') || undefined;
-    wsRef.current.send(
-      JSON.stringify({
-        type: 'ADMIN_DESTROY_ROOM',
-        token,
-        roomCode: code,
-      })
-    );
+
+    setLiveRooms((prev) => prev.filter((r) => r.code.toUpperCase() !== code));
+
+    const currentWs = wsRef.current;
+    if (currentWs && currentWs.readyState === WebSocket.OPEN) {
+      sendAdminDestroyPayload(currentWs, code);
+      return;
+    }
+
+    const wsUrl = API_BASE_URL.replace(/^http/, 'ws');
+    const tempSocket = new WebSocket(wsUrl);
+    tempSocket.onopen = () => {
+      sendAdminDestroyPayload(tempSocket, code);
+      setTimeout(() => {
+        if (tempSocket.readyState === WebSocket.OPEN) {
+          tempSocket.close();
+        }
+      }, 1500);
+    };
   };
 
   const handleSendChat = async (e: React.FormEvent) => {
