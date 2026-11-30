@@ -48,6 +48,13 @@ const WAITING_ROOM_TTL_MS = 10 * 60 * 1000;
 const FINISHED_ROOM_TTL_MS = 2 * 60 * 1000;
 const ABANDONED_ROOM_TTL_MS = 60 * 1000;
 
+const MAX_WS_PAYLOAD_BYTES = 64 * 1024;
+const MAX_MESSAGES_PER_SECOND = 20;
+const MAX_ACTIVE_ROOMS = 500;
+const MAX_QUEUE_SIZE = 1_000;
+const CARD_CACHE_TTL_MS = 60_000;
+const HEARTBEAT_INTERVAL_MS = 25_000;
+
 interface SeatConnection {
   ws: WebSocket | null;
   userId?: string;
@@ -80,6 +87,7 @@ interface GameRoom {
   rankedRecorded?: boolean;
   rewardsGranted?: boolean;
   matchArchived?: boolean;
+  finalizingPromise?: Promise<void>;
 }
 
 interface QueuedPlayer {
@@ -106,19 +114,111 @@ export class GameManager {
   private quickPlayQueue: QueuedPlayer[] = [];
   private recentRankedOpponents: Map<string, { opponentId: string; timestamp: number }> = new Map();
   private socketActionTimestamps: WeakMap<WebSocket, number[]> = new WeakMap();
+  private socketAliveMap: WeakMap<WebSocket, boolean> = new WeakMap();
+
+  private cardCatalogCache: {
+    expiresAt: number;
+    byId: Map<string, CardDefinition>;
+    typeByUpperId: Map<string, string>;
+    metaByUpperId: Map<string, { rarity: string; element: string }>;
+  } | null = null;
+
+  private gcInterval?: ReturnType<typeof setInterval>;
+  private heartbeatInterval?: ReturnType<typeof setInterval>;
 
   constructor(server: http.Server) {
-    this.wss = new WebSocketServer({ server });
+    this.wss = new WebSocketServer({
+      server,
+      maxPayload: MAX_WS_PAYLOAD_BYTES,
+    });
     this.setupListeners();
     this.startGarbageCollector();
+    this.startHeartbeat();
+  }
+
+  private async getCardCatalog() {
+    const now = Date.now();
+    if (this.cardCatalogCache && now < this.cardCatalogCache.expiresAt) {
+      return this.cardCatalogCache;
+    }
+
+    const res = await pool.query(`SELECT * FROM game.cards;`);
+    const byId = new Map<string, CardDefinition>();
+    const typeByUpperId = new Map<string, string>();
+    const metaByUpperId = new Map<string, { rarity: string; element: string }>();
+
+    for (const row of res.rows) {
+      const combinedTraits = [row.traits, row.sub_type, row.race]
+        .filter(Boolean)
+        .join(' ')
+        .trim();
+      const def: CardDefinition = {
+        id: row.id,
+        cardNumber: row.id,
+        name: row.name,
+        type: row.card_type,
+        element: row.element || 'Everyday',
+        cost: Number(row.cost) || 0,
+        power: Number(row.power) || 0,
+        defense: Number(row.defense) || 0,
+        traits: combinedTraits,
+        effectText: row.effect_text || '',
+        imageUrl: row.image_url || '',
+        rarity: row.rarity || 'C',
+        setCode: row.set_code || 'BP01',
+      };
+      const lowerId = String(row.id).toLowerCase();
+      const upperId = String(row.id).toUpperCase();
+      byId.set(lowerId, def);
+      typeByUpperId.set(upperId, String(row.card_type || '').toLowerCase());
+      metaByUpperId.set(upperId, {
+        rarity: String(row.rarity || 'C').toUpperCase(),
+        element: String(row.element || 'Everyday'),
+      });
+    }
+
+    this.cardCatalogCache = {
+      expiresAt: now + CARD_CACHE_TTL_MS,
+      byId,
+      typeByUpperId,
+      metaByUpperId,
+    };
+    return this.cardCatalogCache;
+  }
+
+  private startHeartbeat() {
+    this.heartbeatInterval = setInterval(() => {
+      for (const client of this.wss.clients) {
+        if (client.readyState !== WebSocket.OPEN) continue;
+        const isAlive = this.socketAliveMap.get(client);
+        if (isAlive === false) {
+          client.terminate();
+          continue;
+        }
+        this.socketAliveMap.set(client, false);
+        try {
+          client.ping();
+        } catch {
+          client.terminate();
+        }
+      }
+    }, HEARTBEAT_INTERVAL_MS);
   }
 
   private startGarbageCollector() {
-    setInterval(() => {
+    this.gcInterval = setInterval(() => {
       const now = Date.now();
       let roomsChanged = false;
 
-      this.quickPlayQueue = this.quickPlayQueue.filter((q) => q.ws.readyState === WebSocket.OPEN);
+      for (const [key, entry] of this.recentRankedOpponents.entries()) {
+        if (now - entry.timestamp > RANKED_REMATCH_COOLDOWN_MS) {
+          this.recentRankedOpponents.delete(key);
+        }
+      }
+
+      this.quickPlayQueue = this.quickPlayQueue.filter(
+        (q) => q.ws.readyState === WebSocket.OPEN && now - q.queuedAt < 10 * 60_000
+      );
 
       for (const [code, room] of this.rooms.entries()) {
         for (const spec of Array.from(room.spectators)) {
@@ -161,6 +261,18 @@ export class GameManager {
     }, 15_000);
   }
 
+  public shutdown() {
+    if (this.gcInterval) clearInterval(this.gcInterval);
+    if (this.heartbeatInterval) clearInterval(this.heartbeatInterval);
+    for (const room of this.rooms.values()) {
+      this.notifyRoomClosed(room, 'Server restarting. Please reconnect shortly.');
+      this.clearRoomTimers(room);
+    }
+    this.rooms.clear();
+    this.quickPlayQueue = [];
+    this.wss.close();
+  }
+
   private purgeUserStaleWaitingRooms(userId: string | undefined, displayName: string) {
     let removed = false;
     for (const [code, room] of this.rooms.entries()) {
@@ -189,35 +301,45 @@ export class GameManager {
     for (const s of ['0', '1'] as const) {
       const ws = room.seats[s]?.ws;
       if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(payload);
+        this.safeSend(ws, payload);
       }
     }
     for (const spec of room.spectators) {
       if (spec.readyState === WebSocket.OPEN) {
-        spec.send(payload);
+        this.safeSend(spec, payload);
       }
+    }
+  }
+
+  private safeSend(ws: WebSocket, rawPayload: string) {
+    if (ws.readyState !== WebSocket.OPEN) return;
+    if (ws.bufferedAmount > 2 * 1024 * 1024) return;
+    try {
+      ws.send(rawPayload);
+    } catch {
+      // Socket closed concurrently
     }
   }
 
   private isSocketRateLimited(ws: WebSocket): boolean {
     const now = Date.now();
     const recent = (this.socketActionTimestamps.get(ws) || []).filter((t) => now - t < 1000);
-    if (recent.length >= 18) return true;
+    if (recent.length >= MAX_MESSAGES_PER_SECOND) return true;
     recent.push(now);
     this.socketActionTimestamps.set(ws, recent);
     return false;
   }
 
   private resolveVerifiedUserId(msg: any): string | undefined {
-    if (msg.token) {
+    if (msg?.token) {
       const decoded = verifyJwtToken(String(msg.token));
       if (decoded?.id) return String(decoded.id);
     }
     return undefined;
   }
 
-private async verifyAdminAccess(msg: any): Promise<boolean> {
-    if (!msg.token) return false;
+  private async verifyAdminAccess(msg: any): Promise<boolean> {
+    if (!msg?.token) return false;
     const decoded = verifyJwtToken(String(msg.token)) as any;
     if (!decoded?.id) return false;
     if (decoded.isAdmin === true || decoded.is_admin === true) return true;
@@ -235,7 +357,7 @@ private async verifyAdminAccess(msg: any): Promise<boolean> {
   private async isMaintenanceModeActive(): Promise<boolean> {
     try {
       const { rows } = await pool.query(
-        `SELECT setting_value FROM auth.site_settings WHERE setting_key = 'maintenance_mode'`
+        `SELECT setting_value FROM auth.site_settings WHERE setting_key = 'maintenance_mode' LIMIT 1`
       );
       return rows[0]?.setting_value === 'true';
     } catch {
@@ -245,18 +367,33 @@ private async verifyAdminAccess(msg: any): Promise<boolean> {
 
   private setupListeners() {
     this.wss.on('connection', (ws: WebSocket) => {
-      ws.on('message', async (rawData: string) => {
+      this.socketAliveMap.set(ws, true);
+
+      ws.on('pong', () => {
+        this.socketAliveMap.set(ws, true);
+      });
+
+      ws.on('message', async (rawData: WebSocket.RawData) => {
         try {
           if (this.isSocketRateLimited(ws)) return;
-          const message = JSON.parse(rawData.toString());
+          const text = rawData.toString();
+          if (Buffer.byteLength(text, 'utf8') > MAX_WS_PAYLOAD_BYTES) return;
+          const message = JSON.parse(text);
+          if (!message || typeof message !== 'object' || typeof message.type !== 'string') {
+            return;
+          }
           await this.handleMessage(ws, message);
         } catch (err) {
-          console.error('[WS PARSE ERROR]', err);
+          console.error('[WS MESSAGE ERROR]', err);
         }
       });
 
       ws.on('close', () => {
         this.handleDisconnect(ws);
+      });
+
+      ws.on('error', (err) => {
+        console.error('[WS CLIENT ERROR]', err.message);
       });
     });
   }
@@ -275,7 +412,7 @@ private async verifyAdminAccess(msg: any): Promise<boolean> {
       return { valid: false, reason: 'Sign in to play custom decks in public matchmaking.' };
     }
 
-    const deckRes = await pool.query('SELECT cards FROM auth.decks WHERE id = $1', [cleanId]);
+    const deckRes = await pool.query('SELECT cards FROM auth.decks WHERE id = $1 LIMIT 1', [cleanId]);
     if (deckRes.rows.length === 0) {
       return { valid: false, reason: 'Selected custom deck was not found.' };
     }
@@ -298,10 +435,7 @@ private async verifyAdminAccess(msg: any): Promise<boolean> {
 
     if (neededCounts.size === 0) return { valid: true };
 
-    const catalogRes = await pool.query(
-      `SELECT id, rarity, element, card_type FROM game.cards WHERE UPPER(id) = ANY($1)`,
-      [Array.from(neededCounts.keys())]
-    );
+    const catalog = await this.getCardCatalog();
     const ownedRes = await pool.query(
       `SELECT UPPER(card_id) AS cid, quantity FROM auth.user_cards WHERE user_id = $1`,
       [userId]
@@ -310,15 +444,14 @@ private async verifyAdminAccess(msg: any): Promise<boolean> {
       ownedRes.rows.map((r: any) => [String(r.cid), Number(r.quantity) || 0])
     );
 
-    for (const row of catalogRes.rows) {
-      const upId = String(row.id).toUpperCase();
-      const rar = String(row.rarity || 'C').toUpperCase();
+    for (const [upId, needed] of neededCounts.entries()) {
+      const meta = catalog.metaByUpperId.get(upId);
+      const rar = meta?.rarity || 'C';
       const isFreePool =
         (['C', 'U', 'R', 'SPR'].includes(rar) && !upId.endsWith('-S')) ||
-        (String(row.element || '').toLowerCase() === 'everyday' && !upId.endsWith('-S'));
+        (meta?.element.toLowerCase() === 'everyday' && !upId.endsWith('-S'));
       if (isFreePool) continue;
 
-      const needed = neededCounts.get(upId) || 0;
       const owned = ownedMap.get(upId) || 0;
       if (owned < needed) {
         return {
@@ -372,9 +505,8 @@ private async verifyAdminAccess(msg: any): Promise<boolean> {
   private async handleMessage(ws: WebSocket, msg: any) {
     switch (msg.type) {
       case 'PING': {
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: 'PONG' }));
-        }
+        this.socketAliveMap.set(ws, true);
+        this.safeSend(ws, JSON.stringify({ type: 'PONG' }));
         break;
       }
 
@@ -387,28 +519,27 @@ private async verifyAdminAccess(msg: any): Promise<boolean> {
       case 'ADMIN_DESTROY_ROOM': {
         const isAdmin = await this.verifyAdminAccess(msg);
         if (!isAdmin) {
-          ws.send(JSON.stringify({ type: 'ERROR', message: 'Admin privileges required.' }));
+          this.safeSend(ws, JSON.stringify({ type: 'ERROR', message: 'Admin privileges required.' }));
           return;
         }
         const roomCode = String(msg.roomCode || '').trim().toUpperCase();
+        if (!roomCode) return;
+
         const room = this.rooms.get(roomCode);
-        if (!room) {
-          this.sendOpenRooms(ws);
-          return;
+        if (room) {
+          this.notifyRoomClosed(room, 'This room was closed by an administrator.');
+          this.clearRoomTimers(room);
+          this.rooms.delete(roomCode);
         }
-        this.notifyRoomClosed(room, 'This room was closed by an administrator.');
-        this.clearRoomTimers(room);
-        this.rooms.delete(roomCode);
         this.broadcastRoomList();
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: 'ADMIN_ROOM_DESTROYED', roomCode }));
-        }
+        this.safeSend(ws, JSON.stringify({ type: 'ADMIN_ROOM_DESTROYED', roomCode }));
         break;
       }
 
       case 'QUICK_PLAY': {
         if (await this.isMaintenanceModeActive()) {
-          ws.send(
+          this.safeSend(
+            ws,
             JSON.stringify({
               type: 'ERROR',
               message: 'Patch rollout in progress! New matchmaking queues are temporarily paused.',
@@ -417,20 +548,20 @@ private async verifyAdminAccess(msg: any): Promise<boolean> {
           return;
         }
 
-        const mode = msg.mode || 'Casual';
+        const mode = String(msg.mode || 'Casual').slice(0, 24);
         const verifiedUserId = this.resolveVerifiedUserId(msg);
         const displayName = String(msg.username || msg.displayName || 'Guest Pony').slice(0, 40);
         const deckId = String(msg.deckId || 'starter-sd01').trim();
-        const isRankedQueue = String(mode).toLowerCase() === 'ranked';
+        const isRankedQueue = mode.toLowerCase() === 'ranked';
 
         if (isRankedQueue && !verifiedUserId) {
-          ws.send(JSON.stringify({ type: 'ERROR', message: 'You must be signed in to play Ranked.' }));
+          this.safeSend(ws, JSON.stringify({ type: 'ERROR', message: 'You must be signed in to play Ranked.' }));
           return;
         }
 
         const ownershipCheck = await this.verifyDeckOwnership(verifiedUserId, deckId);
         if (!ownershipCheck.valid) {
-          ws.send(JSON.stringify({ type: 'ERROR', message: ownershipCheck.reason }));
+          this.safeSend(ws, JSON.stringify({ type: 'ERROR', message: ownershipCheck.reason }));
           return;
         }
 
@@ -474,6 +605,11 @@ private async verifyAdminAccess(msg: any): Promise<boolean> {
         }
 
         if (matchIdx !== -1) {
+          if (this.rooms.size >= MAX_ACTIVE_ROOMS) {
+            this.safeSend(ws, JSON.stringify({ type: 'ERROR', message: 'Server room capacity reached. Try again shortly.' }));
+            return;
+          }
+
           const opponent = this.quickPlayQueue.splice(matchIdx, 1)[0];
           const roomCode = this.generateRoomCode();
 
@@ -516,6 +652,10 @@ private async verifyAdminAccess(msg: any): Promise<boolean> {
           await this.seatPlayer(room, '1', ws, verifiedUserId, displayName, deckId, true);
           this.broadcastRoomList();
         } else {
+          if (this.quickPlayQueue.length >= MAX_QUEUE_SIZE) {
+            this.safeSend(ws, JSON.stringify({ type: 'ERROR', message: 'Matchmaking queue is full. Try again shortly.' }));
+            return;
+          }
           this.quickPlayQueue.push({
             ws,
             userId: verifiedUserId,
@@ -524,25 +664,28 @@ private async verifyAdminAccess(msg: any): Promise<boolean> {
             mode,
             queuedAt: Date.now(),
           });
-          ws.send(JSON.stringify({ type: 'QUEUED', mode, queueSize: this.quickPlayQueue.length }));
+          this.safeSend(ws, JSON.stringify({ type: 'QUEUED', mode, queueSize: this.quickPlayQueue.length }));
         }
         break;
       }
 
       case 'CANCEL_QUICK_PLAY': {
         this.quickPlayQueue = this.quickPlayQueue.filter((q) => q.ws !== ws);
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: 'QUEUE_CANCELLED' }));
-        }
+        this.safeSend(ws, JSON.stringify({ type: 'QUEUE_CANCELLED' }));
         break;
       }
 
       case 'CREATE_ROOM': {
+        if (this.rooms.size >= MAX_ACTIVE_ROOMS) {
+          this.safeSend(ws, JSON.stringify({ type: 'ERROR', message: 'Server room capacity reached. Try again shortly.' }));
+          return;
+        }
+
         const verifiedUserId = this.resolveVerifiedUserId(msg);
         const deckId = String(msg.deckId || 'starter-sd01').trim();
         const ownershipCheck = await this.verifyDeckOwnership(verifiedUserId, deckId);
         if (!ownershipCheck.valid) {
-          ws.send(JSON.stringify({ type: 'ERROR', message: ownershipCheck.reason }));
+          this.safeSend(ws, JSON.stringify({ type: 'ERROR', message: ownershipCheck.reason }));
           return;
         }
 
@@ -556,12 +699,12 @@ private async verifyAdminAccess(msg: any): Promise<boolean> {
         const room: GameRoom = {
           roomCode,
           roomName: String(msg.roomName || `${displayName}'s Lobby`).slice(0, 60),
-          mode: msg.mode || 'Casual',
+          mode: String(msg.mode || 'Casual').slice(0, 24),
           isRandomMatch: false,
           isRanked: false,
           isPrivate,
           allowSpectators: msg.allowSpectators !== false,
-          password: msg.password ? String(msg.password) : undefined,
+          password: msg.password ? String(msg.password).slice(0, 64) : undefined,
           createdAt: now,
           lastActivityAt: now,
           state: createWaitingMatch(),
@@ -582,11 +725,11 @@ private async verifyAdminAccess(msg: any): Promise<boolean> {
         const roomCode = String(msg.roomCode || '').trim().toUpperCase();
         const room = this.rooms.get(roomCode);
         if (!room) {
-          ws.send(JSON.stringify({ type: 'ERROR', message: 'Room not found or already closed.' }));
+          this.safeSend(ws, JSON.stringify({ type: 'ERROR', message: 'Room not found or already closed.' }));
           return;
         }
         if (room.password && room.password !== msg.password) {
-          ws.send(JSON.stringify({ type: 'ERROR', message: 'Incorrect room password.' }));
+          this.safeSend(ws, JSON.stringify({ type: 'ERROR', message: 'Incorrect room password.' }));
           return;
         }
 
@@ -601,7 +744,8 @@ private async verifyAdminAccess(msg: any): Promise<boolean> {
             (verifiedUserId && host.userId === verifiedUserId) ||
             host.displayName.toLowerCase() === displayName.toLowerCase();
           if (isSameAccount) {
-            ws.send(
+            this.safeSend(
+              ws,
               JSON.stringify({
                 type: 'ERROR',
                 message: 'You cannot join your own room as the opponent. Use Spectate or sign in with another account.',
@@ -611,10 +755,10 @@ private async verifyAdminAccess(msg: any): Promise<boolean> {
           }
         }
 
-        if (!asSpectator && (!room.seats['0'] || !room.seats['1'])) {
+        if (!asSpectator && room.state.phase === 'WAITING_FOR_PLAYERS' && (!room.seats['0'] || !room.seats['1'])) {
           const ownershipCheck = await this.verifyDeckOwnership(verifiedUserId, deckId);
           if (!ownershipCheck.valid) {
-            ws.send(JSON.stringify({ type: 'ERROR', message: ownershipCheck.reason }));
+            this.safeSend(ws, JSON.stringify({ type: 'ERROR', message: ownershipCheck.reason }));
             return;
           }
           const targetSeat: '0' | '1' = !room.seats['0'] ? '0' : '1';
@@ -622,11 +766,12 @@ private async verifyAdminAccess(msg: any): Promise<boolean> {
           await this.seatPlayer(room, targetSeat, ws, verifiedUserId, displayName, deckId, false);
         } else {
           if (!room.allowSpectators) {
-            ws.send(JSON.stringify({ type: 'ERROR', message: 'Spectators are disabled in this room.' }));
+            this.safeSend(ws, JSON.stringify({ type: 'ERROR', message: 'Spectators are disabled in this room.' }));
             return;
           }
           room.spectators.add(ws);
-          ws.send(
+          this.safeSend(
+            ws,
             JSON.stringify({
               type: 'STATE_UPDATE',
               roomCode: room.roomCode,
@@ -679,7 +824,7 @@ private async verifyAdminAccess(msg: any): Promise<boolean> {
         const newDeckId = String(msg.deckId || 'starter-sd01').trim();
         const ownershipCheck = await this.verifyDeckOwnership(seatConn.userId, newDeckId);
         if (!ownershipCheck.valid) {
-          ws.send(JSON.stringify({ type: 'ERROR', message: ownershipCheck.reason }));
+          this.safeSend(ws, JSON.stringify({ type: 'ERROR', message: ownershipCheck.reason }));
           return;
         }
 
@@ -706,7 +851,8 @@ private async verifyAdminAccess(msg: any): Promise<boolean> {
         room.lastActivityAt = Date.now();
 
         if (kickedWs && kickedWs.readyState === WebSocket.OPEN) {
-          kickedWs.send(
+          this.safeSend(
+            kickedWs,
             JSON.stringify({
               type: 'ROOM_CLOSED',
               roomCode: room.roomCode,
@@ -728,7 +874,7 @@ private async verifyAdminAccess(msg: any): Promise<boolean> {
         const existingSeat = room?.seats[seat];
 
         if (!room || !existingSeat || existingSeat.sessionToken !== sessionToken) {
-          ws.send(JSON.stringify({ type: 'RECONNECT_FAILED' }));
+          this.safeSend(ws, JSON.stringify({ type: 'RECONNECT_FAILED' }));
           return;
         }
 
@@ -748,77 +894,87 @@ private async verifyAdminAccess(msg: any): Promise<boolean> {
         const found = this.findRoomBySocket(ws);
         if (!found || found.seat === 'spectator') return;
         const { room, seat } = found;
+        if (room.state.phase === 'GAME_OVER') return;
+
         room.lastActivityAt = Date.now();
         const prevTurnPlayer = room.state.turnPlayerId;
         const prevPhase = room.state.phase;
 
-        switch (msg.action) {
-          case 'ACK_VS_INTRO':
-            room.state = acknowledgeVsIntro(room.state);
-            break;
-          case 'MULLIGAN_DECISION':
-            room.state = resolveMulligan(room.state, seat, Boolean(msg.payload?.doMulligan));
-            break;
-          case 'PLAY_CARD':
-            room.state = playCardFromHand(
-              room.state,
-              seat,
-              msg.payload?.cardId,
-              msg.payload?.laneIndex
-            );
-            break;
-          case 'SELECT_TARGET':
-            room.state = resolveTargetSelection(
-              room.state,
-              seat,
-              msg.payload?.targetOwner,
-              msg.payload?.laneIndex
-            );
-            break;
-          case 'CANCEL_TARGET':
-            room.state = cancelTargetSelection(room.state, seat);
-            break;
-          case 'RESOLVE_HAND_CHOICE':
-            room.state = resolveHandChoice(
-              room.state,
-              seat,
-              Array.isArray(msg.payload?.selectedIndices) ? msg.payload.selectedIndices : []
-            );
-            break;
-          case 'ACTIVATE_ADVENTURE':
-            room.state = activateCharacterAdventureAbility(
-              room.state,
-              seat,
-              msg.payload?.laneIndex
-            );
-            break;
-          case 'ACTIVATE_MANE_ABILITY':
-            room.state = activateManeLeaderAbility(room.state, seat);
-            break;
-          case 'START_CONTACT':
-            room.state = startContactPhase(room.state, seat);
-            break;
-          case 'INSPIRE_SCENE':
-            room.state = inspireInContact(room.state, seat, Number(msg.payload?.sceneIndex));
-            break;
-          case 'PASS_INSPIRE':
-            room.state = passInspireInContact(room.state, seat);
-            break;
-          case 'ACK_CLASH_ANIMATION':
-            room.state = acknowledgeClashAnimation(room.state, seat);
-            break;
-          case 'BREAKTHROUGH_CHOICE':
-            room.state = resolveBreakthroughChoice(room.state, seat, msg.payload?.choice);
-            break;
-          case 'ACK_PLAN_REVEAL':
-            room.state = acknowledgePlanReveal(room.state, seat);
-            break;
-          case 'ACK_STORY_REVEAL':
-            room.state = acknowledgeStoryReveal(room.state, seat);
-            break;
-          case 'END_TURN':
-            room.state = endTurn(room.state, seat);
-            break;
+        try {
+          switch (msg.action) {
+            case 'ACK_VS_INTRO':
+              room.state = acknowledgeVsIntro(room.state);
+              break;
+            case 'MULLIGAN_DECISION':
+              room.state = resolveMulligan(room.state, seat, Boolean(msg.payload?.doMulligan));
+              break;
+            case 'PLAY_CARD':
+              room.state = playCardFromHand(
+                room.state,
+                seat,
+                msg.payload?.cardId,
+                msg.payload?.laneIndex
+              );
+              break;
+            case 'SELECT_TARGET':
+              room.state = resolveTargetSelection(
+                room.state,
+                seat,
+                msg.payload?.targetOwner,
+                msg.payload?.laneIndex
+              );
+              break;
+            case 'CANCEL_TARGET':
+              room.state = cancelTargetSelection(room.state, seat);
+              break;
+            case 'RESOLVE_HAND_CHOICE':
+              room.state = resolveHandChoice(
+                room.state,
+                seat,
+                Array.isArray(msg.payload?.selectedIndices) ? msg.payload.selectedIndices : []
+              );
+              break;
+            case 'ACTIVATE_ADVENTURE':
+              room.state = activateCharacterAdventureAbility(
+                room.state,
+                seat,
+                msg.payload?.laneIndex
+              );
+              break;
+            case 'ACTIVATE_MANE_ABILITY':
+              room.state = activateManeLeaderAbility(room.state, seat);
+              break;
+            case 'START_CONTACT':
+              room.state = startContactPhase(room.state, seat);
+              break;
+            case 'INSPIRE_SCENE':
+              room.state = inspireInContact(room.state, seat, Number(msg.payload?.sceneIndex));
+              break;
+            case 'PASS_INSPIRE':
+              room.state = passInspireInContact(room.state, seat);
+              break;
+            case 'ACK_CLASH_ANIMATION':
+              room.state = acknowledgeClashAnimation(room.state, seat);
+              break;
+            case 'BREAKTHROUGH_CHOICE':
+              room.state = resolveBreakthroughChoice(room.state, seat, msg.payload?.choice);
+              break;
+            case 'ACK_PLAN_REVEAL':
+              room.state = acknowledgePlanReveal(room.state, seat);
+              break;
+            case 'ACK_STORY_REVEAL':
+              room.state = acknowledgeStoryReveal(room.state, seat);
+              break;
+            case 'END_TURN':
+              room.state = endTurn(room.state, seat);
+              break;
+            default:
+              return;
+          }
+        } catch (err: any) {
+          console.error(`[GAME_ACTION ERROR ${room.roomCode} ${msg.action}]`, err);
+          this.safeSend(ws, JSON.stringify({ type: 'ERROR', message: 'Invalid game action for current state.' }));
+          return;
         }
 
         if (prevPhase !== room.state.phase || prevTurnPlayer !== room.state.turnPlayerId) {
@@ -877,8 +1033,8 @@ private async verifyAdminAccess(msg: any): Promise<boolean> {
 
       case 'REPORT_BUG': {
         const found = this.findRoomBySocket(ws);
-        const roomCode = found?.room.roomCode || String(msg.roomCode || 'UNKNOWN');
-        const seat = found?.seat || String(msg.seat || 'unknown');
+        const roomCode = found?.room.roomCode || String(msg.roomCode || 'UNKNOWN').slice(0, 50);
+        const seat = found?.seat || String(msg.seat || 'unknown').slice(0, 20);
         const summary = String(msg.summary || '').trim().slice(0, 2000);
         if (!summary) return;
 
@@ -888,22 +1044,6 @@ private async verifyAdminAccess(msg: any): Promise<boolean> {
             : String(msg.reporterName || 'Duelist').slice(0, 100);
 
         try {
-          await pool.query(`
-            CREATE SCHEMA IF NOT EXISTS game;
-            CREATE TABLE IF NOT EXISTS game.bug_reports (
-              id SERIAL PRIMARY KEY,
-              reporter_id VARCHAR(100),
-              reporter_name VARCHAR(120) NOT NULL,
-              category VARCHAR(50) DEFAULT 'IN_MATCH',
-              room_code VARCHAR(50),
-              seat VARCHAR(20),
-              summary TEXT NOT NULL,
-              board_snapshot JSONB,
-              status VARCHAR(30) DEFAULT 'OPEN',
-              created_at TIMESTAMPTZ DEFAULT NOW()
-            );
-          `);
-
           const snapshot = found ? found.room.state : msg.boardSnapshot || null;
           const { rows } = await pool.query(
             `INSERT INTO game.bug_reports (reporter_name, category, room_code, seat, summary, board_snapshot)
@@ -911,9 +1051,7 @@ private async verifyAdminAccess(msg: any): Promise<boolean> {
              RETURNING id`,
             [reporterName, roomCode, seat, summary, snapshot ? JSON.stringify(snapshot) : null]
           );
-          if (ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify({ type: 'BUG_REPORT_SAVED', reportId: rows[0].id }));
-          }
+          this.safeSend(ws, JSON.stringify({ type: 'BUG_REPORT_SAVED', reportId: rows[0].id }));
         } catch (err: any) {
           console.error('[WS BUG REPORT ERROR]', err.message);
         }
@@ -1058,6 +1196,17 @@ private async verifyAdminAccess(msg: any): Promise<boolean> {
 
   private async finalizeMatchOutcome(room: GameRoom) {
     if (room.state.phase !== 'GAME_OVER' || !room.state.winnerId) return;
+    if (room.finalizingPromise) {
+      return room.finalizingPromise;
+    }
+
+    room.finalizingPromise = this.runMatchFinalization(room).finally(() => {
+      room.finalizingPromise = undefined;
+    });
+    return room.finalizingPromise;
+  }
+
+  private async runMatchFinalization(room: GameRoom) {
     if (!room.finishedAt) {
       room.finishedAt = Date.now();
     }
@@ -1068,50 +1217,46 @@ private async verifyAdminAccess(msg: any): Promise<boolean> {
 
     if (room.isRanked && !room.rankedRecorded) {
       room.rankedRecorded = true;
-      const winnerSeat = room.state.winnerId;
+      const winnerSeat = room.state.winnerId!;
       const loserSeat: '0' | '1' = winnerSeat === '0' ? '1' : '0';
       const winnerUserId = room.seats[winnerSeat]?.userId;
       const loserUserId = room.seats[loserSeat]?.userId;
 
       if (winnerUserId && loserUserId && winnerUserId !== loserUserId) {
+        const client = await pool.connect();
         try {
-          const client = await pool.connect();
-          try {
-            await client.query('BEGIN');
-            const wRes = await client.query(
-              'SELECT ranked_elo, ranked_wins, ranked_losses FROM auth.users WHERE id = $1 FOR UPDATE',
-              [winnerUserId]
-            );
-            const lRes = await client.query(
-              'SELECT ranked_elo, ranked_wins, ranked_losses FROM auth.users WHERE id = $1 FOR UPDATE',
-              [loserUserId]
-            );
-            if (wRes.rows.length > 0 && lRes.rows.length > 0) {
-              const wElo = Number(wRes.rows[0].ranked_elo || 1200);
-              const lElo = Number(lRes.rows[0].ranked_elo || 1200);
-              const expectedW = 1 / (1 + Math.pow(10, (lElo - wElo) / 400));
-              const delta = Math.max(8, Math.round(32 * (1 - expectedW)));
-              const newWElo = wElo + delta;
-              const newLElo = Math.max(100, lElo - delta);
+          await client.query('BEGIN');
+          const wRes = await client.query(
+            'SELECT ranked_elo, ranked_wins, ranked_losses FROM auth.users WHERE id = $1 FOR UPDATE',
+            [winnerUserId]
+          );
+          const lRes = await client.query(
+            'SELECT ranked_elo, ranked_wins, ranked_losses FROM auth.users WHERE id = $1 FOR UPDATE',
+            [loserUserId]
+          );
+          if (wRes.rows.length > 0 && lRes.rows.length > 0) {
+            const wElo = Number(wRes.rows[0].ranked_elo || 1200);
+            const lElo = Number(lRes.rows[0].ranked_elo || 1200);
+            const expectedW = 1 / (1 + Math.pow(10, (lElo - wElo) / 400));
+            const delta = Math.max(8, Math.round(32 * (1 - expectedW)));
+            const newWElo = wElo + delta;
+            const newLElo = Math.max(100, lElo - delta);
 
-              await client.query(
-                'UPDATE auth.users SET ranked_elo = $1, ranked_wins = COALESCE(ranked_wins, 0) + 1 WHERE id = $2',
-                [newWElo, winnerUserId]
-              );
-              await client.query(
-                'UPDATE auth.users SET ranked_losses = COALESCE(ranked_losses, 0) + 1 WHERE id = $2',
-                [newLElo, loserUserId]
-              );
-            }
-            await client.query('COMMIT');
-          } catch (err) {
-            await client.query('ROLLBACK');
-            console.error('[RANKED ELO RECORD ERROR]', err);
-          } finally {
-            client.release();
+            await client.query(
+              'UPDATE auth.users SET ranked_elo = $1, ranked_wins = COALESCE(ranked_wins, 0) + 1 WHERE id = $2',
+              [newWElo, winnerUserId]
+            );
+            await client.query(
+              'UPDATE auth.users SET ranked_losses = COALESCE(ranked_losses, 0) + 1 WHERE id = $2',
+              [newLElo, loserUserId]
+            );
           }
+          await client.query('COMMIT');
         } catch (err) {
-          console.error('[RANKED DB CONNECT ERROR]', err);
+          await client.query('ROLLBACK');
+          console.error('[RANKED ELO RECORD ERROR]', err);
+        } finally {
+          client.release();
         }
       }
     }
@@ -1138,7 +1283,7 @@ private async verifyAdminAccess(msg: any): Promise<boolean> {
     }
 
     const tierRates = QUEUE_REWARD_CONFIG[queueTier];
-    const winnerSeat = room.state.winnerId;
+    const winnerSeat = room.state.winnerId!;
     const loserSeat: '0' | '1' = winnerSeat === '0' ? '1' : '0';
     const reachedTurn4 = room.state.turnNumber >= 4;
     const isForfeitOrDisconnect =
@@ -1259,31 +1404,8 @@ private async verifyAdminAccess(msg: any): Promise<boolean> {
     deckId: string
   ): Promise<{ payload: HydratedDeckPayload; deckName: string }> {
     const cleanDeckId = String(deckId || 'starter-sd01').trim();
-    const res = await pool.query(`SELECT * FROM game.cards;`);
-
-    const cardMap = new Map<string, CardDefinition>();
-    for (const row of res.rows) {
-      const combinedTraits = [row.traits, row.sub_type, row.race]
-        .filter(Boolean)
-        .join(' ')
-        .trim();
-      const def: CardDefinition = {
-        id: row.id,
-        cardNumber: row.id,
-        name: row.name,
-        type: row.card_type,
-        element: row.element || 'Everyday',
-        cost: Number(row.cost) || 0,
-        power: Number(row.power) || 0,
-        defense: Number(row.defense) || 0,
-        traits: combinedTraits,
-        effectText: row.effect_text || '',
-        imageUrl: row.image_url || '',
-        rarity: row.rarity || 'C',
-        setCode: row.set_code || 'BP01',
-      };
-      cardMap.set(String(row.id).toLowerCase(), def);
-    }
+    const catalog = await this.getCardCatalog();
+    const cardMap = catalog.byId;
 
     const resolveCard = (id: string): CardDefinition | null => {
       if (!id) return null;
@@ -1325,7 +1447,7 @@ private async verifyAdminAccess(msg: any): Promise<boolean> {
 
     if (!starter && !cleanDeckId.startsWith('starter-')) {
       const dbDeckRes = await pool.query(
-        'SELECT name, mane_character, cards FROM auth.decks WHERE id = $1;',
+        'SELECT name, mane_character, cards FROM auth.decks WHERE id = $1 LIMIT 1;',
         [cleanDeckId]
       );
       if (dbDeckRes.rows.length > 0) {
@@ -1410,7 +1532,8 @@ private async verifyAdminAccess(msg: any): Promise<boolean> {
     for (const seat of ['0', '1'] as const) {
       const conn = room.seats[seat];
       if (conn?.ws && conn.ws.readyState === WebSocket.OPEN) {
-        conn.ws.send(
+        this.safeSend(
+          conn.ws,
           JSON.stringify({
             type: 'STATE_UPDATE',
             roomCode: room.roomCode,
@@ -1424,7 +1547,8 @@ private async verifyAdminAccess(msg: any): Promise<boolean> {
     }
     for (const specWs of room.spectators) {
       if (specWs.readyState === WebSocket.OPEN) {
-        specWs.send(
+        this.safeSend(
+          specWs,
           JSON.stringify({
             type: 'STATE_UPDATE',
             roomCode: room.roomCode,
@@ -1466,9 +1590,7 @@ private async verifyAdminAccess(msg: any): Promise<boolean> {
               : 'Waiting',
         };
       });
-    if (ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: 'ROOMS_LIST', rooms: roomsList }));
-    }
+    this.safeSend(ws, JSON.stringify({ type: 'ROOMS_LIST', rooms: roomsList }));
   }
 
   private broadcastRoomList() {
@@ -1551,10 +1673,13 @@ private async verifyAdminAccess(msg: any): Promise<boolean> {
 
   private generateRoomCode(): string {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    let code = '';
-    for (let i = 0; i < 6; i++) {
-      code += chars[Math.floor(Math.random() * chars.length)];
+    for (let attempt = 0; attempt < 25; attempt++) {
+      let code = '';
+      for (let i = 0; i < 6; i++) {
+        code += chars[Math.floor(Math.random() * chars.length)];
+      }
+      if (!this.rooms.has(code)) return code;
     }
-    return this.rooms.has(code) ? this.generateRoomCode() : code;
+    return crypto.randomBytes(3).toString('hex').toUpperCase();
   }
 }
