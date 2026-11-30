@@ -122,9 +122,10 @@ const WELCOME_CHAT_MSG: HubChatEntry = {
 export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) {
   const { user } = useAuth();
   const isGuest = !user;
+  const isAdmin = Boolean(user && (user.is_admin === true || user.role === 'admin'));
 
   const isSafeMode = user?.isSafeMode ?? true;
-  const canChat = Boolean(user && !isSafeMode && (user.isVerified || user.role === 'admin'));
+  const canChat = Boolean(user && !isSafeMode && (user.isVerified || isAdmin));
 
   const wsRef = useRef<WebSocket | null>(null);
   const handoffToMatchRef = useRef<boolean>(false);
@@ -330,6 +331,8 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
           setQueueStatusText(data.message || 'Waiting for opponent...');
         } else if (data.type === 'QUEUE_CANCELLED') {
           setIsSearchingQueue(false);
+        } else if (data.type === 'ADMIN_ROOM_DESTROYED') {
+          socket.send(JSON.stringify({ type: 'GET_ROOMS' }));
         } else if (data.type === 'STATE_UPDATE' && data.state) {
           handoffToMatchRef.current = true;
           setIsSearchingQueue(false);
@@ -421,7 +424,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
       {
         code,
         name: `Room ${code}`,
-        host: 'Host',
+        host: '',
         mode: 'Casual',
         hasPassword: false,
         status: 'Waiting',
@@ -433,7 +436,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
     );
   };
 
-const executeRoomAction = (room: LobbyRoom, action: 'JOIN' | 'SPECTATE', suppliedPass = '') => {
+  const executeRoomAction = (room: LobbyRoom, action: 'JOIN' | 'SPECTATE', suppliedPass = '') => {
     if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
     if (
       action === 'JOIN' &&
@@ -475,6 +478,27 @@ const executeRoomAction = (room: LobbyRoom, action: 'JOIN' | 'SPECTATE', supplie
       return;
     }
     executeRoomAction(room, action);
+  };
+
+  const handleAdminDestroyRoom = (roomCode: string, roomName?: string) => {
+    if (!isAdmin || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
+    const code = roomCode.trim().toUpperCase();
+    if (!code) return;
+    if (
+      !window.confirm(
+        `Admin Action: Force-destroy room "${roomName || code}" (${code}) and disconnect any remaining clients?`
+      )
+    ) {
+      return;
+    }
+    const token = localStorage.getItem('token') || undefined;
+    wsRef.current.send(
+      JSON.stringify({
+        type: 'ADMIN_DESTROY_ROOM',
+        token,
+        roomCode: code,
+      })
+    );
   };
 
   const handleSendChat = async (e: React.FormEvent) => {
@@ -672,6 +696,21 @@ const executeRoomAction = (room: LobbyRoom, action: 'JOIN' | 'SPECTATE', supplie
                 >
                   Join Code
                 </button>
+                {isAdmin && joinCodeInput.trim().length > 0 && (
+                  <button
+                    type="button"
+                    className="mlp-cloud-btn small-pill"
+                    style={{
+                      background: 'linear-gradient(135deg, #dc2626, #991b1b)',
+                      borderColor: '#fca5a5',
+                      whiteSpace: 'nowrap',
+                    }}
+                    onClick={() => handleAdminDestroyRoom(joinCodeInput)}
+                    title="Admin: Force-close room by code"
+                  >
+                    💥 Destroy
+                  </button>
+                )}
               </form>
 
               {liveRooms.length === 0 ? (
@@ -695,14 +734,17 @@ const executeRoomAction = (room: LobbyRoom, action: 'JOIN' | 'SPECTATE', supplie
                       <div className="live-room-meta">
                         <span className="live-room-title">
                           {room.hasPassword ? '🔒 ' : '🌐 '}
-                          {room.name}
+                          {room.name}{' '}
+                          <span style={{ fontSize: '11px', color: '#fde047' }}>
+                            [{room.code}]
+                          </span>
                         </span>
                         <span className="live-room-sub">
                           Host: {room.host} • {room.mode} • {room.playerCount}/2 Players • {room.status}
                         </span>
                       </div>
 
-                      <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                         {room.status === 'Waiting' && room.playerCount < 2 ? (
                           <button
                             type="button"
@@ -723,6 +765,22 @@ const executeRoomAction = (room: LobbyRoom, action: 'JOIN' | 'SPECTATE', supplie
                           <span style={{ fontSize: '11.5px', color: '#f472b6', fontWeight: 800 }}>
                             🚫 Private View
                           </span>
+                        )}
+
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            className="mlp-cloud-btn small-pill"
+                            style={{
+                              background: 'linear-gradient(135deg, #dc2626, #991b1b)',
+                              borderColor: '#fca5a5',
+                              padding: '7px 12px',
+                            }}
+                            onClick={() => handleAdminDestroyRoom(room.code, room.name)}
+                            title="Admin: Force-destroy this room"
+                          >
+                            💥 Destroy
+                          </button>
                         )}
                       </div>
                     </div>

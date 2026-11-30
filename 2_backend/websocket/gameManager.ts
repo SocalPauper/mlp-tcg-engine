@@ -41,12 +41,12 @@ const startermaps: any[] = JSON.parse(
 );
 
 const TURN_DURATION_MS = 180_000;
-const PREMATCH_PHASE_TIMEOUT_MS = 90_000; // 90s cap for VS_INTRO and MULLIGAN
-const DISCONNECT_GRACE_MS = 90_000; // 90s reconnect grace before auto-forfeit
+const PREMATCH_PHASE_TIMEOUT_MS = 90_000;
+const DISCONNECT_GRACE_MS = 90_000;
 const RANKED_REMATCH_COOLDOWN_MS = 10 * 60 * 1000;
-const WAITING_ROOM_TTL_MS = 10 * 60 * 1000; // 10 min idle waiting lobby TTL
-const FINISHED_ROOM_TTL_MS = 2 * 60 * 1000; // 2 min post-game cleanup TTL
-const ABANDONED_ROOM_TTL_MS = 60 * 1000; // 60s cleanup when 0 players are connected
+const WAITING_ROOM_TTL_MS = 10 * 60 * 1000;
+const FINISHED_ROOM_TTL_MS = 2 * 60 * 1000;
+const ABANDONED_ROOM_TTL_MS = 60 * 1000;
 
 interface SeatConnection {
   ws: WebSocket | null;
@@ -118,10 +118,8 @@ export class GameManager {
       const now = Date.now();
       let roomsChanged = false;
 
-      // 1. Prune closed sockets from matchmaking queue
       this.quickPlayQueue = this.quickPlayQueue.filter((q) => q.ws.readyState === WebSocket.OPEN);
 
-      // 2. Prune expired, finished, or abandoned game rooms
       for (const [code, room] of this.rooms.entries()) {
         for (const spec of Array.from(room.spectators)) {
           if (spec.readyState !== WebSocket.OPEN) {
@@ -216,6 +214,23 @@ export class GameManager {
       if (decoded?.id) return String(decoded.id);
     }
     return undefined;
+  }
+
+  private async verifyAdminAccess(msg: any): Promise<boolean> {
+    if (!msg.token) return false;
+    const decoded = verifyJwtToken(String(msg.token));
+    if (!decoded?.id) return false;
+    if (decoded.is_admin === true || decoded.role === 'admin') return true;
+    try {
+      const { rows } = await pool.query(
+        'SELECT is_admin, role FROM auth.users WHERE id = $1 LIMIT 1',
+        [String(decoded.id)]
+      );
+      if (rows.length === 0) return false;
+      return Boolean(rows[0].is_admin === true || rows[0].role === 'admin');
+    } catch {
+      return false;
+    }
   }
 
   private async isMaintenanceModeActive(): Promise<boolean> {
@@ -367,6 +382,28 @@ export class GameManager {
       case 'GET_ROOMS':
       case 'GET_OPEN_ROOMS': {
         this.sendOpenRooms(ws);
+        break;
+      }
+
+      case 'ADMIN_DESTROY_ROOM': {
+        const isAdmin = await this.verifyAdminAccess(msg);
+        if (!isAdmin) {
+          ws.send(JSON.stringify({ type: 'ERROR', message: 'Admin privileges required.' }));
+          return;
+        }
+        const roomCode = String(msg.roomCode || '').trim().toUpperCase();
+        const room = this.rooms.get(roomCode);
+        if (!room) {
+          this.sendOpenRooms(ws);
+          return;
+        }
+        this.notifyRoomClosed(room, 'This room was closed by an administrator.');
+        this.clearRoomTimers(room);
+        this.rooms.delete(roomCode);
+        this.broadcastRoomList();
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'ADMIN_ROOM_DESTROYED', roomCode }));
+        }
         break;
       }
 
@@ -559,7 +596,6 @@ export class GameManager {
         const displayName = String(msg.username || msg.displayName || 'Duelist').slice(0, 40);
         const deckId = String(msg.deckId || 'starter-sd01').trim();
 
-        // Block joining your own room from a second tab/phone as Seat 2
         if (!asSpectator && room.seats['0']) {
           const host = room.seats['0'];
           const isSameAccount =
@@ -952,7 +988,6 @@ export class GameManager {
     room.turnTimer = setTimeout(async () => {
       if (room.state.phase === 'GAME_OVER' || room.state.phase === 'WAITING_FOR_PLAYERS') return;
 
-      // Determine idle seat (if in MULLIGAN/VS_INTRO, prefer disconnected seat)
       let idleSeat: '0' | '1' = room.state.turnPlayerId;
       if (room.state.phase === 'VS_INTRO' || room.state.phase === 'MULLIGAN') {
         if (!room.state.players['0'].isConnected) idleSeat = '0';
