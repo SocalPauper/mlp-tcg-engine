@@ -18,8 +18,6 @@ interface TourStep {
   renderPreview: () => React.ReactNode;
 }
 
-const R2_BASE = 'https://pub-7c3c4a1adbf240ddbb5c65941361f846.r2.dev/cards';
-
 const TOUR_STEPS: TourStep[] = [
   {
     badge: 'Step 1 of 6 • Platform Overview',
@@ -101,26 +99,29 @@ const TOUR_STEPS: TourStep[] = [
     targetLabel: 'Open The Stable',
     renderPreview: () => (
       <div className="site-tour-preview-stage">
-        <div className="tour-card-fan">
-          <div className="tour-mini-card">
-            <img src={`${R2_BASE}/SD01-RR01.webp`} alt="Twilight Sparkle" />
-            <span className="tour-mini-card-tag">Magic</span>
-          </div>
-          <div className="tour-mini-card">
-            <img src={`${R2_BASE}/SD01-RR05.webp`} alt="Rainbow Dash" />
-            <span className="tour-mini-card-tag">Loyalty</span>
-          </div>
-          <div className="tour-mini-card">
-            <img src={`${R2_BASE}/SD01-RR02.webp`} alt="Fluttershy" />
-            <span className="tour-mini-card-tag">Kindness</span>
-          </div>
-          <div className="tour-mini-card">
-            <img src={`${R2_BASE}/SD01-RR03.webp`} alt="Pinkie Pie" />
-            <span className="tour-mini-card-tag">Laughter</span>
-          </div>
+        <div className="tour-mock-topbar" style={{ justifyContent: 'center' }}>
+          <span className="tour-mock-pill highlight">✨ Magic</span>
+          <span className="tour-mock-pill">⚡ Loyalty</span>
+          <span className="tour-mock-pill">🍎 Honesty</span>
+          <span className="tour-mock-pill">💎 Generosity</span>
+          <span className="tour-mock-pill">🦋 Kindness</span>
+          <span className="tour-mock-pill">🎈 Laughter</span>
         </div>
-        <div className="tour-mock-sub" style={{ textAlign: 'center' }}>
-          Combine Mane Characters, Stories, Scenes, and Main Deck cards—then load your build straight into Matchmaking!
+        <div className="tour-mock-grid">
+          <div className="tour-mock-box callout">
+            <span className="tour-mock-label">6 Official Starter Decks</span>
+            <span className="tour-mock-value">Ready Out of the Box</span>
+            <span className="tour-mock-sub">
+              View every card inside the Mane 6 starters or clone them as a base for your own brew.
+            </span>
+          </div>
+          <div className="tour-mock-box">
+            <span className="tour-mock-label">Custom Deck Builder</span>
+            <span className="tour-mock-value">Leader • Stories • Scenes • Main</span>
+            <span className="tour-mock-sub">
+              Filter by element, cost, or card type with automatic legality checks before saving.
+            </span>
+          </div>
         </div>
       </div>
     ),
