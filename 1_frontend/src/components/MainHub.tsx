@@ -316,7 +316,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
       .catch((err) => console.error('Error loading decks:', err));
   }, [isGuest]);
 
-  useEffect(() => {
+  const connectHubSocket = useCallback(() => {
     handoffToMatchRef.current = false;
     const wsUrl = API_BASE_URL.replace(/^http/, 'ws');
     const socket = new WebSocket(wsUrl);
@@ -338,13 +338,30 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
           setQueueStatusText(data.message || 'Waiting for opponent...');
         } else if (data.type === 'QUEUE_CANCELLED') {
           setIsSearchingQueue(false);
+        } else if (data.type === 'PASSWORD_REQUIRED' && data.roomCode) {
+          setJoinPasswordInput('');
+          setPasswordPromptRoom({
+            room: {
+              code: String(data.roomCode).toUpperCase(),
+              name: data.roomName || `Room ${data.roomCode}`,
+              host: '',
+              mode: 'Casual',
+              hasPassword: true,
+              status: 'Waiting',
+              allowSpectators: true,
+              playerCount: 1,
+            },
+            action: data.action === 'SPECTATE' ? 'SPECTATE' : 'JOIN',
+          });
         } else if (data.type === 'ADMIN_ROOM_DESTROYED') {
           const destroyedCode = String(data.roomCode || '').toUpperCase();
           if (destroyedCode) {
             destroyedRoomCodesRef.current.add(destroyedCode);
             setLiveRooms((prev) => prev.filter((r) => r.code.toUpperCase() !== destroyedCode));
           }
-          socket.send(JSON.stringify({ type: 'GET_ROOMS' }));
+          if (socket.readyState === WebSocket.OPEN) {
+            socket.send(JSON.stringify({ type: 'GET_ROOMS' }));
+          }
         } else if (data.type === 'STATE_UPDATE' && data.state) {
           handoffToMatchRef.current = true;
           setIsSearchingQueue(false);
@@ -359,9 +376,15 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
       }
     };
 
+    return socket;
+  }, [onMatchJoined]);
+
+  useEffect(() => {
+    const socket = connectHubSocket();
+
     const roomRefreshInterval = setInterval(() => {
-      if (socket.readyState === WebSocket.OPEN) {
-        socket.send(JSON.stringify({ type: 'GET_ROOMS' }));
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify({ type: 'GET_ROOMS' }));
       }
     }, 8000);
 
@@ -371,7 +394,19 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
         socket.close();
       }
     };
-  }, []);
+  }, [connectHubSocket]);
+
+  const handleRefreshRooms = () => {
+    const current = wsRef.current;
+    if (current && current.readyState === WebSocket.OPEN) {
+      current.send(JSON.stringify({ type: 'GET_ROOMS' }));
+      return;
+    }
+    if (current && current.readyState === WebSocket.CONNECTING) {
+      return;
+    }
+    connectHubSocket();
+  };
 
   const queueWithDeck = (deckIdToUse: string, modeToUse: 'Casual' | 'Ranked') => {
     if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
@@ -432,8 +467,14 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
     e.preventDefault();
     const code = joinCodeInput.trim().toUpperCase();
     if (!code) return;
+    const matchedRoom = liveRooms.find((r) => r.code.toUpperCase() === code);
+    if (matchedRoom?.hasPassword) {
+      setJoinPasswordInput('');
+      setPasswordPromptRoom({ room: matchedRoom, action: 'JOIN' });
+      return;
+    }
     executeRoomAction(
-      {
+      matchedRoom || {
         code,
         name: `Room ${code}`,
         host: '',
@@ -449,7 +490,10 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
   };
 
   const executeRoomAction = (room: LobbyRoom, action: 'JOIN' | 'SPECTATE', suppliedPass = '') => {
-    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
+    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+      alert('Connecting to game server... Please try again in a second.');
+      return;
+    }
     if (
       action === 'JOIN' &&
       room.host &&
@@ -705,7 +749,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
                 <button
                   type="button"
                   className="mlp-cloud-btn secondary small-pill"
-                  onClick={() => wsRef.current?.send(JSON.stringify({ type: 'GET_ROOMS' }))}
+                  onClick={handleRefreshRooms}
                 >
                   🔄 Refresh
                 </button>

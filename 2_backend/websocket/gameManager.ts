@@ -727,7 +727,8 @@ export class GameManager {
         this.purgeUserStaleWaitingRooms(verifiedUserId, displayName);
 
         const roomCode = this.generateRoomCode();
-        const isPrivate = Boolean(msg.password || msg.isPrivate);
+        const password = msg.password ? String(msg.password).trim().slice(0, 64) : undefined;
+        const isPrivate = Boolean(password || msg.isPrivate);
         const now = Date.now();
         const room: GameRoom = {
           roomCode,
@@ -737,7 +738,7 @@ export class GameManager {
           isRanked: false,
           isPrivate,
           allowSpectators: msg.allowSpectators !== false,
-          password: msg.password ? String(msg.password).slice(0, 64) : undefined,
+          password,
           createdAt: now,
           lastActivityAt: now,
           state: createWaitingMatch(),
@@ -761,8 +762,22 @@ export class GameManager {
           this.safeSend(ws, JSON.stringify({ type: 'ERROR', message: 'Room not found or already closed.' }));
           return;
         }
-        if (room.password && room.password !== msg.password) {
-          this.safeSend(ws, JSON.stringify({ type: 'ERROR', message: 'Incorrect room password.' }));
+
+        const suppliedPassword = msg.password !== undefined ? String(msg.password).trim() : '';
+        if (room.password && room.password !== suppliedPassword) {
+          if (!suppliedPassword) {
+            this.safeSend(
+              ws,
+              JSON.stringify({
+                type: 'PASSWORD_REQUIRED',
+                roomCode: room.roomCode,
+                roomName: room.roomName,
+                action: msg.type === 'SPECTATE_ROOM' ? 'SPECTATE' : 'JOIN',
+              })
+            );
+          } else {
+            this.safeSend(ws, JSON.stringify({ type: 'ERROR', message: 'Incorrect room password.' }));
+          }
           return;
         }
 
@@ -818,7 +833,7 @@ export class GameManager {
         break;
       }
 
-case 'LOBBY_READY':
+      case 'LOBBY_READY':
       case 'SET_LOBBY_READY': {
         const found = this.resolveSeatedSocket(ws, msg);
         if (!found) return;
@@ -1624,7 +1639,7 @@ case 'LOBBY_READY':
   private sendOpenRooms(ws: WebSocket) {
     const roomsList = Array.from(this.rooms.values())
       .filter((r) => {
-        if (r.isPrivate || r.state.phase === 'GAME_OVER') return false;
+        if (r.state.phase === 'GAME_OVER') return false;
         const s0Open = r.seats['0']?.ws?.readyState === WebSocket.OPEN;
         const s1Open = r.seats['1']?.ws?.readyState === WebSocket.OPEN;
         return s0Open || s1Open;
