@@ -6,6 +6,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { pool } from '../../4_data/db.js';
 import { verifyJwtToken } from '../middleware/authMiddleware.js';
+import { invalidateAdminStatsCache } from '../routes/admin.js';
 import {
   KayouGameState,
   CardDefinition,
@@ -134,6 +135,19 @@ export class GameManager {
     this.setupListeners();
     this.startGarbageCollector();
     this.startHeartbeat();
+  }
+
+  private recordGameCreatedMetric() {
+    pool
+      .query(
+        `INSERT INTO game.site_metrics (metric_key, metric_value, updated_at)
+         VALUES ('games_created', 1, NOW())
+         ON CONFLICT (metric_key)
+         DO UPDATE SET metric_value = game.site_metrics.metric_value + 1,
+                       updated_at = NOW()`
+      )
+      .then(() => invalidateAdminStatsCache())
+      .catch(() => {});
   }
 
   private async getCardCatalog() {
@@ -672,6 +686,7 @@ export class GameManager {
           room.state.phase = 'WAITING_FOR_PLAYERS';
           room.state.roomId = roomCode;
           this.rooms.set(roomCode, room);
+          this.recordGameCreatedMetric();
 
           await this.seatPlayer(
             room,
@@ -748,6 +763,7 @@ export class GameManager {
         room.state.phase = 'WAITING_FOR_PLAYERS';
         room.state.roomId = roomCode;
         this.rooms.set(roomCode, room);
+        this.recordGameCreatedMetric();
 
         await this.seatPlayer(room, '0', ws, verifiedUserId, displayName, deckId, false);
         this.broadcastRoomList();
@@ -1264,6 +1280,7 @@ export class GameManager {
           JSON.stringify(room.state.debugTrace || []),
         ]
       );
+      invalidateAdminStatsCache();
     } catch (err) {
       console.error('[MATCH ARCHIVE ERROR]', err);
     }

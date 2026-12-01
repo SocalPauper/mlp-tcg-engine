@@ -48,9 +48,11 @@ interface BugReportItem {
 
 interface SiteStatsData {
   newAccountsToday: number;
+  newAccountsLast7Days?: number;
   gamesCreated: number;
   gamesPlayedToday: number;
   ponyPointsSpent: number;
+  ponyPointsEarned?: number;
   totalWebsiteVisits: number;
   totalRegisteredUsers: number;
   openBugReports: number;
@@ -115,13 +117,15 @@ export default function AdminPanel() {
   // Website Statistics State
   const [siteStats, setSiteStats] = useState<SiteStatsData>({
     newAccountsToday: 0,
+    newAccountsLast7Days: 0,
     gamesCreated: 0,
     gamesPlayedToday: 0,
     ponyPointsSpent: 0,
+    ponyPointsEarned: 0,
     totalWebsiteVisits: 0,
     totalRegisteredUsers: 0,
     openBugReports: 0,
-    refreshIntervalLabel: 'Updates hourly (cached)',
+    refreshIntervalLabel: 'Live PostgreSQL telemetry',
   });
   const [loadingStats, setLoadingStats] = useState(false);
 
@@ -208,7 +212,7 @@ export default function AdminPanel() {
       })
       .catch((err) => console.error('Failed to load admin settings:', err));
 
-    fetchSiteStats(false);
+    fetchSiteStats(true);
     fetchAnnouncements();
     fetchChatMessages('ALL');
     fetchUsers('');
@@ -709,9 +713,10 @@ export default function AdminPanel() {
       });
       const data = await res.json();
       if (data.success) {
-        alert(`Successfully awarded ${pts} Pony Points to ${selectedUser.username}!`);
+        alert(`Successfully updated Pony Points (${pts > 0 ? `+${pts}` : pts}) for ${selectedUser.username}!`);
         setActiveModal(null);
         fetchUsers(userSearchQuery);
+        fetchSiteStats(true);
       } else {
         alert(data.error || 'Failed to award points.');
       }
@@ -823,7 +828,10 @@ export default function AdminPanel() {
             key={t.key}
             type="button"
             className={`admin-tab-btn ${activeTab === t.key ? 'active' : ''}`}
-            onClick={() => setActiveTab(t.key)}
+            onClick={() => {
+              setActiveTab(t.key);
+              if (t.key === 'STATS') fetchSiteStats(true);
+            }}
           >
             {t.label}
             {t.key === 'BUGS' && openBugCount > 0 && (
@@ -834,7 +842,7 @@ export default function AdminPanel() {
       </nav>
 
       {/* ===================================================================== */}
-      {/* TAB 1: WEBSITE STATISTICS (LIVE CACHED METRICS)                       */}
+      {/* TAB 1: WEBSITE STATISTICS (LIVE TELEMETRY)                            */}
       {/* ===================================================================== */}
       {activeTab === 'STATS' && (
         <div className="panel-box">
@@ -842,7 +850,7 @@ export default function AdminPanel() {
             <div>
               <h3>📊 Website Statistics</h3>
               <p className="admin-subtext">
-                {siteStats.refreshIntervalLabel || 'Cached snapshot updated hourly to minimize DB load'}
+                {siteStats.refreshIntervalLabel || 'Live PostgreSQL telemetry'}
                 {siteStats.cachedAt ? ` • Last updated: ${new Date(siteStats.cachedAt).toLocaleString()}` : ''}
               </p>
             </div>
@@ -859,26 +867,43 @@ export default function AdminPanel() {
           <div className="admin-stats-grid">
             <div className="admin-stat-card">
               <span className="admin-stat-label">New Accounts Today</span>
-              <strong className="admin-stat-value">{siteStats.newAccountsToday}</strong>
-              <span className="admin-stat-meta">Total Users: {siteStats.totalRegisteredUsers}</span>
+              <strong className="admin-stat-value">
+                {Number(siteStats.newAccountsToday || 0).toLocaleString()}
+              </strong>
+              <span className="admin-stat-meta">
+                Last 7 Days: {Number(siteStats.newAccountsLast7Days || 0).toLocaleString()} • Total:{' '}
+                {Number(siteStats.totalRegisteredUsers || 0).toLocaleString()}
+              </span>
             </div>
 
             <div className="admin-stat-card">
               <span className="admin-stat-label">Games Created / Played</span>
-              <strong className="admin-stat-value">{siteStats.gamesCreated}</strong>
-              <span className="admin-stat-meta">Played Today: {siteStats.gamesPlayedToday}</span>
+              <strong className="admin-stat-value">
+                {Number(siteStats.gamesCreated || 0).toLocaleString()}
+              </strong>
+              <span className="admin-stat-meta">
+                Played Today: {Number(siteStats.gamesPlayedToday || 0).toLocaleString()}
+              </span>
             </div>
 
             <div className="admin-stat-card">
               <span className="admin-stat-label">Pony Points Spent</span>
-              <strong className="admin-stat-value">🪙 {siteStats.ponyPointsSpent}</strong>
-              <span className="admin-stat-meta">Shop &amp; unlock debits</span>
+              <strong className="admin-stat-value">
+                🪙 {Number(siteStats.ponyPointsSpent || 0).toLocaleString()}
+              </strong>
+              <span className="admin-stat-meta">
+                Total Awarded: {Number(siteStats.ponyPointsEarned || 0).toLocaleString()} Pts
+              </span>
             </div>
 
             <div className="admin-stat-card">
               <span className="admin-stat-label">Total Website Visits</span>
-              <strong className="admin-stat-value">{siteStats.totalWebsiteVisits}</strong>
-              <span className="admin-stat-meta">Open Bugs: {siteStats.openBugReports}</span>
+              <strong className="admin-stat-value">
+                {Number(siteStats.totalWebsiteVisits || 0).toLocaleString()}
+              </strong>
+              <span className="admin-stat-meta">
+                Open Bugs: {Number(siteStats.openBugReports || 0).toLocaleString()}
+              </span>
             </div>
           </div>
         </div>
@@ -1672,11 +1697,11 @@ export default function AdminPanel() {
           <div className="admin-modal-box" onClick={(e) => e.stopPropagation()}>
             <h3 style={{ margin: 0, color: '#ffd700' }}>🪙 Award Pony Points</h3>
             <p className="admin-subtext">
-              Grant Pony Points to user <strong>{selectedUser.username}</strong>:
+              Grant or deduct Pony Points for user <strong>{selectedUser.username}</strong>:
             </p>
             <input
               type="number"
-              placeholder="Enter number of points..."
+              placeholder="Enter number of points (use negative to deduct)..."
               value={awardPointsInput}
               onChange={(e) => setAwardPointsInput(e.target.value)}
             />
@@ -1685,7 +1710,7 @@ export default function AdminPanel() {
                 Cancel
               </button>
               <button type="button" className="admin-action-btn points" onClick={handleAwardPointsSubmit}>
-                Submit &amp; Award
+                Submit &amp; Update
               </button>
             </div>
           </div>

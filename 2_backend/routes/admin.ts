@@ -4,16 +4,18 @@ import { authenticateToken, AuthenticatedRequest } from '../middleware/authMiddl
 
 const router = express.Router();
 
-const STATS_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour cache to keep DB overhead minimal
+const STATS_CACHE_TTL_MS = 5 * 60 * 1000; // 5-minute cache (bypassed via ?refresh=1)
 const MAX_POINT_DELTA = 1_000_000;
 
 interface CachedStatsPayload {
   computedAt: number;
   data: {
     newAccountsToday: number;
+    newAccountsLast7Days: number;
     gamesCreated: number;
     gamesPlayedToday: number;
     ponyPointsSpent: number;
+    ponyPointsEarned: number;
     totalWebsiteVisits: number;
     totalRegisteredUsers: number;
     openBugReports: number;
@@ -23,6 +25,10 @@ interface CachedStatsPayload {
 }
 
 let statsCache: CachedStatsPayload | null = null;
+
+export function invalidateAdminStatsCache() {
+  statsCache = null;
+}
 
 const requireAdmin = async (
   req: AuthenticatedRequest,
@@ -64,7 +70,7 @@ router.post('/visit', async (_req, res) => {
        VALUES ('total_visits', 1, NOW())
        ON CONFLICT (metric_key)
        DO UPDATE SET metric_value = game.site_metrics.metric_value + 1,
-                     updated_at = NOW()
+                     updated_at = NOW())
        RETURNING metric_value`
     );
     return res.json({ success: true, totalWebsiteVisits: Number(rows[0]?.metric_value || 0) });
@@ -146,7 +152,7 @@ router.post('/chat-messages', authenticateToken, async (req: AuthenticatedReques
   }
 });
 
-// 0. Website Statistics (cached for 1 hour unless ?refresh=1 is passed)
+// 0. Website Statistics (cached for 5 minutes unless ?refresh=1 is passed)
 router.get('/stats', authenticateToken, requireAdmin, async (req, res) => {
   const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
   const now = Date.now();
@@ -156,34 +162,82 @@ router.get('/stats', authenticateToken, requireAdmin, async (req, res) => {
   }
 
   try {
-    const usersTotalRes = await pool.query(`SELECT COUNT(*)::int AS total FROM auth.users`);
-    const usersTodayRes = await pool.query(
-      `SELECT COUNT(*)::int AS today FROM auth.users WHERE created_at >= CURRENT_DATE`
-    );
+    const [usersTotalRes, usersTodayRes, users7dRes] = await Promise.all([
+      pool.query(`SELECT COUNT(*)::int AS total FROM auth.users`),
+      pool.query(
+        `SELECT COUNT(*)::int AS today
+         FROM auth.users
+         WHERE created_at >= (DATE_TRUNC('day', NOW() AT TIME ZONE 'America/Los_Angeles') AT TIME ZONE 'America/Los_Angeles')`
+      ),
+      pool.query(
+        `SELECT COUNT(*)::int AS week_count
+         FROM auth.users
+         WHERE created_at >= NOW() - INTERVAL '7 days'`
+      ),
+    ]);
 
     let gamesCreated = 0;
     let gamesPlayedToday = 0;
     try {
-      const [gAll, gToday] = await Promise.all([
+      const [gAll, gToday, gMetric] = await Promise.all([
         pool.query(`SELECT COUNT(*)::int AS total FROM game.match_logs`),
-        pool.query(`SELECT COUNT(*)::int AS today FROM game.match_logs WHERE created_at >= CURRENT_DATE`),
+        pool.query(
+          `SELECT COUNT(*)::int AS today
+           FROM game.match_logs
+           WHERE created_at >= (DATE_TRUNC('day', NOW() AT TIME ZONE 'America/Los_Angeles') AT TIME ZONE 'America/Los_Angeles')`
+        ),
+        pool
+          .query(`SELECT metric_value FROM game.site_metrics WHERE metric_key = 'games_created' LIMIT 1`)
+          .catch(() => ({ rows: [] as any[] })),
       ]);
-      gamesCreated = Number(gAll.rows[0]?.total || 0);
+      const loggedTotal = Number(gAll.rows[0]?.total || 0);
+      const metricTotal = Number(gMetric.rows[0]?.metric_value || 0);
+      gamesCreated = Math.max(loggedTotal, metricTotal);
       gamesPlayedToday = Number(gToday.rows[0]?.today || 0);
-    } catch {
+    } catch (err: any) {
+      console.error('[ADMIN STATS GAMES ERROR]', err.message);
       gamesCreated = 0;
       gamesPlayedToday = 0;
     }
 
     let ponyPointsSpent = 0;
+    let ponyPointsEarned = 0;
     try {
-      const ptsRes = await pool.query(
-        `SELECT COALESCE(SUM(ABS(delta)), 0)::bigint AS spent
-         FROM auth.point_transactions
-         WHERE delta < 0`
-      );
-      ponyPointsSpent = Number(ptsRes.rows[0]?.spent || 0);
-    } catch {
+      const [txRes, spendMetricRes] = await Promise.all([
+        pool.query(
+          `SELECT
+             COALESCE(SUM(CASE WHEN delta < 0 THEN ABS(delta) ELSE 0 END), 0)::bigint AS spent,
+             COALESCE(SUM(CASE WHEN delta > 0 THEN delta ELSE 0 END), 0)::bigint AS earned
+           FROM auth.point_transactions`
+        ),
+        pool
+          .query(`SELECT metric_value FROM game.site_metrics WHERE metric_key = 'pony_points_spent' LIMIT 1`)
+          .catch(() => ({ rows: [] as any[] })),
+      ]);
+
+      const txSpent = Number(txRes.rows[0]?.spent || 0);
+      const metricSpent = Number(spendMetricRes.rows[0]?.metric_value || 0);
+      ponyPointsSpent = Math.max(txSpent, metricSpent);
+      ponyPointsEarned = Number(txRes.rows[0]?.earned || 0);
+
+      // If no negative transactions exist yet, estimate spent points from unlocked non-free user_cards
+      if (ponyPointsSpent === 0) {
+        const unlockedCardsRes = await pool
+          .query(
+            `SELECT COALESCE(SUM(uc.quantity), 0)::bigint AS unlocked_copies
+             FROM auth.user_cards uc
+             JOIN game.cards gc ON UPPER(gc.id) = UPPER(uc.card_id)
+             WHERE UPPER(COALESCE(gc.rarity, 'C')) NOT IN ('C', 'U', 'R')
+                OR UPPER(uc.card_id) LIKE '%-S'`
+          )
+          .catch(() => ({ rows: [{ unlocked_copies: 0 }] }));
+        const unlockedCopies = Number(unlockedCardsRes.rows[0]?.unlocked_copies || 0);
+        if (unlockedCopies > 0) {
+          ponyPointsSpent = unlockedCopies * 100;
+        }
+      }
+    } catch (err: any) {
+      console.error('[ADMIN STATS POINTS ERROR]', err.message);
       ponyPointsSpent = 0;
     }
 
@@ -204,14 +258,16 @@ router.get('/stats', authenticateToken, requireAdmin, async (req, res) => {
 
     const payload = {
       newAccountsToday: Number(usersTodayRes.rows[0]?.today || 0),
+      newAccountsLast7Days: Number(users7dRes.rows[0]?.week_count || 0),
       gamesCreated,
       gamesPlayedToday,
       ponyPointsSpent,
+      ponyPointsEarned,
       totalWebsiteVisits,
       totalRegisteredUsers: Number(usersTotalRes.rows[0]?.total || 0),
       openBugReports,
       cachedAt: new Date(now).toISOString(),
-      refreshIntervalLabel: 'Cached hourly (click Refresh Now for immediate pull)',
+      refreshIntervalLabel: 'Live PostgreSQL telemetry (click Refresh Now anytime)',
     };
 
     statsCache = { computedAt: now, data: payload };
@@ -574,7 +630,7 @@ router.get('/users', authenticateToken, requireAdmin, async (req: AuthenticatedR
     if (search) {
       const pattern = `%${search}%`;
       const { rows } = await pool.query(
-        `SELECT id, username, COALESCE(display_name, username) AS display_name, email, COALESCE(reward_points, 0) AS reward_points, created_at
+        `SELECT id, username, COALESCE(display_name, username) AS display_name, email, COALESCE(reward_points, 0) AS reward_points, is_verified, is_safe_mode, created_at
          FROM auth.users
          WHERE username ILIKE $1 OR COALESCE(display_name, '') ILIKE $1 OR COALESCE(email, '') ILIKE $1
          ORDER BY created_at DESC
@@ -585,7 +641,7 @@ router.get('/users', authenticateToken, requireAdmin, async (req: AuthenticatedR
     }
 
     const { rows } = await pool.query(
-      `SELECT id, username, COALESCE(display_name, username) AS display_name, email, COALESCE(reward_points, 0) AS reward_points, created_at
+      `SELECT id, username, COALESCE(display_name, username) AS display_name, email, COALESCE(reward_points, 0) AS reward_points, is_verified, is_safe_mode, created_at
        FROM auth.users
        ORDER BY created_at DESC
        LIMIT 50`
@@ -597,7 +653,7 @@ router.get('/users', authenticateToken, requireAdmin, async (req: AuthenticatedR
   }
 });
 
-// 2. Award Pony Points to a user
+// 2. Award or deduct Pony Points for a user
 router.post('/users/award-points', authenticateToken, requireAdmin, async (req: AuthenticatedRequest, res) => {
   const userId = String(req.body?.userId || '').trim();
   const ptsToAdd = Number(req.body?.points);
@@ -620,6 +676,24 @@ router.post('/users/award-points', authenticateToken, requireAdmin, async (req: 
     if (rows.length === 0) {
       return res.status(404).json({ success: false, error: 'User not found' });
     }
+
+    const txCode = `ADMIN-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+    await pool
+      .query(
+        `INSERT INTO auth.point_transactions (user_id, room_code, queue_type, delta, reason)
+         VALUES ($1, $2, 'ADMIN', $3, $4)`,
+        [
+          userId,
+          txCode,
+          ptsToAdd,
+          ptsToAdd > 0
+            ? `Admin grant by ${req.user?.username || 'admin'}`
+            : `Admin deduction by ${req.user?.username || 'admin'}`,
+        ]
+      )
+      .catch(() => {});
+
+    invalidateAdminStatsCache();
     return res.json({ success: true, user: rows[0] });
   } catch (err: any) {
     console.error('[ADMIN AWARD POINTS ERROR]', err.message);

@@ -1,6 +1,7 @@
 import express from 'express';
 import { pool } from '../../4_data/db.js';
 import { authenticateToken, AuthenticatedRequest } from '../middleware/authMiddleware.js';
+import { invalidateAdminStatsCache } from './admin.js';
 
 const router = express.Router();
 
@@ -71,6 +72,32 @@ function getCardDustRate(cardId: string, rarity: string): number {
 function getMaxPlaysetForCard(cardType: string): number {
   const t = String(cardType || '').trim().toLowerCase();
   return t.includes('mane') || t.includes('main character') ? 1 : 4;
+}
+
+async function recordShopPointTransaction(
+  client: any,
+  userId: string,
+  delta: number,
+  reason: string
+) {
+  if (!delta || delta === 0) return;
+  const txCode = `SHOP-${Date.now()}-${Math.floor(Math.random() * 100_000)}`;
+  await client.query(
+    `INSERT INTO auth.point_transactions (user_id, room_code, queue_type, delta, reason)
+     VALUES ($1, $2, 'SHOP', $3, $4)`,
+    [userId, txCode, delta, reason]
+  );
+
+  if (delta < 0) {
+    await client.query(
+      `INSERT INTO game.site_metrics (metric_key, metric_value, updated_at)
+       VALUES ('pony_points_spent', $1, NOW())
+       ON CONFLICT (metric_key)
+       DO UPDATE SET metric_value = game.site_metrics.metric_value + EXCLUDED.metric_value,
+                     updated_at = NOW()`,
+      [Math.abs(delta)]
+    );
+  }
 }
 
 async function calculateTradeInSummary(client: any, userId: string) {
@@ -251,6 +278,13 @@ router.post('/buy-pack', authenticateToken, async (req: AuthenticatedRequest, re
       [packConfig.cost, userId]
     );
 
+    await recordShopPointTransaction(
+      client,
+      String(userId),
+      -packConfig.cost,
+      `Purchased ${packConfig.name}`
+    );
+
     const totalCards = packConfig.packsCount * packConfig.cardsPerPack;
     const pulledCards: any[] = [];
     let autoDustEarned = 0;
@@ -331,10 +365,21 @@ router.post('/buy-pack', authenticateToken, async (req: AuthenticatedRequest, re
       [autoDustEarned, pityCounter, userId]
     );
 
+    if (autoDustEarned > 0) {
+      await recordShopPointTransaction(
+        client,
+        String(userId),
+        autoDustEarned,
+        `Auto-dust conversion from ${packConfig.name}`
+      );
+    }
+
     const tradeInSummary = await calculateTradeInSummary(client, userId);
     const ownedQuantities = await getUserOwnedQuantities(client, userId);
 
     await client.query('COMMIT');
+    invalidateAdminStatsCache();
+
     res.json({
       success: true,
       tierName: packConfig.name,
@@ -408,6 +453,13 @@ router.post('/buy-deal', authenticateToken, async (req: AuthenticatedRequest, re
       userId,
     ]);
 
+    await recordShopPointTransaction(
+      client,
+      String(userId),
+      -Math.abs(Number(deal.price) || 0),
+      `Purchased weekly deal: ${deal.name} (${deal.id})`
+    );
+
     const upsertRes = await client.query(
       `INSERT INTO auth.user_cards (user_id, card_id, quantity, user_alerted)
        VALUES ($1, $2, 1, FALSE)
@@ -426,6 +478,8 @@ router.post('/buy-deal', authenticateToken, async (req: AuthenticatedRequest, re
     const ownedQuantities = await getUserOwnedQuantities(client, userId);
 
     await client.query('COMMIT');
+    invalidateAdminStatsCache();
+
     res.json({
       success: true,
       remainingPoints: updatedUser.rows[0].reward_points,
@@ -493,9 +547,18 @@ router.post('/trade-in-extras', authenticateToken, async (req: AuthenticatedRequ
       [pointsEarned, userId]
     );
 
+    await recordShopPointTransaction(
+      client,
+      String(userId),
+      pointsEarned,
+      `Traded in ${tradedCount} duplicate card(s)`
+    );
+
     const ownedQuantities = await getUserOwnedQuantities(client, userId);
 
     await client.query('COMMIT');
+    invalidateAdminStatsCache();
+
     res.json({
       success: true,
       tradedCount,
