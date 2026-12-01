@@ -785,8 +785,8 @@ export class GameManager {
         break;
       }
 
-      case 'LOBBY_READY':
-      case 'SET_LOBBY_READY': {
+		case 'LOBBY_READY':
+		case 'SET_LOBBY_READY': {
         const found = this.findRoomBySocket(ws);
         if (!found || found.seat === 'spectator') return;
         const { room, seat } = found;

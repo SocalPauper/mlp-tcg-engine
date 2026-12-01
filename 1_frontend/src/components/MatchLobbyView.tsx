@@ -55,11 +55,22 @@ export default function MatchLobbyView({
   seat,
   onLeaveLobby,
 }: MatchLobbyViewProps) {
+  const normalizedSeat = String(seat) as '0' | '1' | 'spectator';
   const [copiedCode, setCopiedCode] = useState(false);
   const [decks, setDecks] = useState<SelectableDeck[]>([]);
+  const [pendingReady, setPendingReady] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState<number>(() =>
     Math.max(0, Math.floor((lobby.expiresAt - Date.now()) / 1000))
   );
+
+  const mySeatInfo =
+    normalizedSeat === '0' || normalizedSeat === '1' ? lobby.seats[normalizedSeat] : null;
+  const bothSeated = Boolean(lobby.seats['0'] && lobby.seats['1']);
+
+  // Clear optimistic pending state whenever server snapshot updates
+  useEffect(() => {
+    setPendingReady(false);
+  }, [mySeatInfo?.ready, lobby.seats['0']?.ready, lobby.seats['1']?.ready]);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -92,9 +103,6 @@ export default function MatchLobbyView({
       .catch(() => {});
   }, []);
 
-  const mySeatInfo = seat === '0' || seat === '1' ? lobby.seats[seat] : null;
-  const bothSeated = Boolean(lobby.seats['0'] && lobby.seats['1']);
-
   const handleCopyCode = () => {
     navigator.clipboard?.writeText(lobby.roomCode);
     setCopiedCode(true);
@@ -102,23 +110,29 @@ export default function MatchLobbyView({
   };
 
   const handleToggleReady = () => {
-    if (ws.readyState !== WebSocket.OPEN || !mySeatInfo) return;
-    ws.send(JSON.stringify({ type: 'LOBBY_READY', ready: !mySeatInfo.ready }));
+    if (!mySeatInfo) return;
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      alert('Connection to lobby was interrupted. Please close and re-open the lobby.');
+      return;
+    }
+    const nextReady = !mySeatInfo.ready;
+    setPendingReady(true);
+    ws.send(JSON.stringify({ type: 'LOBBY_READY', ready: nextReady }));
   };
 
   const handleDeckChange = (newDeckId: string) => {
-    if (ws.readyState !== WebSocket.OPEN) return;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
     localStorage.setItem('mlp_last_deck_id', newDeckId);
     ws.send(JSON.stringify({ type: 'LOBBY_CHANGE_DECK', deckId: newDeckId }));
   };
 
   const handleKickChallenger = () => {
-    if (ws.readyState !== WebSocket.OPEN || seat !== '0') return;
+    if (!ws || ws.readyState !== WebSocket.OPEN || normalizedSeat !== '0') return;
     ws.send(JSON.stringify({ type: 'LOBBY_KICK_GUEST' }));
   };
 
   const handleLeave = () => {
-    if (ws.readyState === WebSocket.OPEN) {
+    if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ type: 'LEAVE_ROOM' }));
     }
     onLeaveLobby();
@@ -129,12 +143,13 @@ export default function MatchLobbyView({
 
   const renderSeatCard = (slotKey: '0' | '1', label: string) => {
     const info = lobby.seats[slotKey];
-    const isMe = seat === slotKey;
+    const isMe = normalizedSeat === slotKey;
+    const effectiveReady = Boolean(info?.ready || (isMe && pendingReady && !info?.ready));
 
     return (
       <div
         className={`lobby-seat-card ${info ? 'occupied' : ''} ${
-          info?.ready ? 'is-ready' : ''
+          effectiveReady ? 'is-ready' : ''
         }`}
       >
         <span className="lobby-seat-role">
@@ -173,11 +188,11 @@ export default function MatchLobbyView({
               </select>
             )}
 
-            <div className={`lobby-status-pill ${info.ready ? 'ready' : ''}`}>
-              {info.ready ? '✓ Ready to Duel' : '⏳ Selecting / Not Ready'}
+            <div className={`lobby-status-pill ${effectiveReady ? 'ready' : ''}`}>
+              {effectiveReady ? '✓ Ready to Duel' : '⏳ Selecting / Not Ready'}
             </div>
 
-            {seat === '0' && slotKey === '1' && (
+            {normalizedSeat === '0' && slotKey === '1' && (
               <button
                 type="button"
                 className="lobby-kick-btn"
@@ -199,6 +214,8 @@ export default function MatchLobbyView({
       </div>
     );
   };
+
+  const isCurrentlyReady = Boolean(mySeatInfo?.ready || pendingReady);
 
   return (
     <div className="lobby-viewport">
@@ -233,11 +250,16 @@ export default function MatchLobbyView({
         </div>
 
         <div className="lobby-footer-bar">
-          <button type="button" className="lobby-leave-btn" onClick={handleLeave}>
-            {seat === '0' ? '✖ Close Lobby' : '← Leave Lobby'}
+          <button
+            type="button"
+            className="lobby-leave-btn"
+            style={{ position: 'relative', zIndex: 10 }}
+            onClick={handleLeave}
+          >
+            {normalizedSeat === '0' ? '✖ Close Lobby' : '← Leave Lobby'}
           </button>
 
-          <div className="lobby-hint-text">
+          <div className="lobby-hint-text" style={{ pointerEvents: 'none' }}>
             {!bothSeated
               ? '✨ Waiting for a challenger to join this room...'
               : '⚔️ Both players seated! Click Ready to launch the match.'}
@@ -246,10 +268,11 @@ export default function MatchLobbyView({
           {mySeatInfo && (
             <button
               type="button"
-              className={`lobby-ready-btn ${mySeatInfo.ready ? 'is-ready' : ''}`}
+              className={`lobby-ready-btn ${isCurrentlyReady ? 'is-ready' : ''}`}
+              style={{ position: 'relative', zIndex: 10, pointerEvents: 'auto' }}
               onClick={handleToggleReady}
             >
-              {mySeatInfo.ready ? '✓ Ready! (Click to Unready)' : '✨ Ready Up!'}
+              {isCurrentlyReady ? '✓ Ready! (Click to Unready)' : '✨ Ready Up!'}
             </button>
           )}
         </div>
