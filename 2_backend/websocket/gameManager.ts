@@ -818,7 +818,7 @@ export class GameManager {
         break;
       }
 
-      case 'LOBBY_READY':
+case 'LOBBY_READY':
       case 'SET_LOBBY_READY': {
         const found = this.resolveSeatedSocket(ws, msg);
         if (!found) return;
@@ -828,19 +828,46 @@ export class GameManager {
         const seatConn = room.seats[seat];
         if (!seatConn) return;
 
-        room.lastActivityAt = Date.now();
-        seatConn.ready = msg.ready !== undefined ? Boolean(msg.ready) : !seatConn.ready;
+        try {
+          room.lastActivityAt = Date.now();
+          seatConn.ready = msg.ready !== undefined ? Boolean(msg.ready) : !seatConn.ready;
 
-        if (
-          room.seats['0']?.hydratedDeck &&
-          room.seats['1']?.hydratedDeck &&
-          room.seats['0'].ready &&
-          room.seats['1'].ready
-        ) {
-          this.launchSeatedRoomMatch(room);
-          this.broadcastRoomList();
-        } else {
-          this.broadcastState(room);
+          if (room.seats['0'] && !room.seats['0'].hydratedDeck) {
+            const { payload, deckName } = await this.hydrateDeckWithMeta(
+              room.seats['0'].deckId || 'starter-sd01'
+            );
+            room.seats['0'].hydratedDeck = payload;
+            room.seats['0'].deckName = deckName;
+          }
+          if (room.seats['1'] && !room.seats['1'].hydratedDeck) {
+            const { payload, deckName } = await this.hydrateDeckWithMeta(
+              room.seats['1'].deckId || 'starter-sd01'
+            );
+            room.seats['1'].hydratedDeck = payload;
+            room.seats['1'].deckName = deckName;
+          }
+
+          if (
+            room.seats['0']?.hydratedDeck &&
+            room.seats['1']?.hydratedDeck &&
+            room.seats['0'].ready &&
+            room.seats['1'].ready
+          ) {
+            this.launchSeatedRoomMatch(room);
+            this.broadcastState(room);
+            this.broadcastRoomList();
+          } else {
+            this.broadcastState(room);
+          }
+        } catch (err: any) {
+          console.error(`[LOBBY_READY ERROR ${room.roomCode}]`, err);
+          this.safeSend(
+            ws,
+            JSON.stringify({
+              type: 'ERROR',
+              message: `Failed to start match: ${err?.message || 'Unknown error'}`,
+            })
+          );
         }
         break;
       }
