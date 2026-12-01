@@ -402,6 +402,39 @@ export class GameManager {
     return String((ws as any)?._socket?.remoteAddress || 'unknown');
   }
 
+  private resolveSeatedSocket(
+    ws: WebSocket,
+    msg: any
+  ): { room: GameRoom; seat: '0' | '1' } | null {
+    const direct = this.findRoomBySocket(ws);
+    if (direct && (direct.seat === '0' || direct.seat === '1')) {
+      return { room: direct.room, seat: direct.seat };
+    }
+
+    const fallbackCode = String(msg?.roomCode || '').trim().toUpperCase();
+    const fallbackSeat = String(msg?.seat || '');
+    if (fallbackCode && (fallbackSeat === '0' || fallbackSeat === '1')) {
+      const room = this.rooms.get(fallbackCode);
+      const seatConn = room?.seats[fallbackSeat];
+      if (room && seatConn) {
+        const verifiedUserId = this.resolveVerifiedUserId(msg);
+        const tokenMatches =
+          msg?.sessionToken && seatConn.sessionToken === String(msg.sessionToken);
+        const userMatches =
+          verifiedUserId && seatConn.userId && seatConn.userId === verifiedUserId;
+        const socketClosedOrUnbound =
+          !seatConn.ws || seatConn.ws.readyState !== WebSocket.OPEN || seatConn.ws === ws;
+
+        if (tokenMatches || userMatches || socketClosedOrUnbound) {
+          seatConn.ws = ws;
+          return { room, seat: fallbackSeat };
+        }
+      }
+    }
+
+    return null;
+  }
+
   private async verifyDeckOwnership(
     userId: string | undefined,
     deckId: string
@@ -785,10 +818,10 @@ export class GameManager {
         break;
       }
 
-		case 'LOBBY_READY':
-		case 'SET_LOBBY_READY': {
-        const found = this.findRoomBySocket(ws);
-        if (!found || found.seat === 'spectator') return;
+      case 'LOBBY_READY':
+      case 'SET_LOBBY_READY': {
+        const found = this.resolveSeatedSocket(ws, msg);
+        if (!found) return;
         const { room, seat } = found;
         if (room.state.phase !== 'WAITING_FOR_PLAYERS') return;
 
@@ -813,8 +846,8 @@ export class GameManager {
       }
 
       case 'LOBBY_CHANGE_DECK': {
-        const found = this.findRoomBySocket(ws);
-        if (!found || found.seat === 'spectator') return;
+        const found = this.resolveSeatedSocket(ws, msg);
+        if (!found) return;
         const { room, seat } = found;
         if (room.state.phase !== 'WAITING_FOR_PLAYERS') return;
 
@@ -840,7 +873,7 @@ export class GameManager {
       }
 
       case 'LOBBY_KICK_GUEST': {
-        const found = this.findRoomBySocket(ws);
+        const found = this.resolveSeatedSocket(ws, msg);
         if (!found || found.seat !== '0') return;
         const { room } = found;
         if (room.state.phase !== 'WAITING_FOR_PLAYERS' || !room.seats['1']) return;

@@ -58,7 +58,7 @@ export default function MatchLobbyView({
   const normalizedSeat = String(seat) as '0' | '1' | 'spectator';
   const [copiedCode, setCopiedCode] = useState(false);
   const [decks, setDecks] = useState<SelectableDeck[]>([]);
-  const [pendingReady, setPendingReady] = useState(false);
+  const [pendingReady, setPendingReady] = useState<boolean | null>(null);
   const [secondsLeft, setSecondsLeft] = useState<number>(() =>
     Math.max(0, Math.floor((lobby.expiresAt - Date.now()) / 1000))
   );
@@ -67,10 +67,9 @@ export default function MatchLobbyView({
     normalizedSeat === '0' || normalizedSeat === '1' ? lobby.seats[normalizedSeat] : null;
   const bothSeated = Boolean(lobby.seats['0'] && lobby.seats['1']);
 
-  // Clear optimistic pending state whenever server snapshot updates
   useEffect(() => {
-    setPendingReady(false);
-  }, [mySeatInfo?.ready, lobby.seats['0']?.ready, lobby.seats['1']?.ready]);
+    setPendingReady(null);
+  }, [lobby]);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -115,20 +114,49 @@ export default function MatchLobbyView({
       alert('Connection to lobby was interrupted. Please close and re-open the lobby.');
       return;
     }
-    const nextReady = !mySeatInfo.ready;
-    setPendingReady(true);
-    ws.send(JSON.stringify({ type: 'LOBBY_READY', ready: nextReady }));
+    const currentEffectiveReady =
+      pendingReady !== null ? pendingReady : Boolean(mySeatInfo.ready);
+    const nextReady = !currentEffectiveReady;
+    const token = localStorage.getItem('token') || undefined;
+    setPendingReady(nextReady);
+    ws.send(
+      JSON.stringify({
+        type: 'LOBBY_READY',
+        token,
+        roomCode: lobby.roomCode,
+        seat: normalizedSeat,
+        ready: nextReady,
+      })
+    );
   };
 
   const handleDeckChange = (newDeckId: string) => {
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    const token = localStorage.getItem('token') || undefined;
     localStorage.setItem('mlp_last_deck_id', newDeckId);
-    ws.send(JSON.stringify({ type: 'LOBBY_CHANGE_DECK', deckId: newDeckId }));
+    setPendingReady(false);
+    ws.send(
+      JSON.stringify({
+        type: 'LOBBY_CHANGE_DECK',
+        token,
+        roomCode: lobby.roomCode,
+        seat: normalizedSeat,
+        deckId: newDeckId,
+      })
+    );
   };
 
   const handleKickChallenger = () => {
     if (!ws || ws.readyState !== WebSocket.OPEN || normalizedSeat !== '0') return;
-    ws.send(JSON.stringify({ type: 'LOBBY_KICK_GUEST' }));
+    const token = localStorage.getItem('token') || undefined;
+    ws.send(
+      JSON.stringify({
+        type: 'LOBBY_KICK_GUEST',
+        token,
+        roomCode: lobby.roomCode,
+        seat: normalizedSeat,
+      })
+    );
   };
 
   const handleLeave = () => {
@@ -144,7 +172,8 @@ export default function MatchLobbyView({
   const renderSeatCard = (slotKey: '0' | '1', label: string) => {
     const info = lobby.seats[slotKey];
     const isMe = normalizedSeat === slotKey;
-    const effectiveReady = Boolean(info?.ready || (isMe && pendingReady && !info?.ready));
+    const effectiveReady =
+      isMe && pendingReady !== null ? pendingReady : Boolean(info?.ready);
 
     return (
       <div
@@ -215,7 +244,8 @@ export default function MatchLobbyView({
     );
   };
 
-  const isCurrentlyReady = Boolean(mySeatInfo?.ready || pendingReady);
+  const isCurrentlyReady =
+    pendingReady !== null ? pendingReady : Boolean(mySeatInfo?.ready);
 
   return (
     <div className="lobby-viewport">
