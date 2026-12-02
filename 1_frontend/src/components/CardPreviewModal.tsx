@@ -16,6 +16,9 @@ export interface PreviewableCard {
   effectText?: string;
   image_url?: string;
   imageUrl?: string;
+  artist?: string | null;
+  illustrator?: string | null;
+  artist_name?: string | null;
 }
 
 interface CardPreviewModalProps {
@@ -29,6 +32,16 @@ let cachedCollectionMap: Record<string, number> | null = null;
 
 export function invalidatePreviewCollectionCache() {
   cachedCollectionMap = null;
+}
+
+export function resolveCardArtist(card: PreviewableCard): string {
+  const raw =
+    card.artist ||
+    card.illustrator ||
+    card.artist_name ||
+    '';
+  const trimmed = String(raw).trim();
+  return trimmed || 'Official Kayou / Hasbro Illustration';
 }
 
 export default function CardPreviewModal({
@@ -84,6 +97,15 @@ export default function CardPreviewModal({
       .catch(() => setFetchedQty(computeQty({})));
   }, [card, ownedCount, hideOwnership]);
 
+  useEffect(() => {
+    if (!card) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [card, onClose]);
+
   if (!card) return null;
 
   const imgSrc = card.image_url || card.imageUrl || '';
@@ -93,6 +115,7 @@ export default function CardPreviewModal({
     cardType.toLowerCase().includes('mane') || cardType.toLowerCase().includes('main') ? 1 : 4;
   const resolvedOwned = ownedCount !== undefined ? ownedCount : fetchedQty;
   const foilCls = getCardFoilClass(card);
+  const artistCredit = resolveCardArtist(card);
 
   return (
     <div
@@ -100,8 +123,7 @@ export default function CardPreviewModal({
       style={{
         position: 'fixed',
         inset: 0,
-        background: 'rgba(12, 4, 24, 0.85)',
-        backdropFilter: 'blur(6px)',
+        background: 'rgba(10, 3, 20, 0.88)',
         zIndex: 10050,
         display: 'flex',
         alignItems: 'center',
@@ -116,33 +138,60 @@ export default function CardPreviewModal({
           border: '3px solid #ffd700',
           borderRadius: '24px',
           padding: '24px',
-          maxWidth: '640px',
+          maxWidth: '660px',
           width: '100%',
           color: '#fff',
           display: 'flex',
           gap: '22px',
           flexWrap: 'wrap',
           alignItems: 'center',
-          boxShadow: '0 24px 60px rgba(0, 0, 0, 0.9)',
+          boxShadow: '0 24px 60px rgba(0, 0, 0, 0.92)',
           fontFamily: "'Nunito', sans-serif",
+          willChange: 'transform',
         }}
       >
         <div
-          className={foilCls}
           style={{
-            width: '210px',
-            borderRadius: '14px',
-            overflow: 'hidden',
-            border: '2px solid #ffd700',
-            flexShrink: 0,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: '8px',
             margin: '0 auto',
+            flexShrink: 0,
           }}
         >
-          <img
-            src={imgSrc}
-            alt={card.name}
-            style={{ width: '100%', display: 'block', objectFit: 'cover' }}
-          />
+          <div
+            className={foilCls}
+            style={{
+              width: '215px',
+              borderRadius: '14px',
+              overflow: 'hidden',
+              border: '2px solid #ffd700',
+            }}
+          >
+            <img
+              src={imgSrc}
+              alt={card.name}
+              style={{ width: '100%', display: 'block', objectFit: 'cover' }}
+            />
+          </div>
+
+          <div
+            style={{
+              background: 'rgba(15, 5, 28, 0.82)',
+              border: '1px solid rgba(253, 224, 71, 0.45)',
+              color: '#fde047',
+              fontSize: '11.5px',
+              fontWeight: 800,
+              padding: '4px 12px',
+              borderRadius: '999px',
+              maxWidth: '225px',
+              textAlign: 'center',
+              lineHeight: 1.3,
+            }}
+          >
+            🎨 Art: {artistCredit}
+          </div>
         </div>
 
         <div

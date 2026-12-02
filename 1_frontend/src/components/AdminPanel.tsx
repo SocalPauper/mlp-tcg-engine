@@ -148,6 +148,7 @@ export default function AdminPanel() {
   const [opacity, setOpacity] = useState<number>(1.0);
   const [savingOpacity, setSavingOpacity] = useState(false);
   const [binderTitle, setBinderTitle] = useState<string>('Equestria Royal Archive');
+  const [binderArtist, setBinderArtist] = useState<string>('Equestria Clash Design Team');
   const [savingBinderTitle, setSavingBinderTitle] = useState(false);
 
   // User Management & Moderation States
@@ -198,6 +199,9 @@ export default function AdminPanel() {
           setOpacity(initialOpacity !== undefined ? parseFloat(initialOpacity) : 1.0);
           if (data.settings.binder_cover_title) {
             setBinderTitle(data.settings.binder_cover_title);
+          }
+          if (data.settings.binder_cover_artist) {
+            setBinderArtist(data.settings.binder_cover_artist);
           }
           if (data.settings.site_announcement && announcementsList.length === 0) {
             setAnnouncementsList([
@@ -674,23 +678,40 @@ export default function AdminPanel() {
     }
   };
 
-  const handleSaveBinderTitle = async () => {
-    const trimmed = binderTitle.trim() || 'Equestria Royal Archive';
+  const handleSaveBinderDetails = async () => {
+    const trimmedTitle = binderTitle.trim() || 'Equestria Royal Archive';
+    const trimmedArtist = binderArtist.trim() || 'Equestria Clash Design Team';
     setSavingBinderTitle(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/api/media/settings`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          key: 'binder_cover_title',
-          value: trimmed,
-          updatedBy: user?.username || 'admin',
+      const [resTitle, resArtist] = await Promise.all([
+        fetch(`${API_BASE_URL}/api/media/settings`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            key: 'binder_cover_title',
+            value: trimmedTitle,
+            updatedBy: user?.username || 'admin',
+          }),
         }),
-      });
-      if (res.ok) {
-        setSettings((prev) => ({ ...prev, binder_cover_title: trimmed }));
-        setBinderTitle(trimmed);
-        alert(`Global Collection Binder title updated to "${trimmed}"!`);
+        fetch(`${API_BASE_URL}/api/media/settings`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            key: 'binder_cover_artist',
+            value: trimmedArtist,
+            updatedBy: user?.username || 'admin',
+          }),
+        }),
+      ]);
+      if (resTitle.ok && resArtist.ok) {
+        setSettings((prev) => ({
+          ...prev,
+          binder_cover_title: trimmedTitle,
+          binder_cover_artist: trimmedArtist,
+        }));
+        setBinderTitle(trimmedTitle);
+        setBinderArtist(trimmedArtist);
+        alert(`Global Collection Binder title & artist credit updated!`);
       }
     } finally {
       setSavingBinderTitle(false);
@@ -841,9 +862,7 @@ export default function AdminPanel() {
         ))}
       </nav>
 
-      {/* ===================================================================== */}
-      {/* TAB 1: WEBSITE STATISTICS (LIVE TELEMETRY)                            */}
-      {/* ===================================================================== */}
+      {/* TAB 1: WEBSITE STATISTICS */}
       {activeTab === 'STATS' && (
         <div className="panel-box">
           <div className="admin-panel-topbar">
@@ -909,9 +928,7 @@ export default function AdminPanel() {
         </div>
       )}
 
-      {/* ===================================================================== */}
-      {/* TAB 2: GLOBAL ANNOUNCEMENTS (PUBLISH, EDIT & DELETE)                  */}
-      {/* ===================================================================== */}
+      {/* TAB 2: GLOBAL ANNOUNCEMENTS */}
       {activeTab === 'ANNOUNCEMENTS' && (
         <div className="panel-box">
           <div className="admin-panel-topbar">
@@ -1020,9 +1037,7 @@ export default function AdminPanel() {
         </div>
       )}
 
-      {/* ===================================================================== */}
-      {/* TAB 3: MAIN HUB & FAN PAGE CHAT MODERATION (CENSOR & DELETE)          */}
-      {/* ===================================================================== */}
+      {/* TAB 3: CHAT MODERATION */}
       {activeTab === 'CHAT_MOD' && (
         <div className="panel-box">
           <div className="admin-panel-topbar">
@@ -1116,9 +1131,7 @@ export default function AdminPanel() {
         </div>
       )}
 
-      {/* ===================================================================== */}
-      {/* TAB 4: ALPHA BUG REPORTS & PROGRESS TRACKER                           */}
-      {/* ===================================================================== */}
+      {/* TAB 4: ALPHA BUG REPORTS */}
       {activeTab === 'BUGS' && (
         <div className="panel-box">
           <div className="admin-panel-topbar">
@@ -1386,9 +1399,7 @@ export default function AdminPanel() {
         </div>
       )}
 
-      {/* ===================================================================== */}
-      {/* TAB 5: USER MANAGEMENT, POINTS, GIFTING & MODERATION                  */}
-      {/* ===================================================================== */}
+      {/* TAB 5: USER MANAGEMENT */}
       {activeTab === 'USERS' && (
         <div className="panel-box">
           <h3>👥 User Management, Points, Gifting &amp; Moderation</h3>
@@ -1516,9 +1527,7 @@ export default function AdminPanel() {
         </div>
       )}
 
-      {/* ===================================================================== */}
-      {/* TAB 6: GLOBAL THEME, TAB BACKGROUNDS & BINDER COVER                  */}
-      {/* ===================================================================== */}
+      {/* TAB 6: GLOBAL THEME, TAB BACKGROUNDS & BINDER COVER + ARTIST CREDIT */}
       {activeTab === 'THEME_BINDER' && (
         <div className="admin-two-col-grid">
           <div className="panel-box">
@@ -1579,9 +1588,9 @@ export default function AdminPanel() {
           </div>
 
           <div className="panel-box">
-            <h3>📖 Collection Binder Cover &amp; Title</h3>
+            <h3>📖 Collection Binder Cover, Title &amp; Artist Credit</h3>
             <p className="admin-subtext">
-              Customize the closed 3-ring binder front cover art and global album name for all players.
+              Customize the closed 3-ring binder front cover art, album title, and artist attribution displayed to all players.
             </p>
 
             <label className="admin-field-label">
@@ -1593,13 +1602,24 @@ export default function AdminPanel() {
                 onChange={(e) => setBinderTitle(e.target.value)}
               />
             </label>
+
+            <label className="admin-field-label">
+              Binder Cover Artist Credit:
+              <input
+                type="text"
+                placeholder="e.g., @ArtistHandle / DeviantArt / Pixiv"
+                value={binderArtist}
+                onChange={(e) => setBinderArtist(e.target.value)}
+              />
+            </label>
+
             <button
               type="button"
-              onClick={handleSaveBinderTitle}
+              onClick={handleSaveBinderDetails}
               disabled={savingBinderTitle}
               className="mlp-btn"
             >
-              {savingBinderTitle ? 'Saving Title...' : 'Save Binder Title'}
+              {savingBinderTitle ? 'Saving Binder Details...' : 'Save Binder Title & Artist Credit'}
             </button>
 
             <div>
@@ -1628,9 +1648,7 @@ export default function AdminPanel() {
         </div>
       )}
 
-      {/* ===================================================================== */}
-      {/* TAB 7: META DECK IMPORTER & CONTENT AUDIT                             */}
-      {/* ===================================================================== */}
+      {/* TAB 7: META DECK IMPORTER & CONTENT AUDIT */}
       {activeTab === 'AUDIT' && (
         <div className="admin-two-col-grid">
           <form onSubmit={handleImportMetaDeck} className="panel-box">

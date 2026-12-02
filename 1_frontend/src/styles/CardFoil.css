@@ -7,6 +7,19 @@
 .foil-shining {
   position: relative;
   overflow: hidden;
+  border-radius: inherit;
+  isolation: isolate;
+}
+
+/* Pause background foil animations while a zoom modal is open to keep zoom smooth */
+.pause-foil-animations .foil-sr::before,
+.pause-foil-animations .foil-sr::after,
+.pause-foil-animations .foil-ur::before,
+.pause-foil-animations .foil-ur::after,
+.pause-foil-animations .foil-shining,
+.pause-foil-animations .foil-shining::before,
+.pause-foil-animations .foil-shining::after {
+  animation-play-state: paused !important;
 }
 
 /* ========================================================================= */
@@ -24,11 +37,12 @@
   content: '';
   position: absolute;
   inset: 0;
+  border-radius: inherit;
   background: linear-gradient(
     135deg,
-    rgba(244, 114, 182, 0.1) 0%,
-    rgba(192, 132, 252, 0.12) 50%,
-    rgba(56, 189, 248, 0.1) 100%
+    rgba(244, 114, 182, 0.12) 0%,
+    rgba(192, 132, 252, 0.14) 50%,
+    rgba(56, 189, 248, 0.12) 100%
   );
   mix-blend-mode: screen;
   pointer-events: none;
@@ -38,18 +52,18 @@
 .foil-sr::after {
   content: '';
   position: absolute;
-  top: -45%;
-  left: -85%;
-  width: 60%;
-  height: 190%;
+  top: -30%;
+  left: 0;
+  width: 55%;
+  height: 160%;
   background: linear-gradient(
     115deg,
-    transparent 25%,
-    rgba(255, 255, 255, 0.42) 50%,
-    transparent 75%
+    transparent 20%,
+    rgba(255, 255, 255, 0.44) 50%,
+    transparent 80%
   );
-  transform: rotate(24deg);
-  animation: foilBeamSweep 5.2s ease-in-out infinite;
+  will-change: transform;
+  animation: foilBeamSweep 4.8s ease-in-out infinite;
   pointer-events: none;
   z-index: 6;
 }
@@ -70,31 +84,31 @@
   content: '';
   position: absolute;
   inset: 0;
+  border-radius: inherit;
   background-image:
     repeating-linear-gradient(
       45deg,
-      rgba(255, 255, 255, 0.09) 0px,
-      rgba(255, 255, 255, 0.09) 2px,
+      rgba(255, 255, 255, 0.08) 0px,
+      rgba(255, 255, 255, 0.08) 2px,
       transparent 2px,
       transparent 7px
     ),
     repeating-linear-gradient(
       -45deg,
-      rgba(56, 189, 248, 0.14) 0px,
-      rgba(56, 189, 248, 0.14) 2px,
+      rgba(56, 189, 248, 0.13) 0px,
+      rgba(56, 189, 248, 0.13) 2px,
       transparent 2px,
       transparent 7px
     ),
-    conic-gradient(
-      from 0deg at 50% 50%,
-      rgba(56, 189, 248, 0.24),
-      rgba(232, 121, 249, 0.26),
-      rgba(253, 224, 71, 0.24),
-      rgba(52, 211, 153, 0.24),
-      rgba(56, 189, 248, 0.24)
+    linear-gradient(
+      135deg,
+      rgba(56, 189, 248, 0.24) 0%,
+      rgba(232, 121, 249, 0.26) 35%,
+      rgba(253, 224, 71, 0.22) 68%,
+      rgba(52, 211, 153, 0.24) 100%
     );
   mix-blend-mode: color-dodge;
-  animation: prismHueCycle 5.5s linear infinite;
+  animation: prismPulse 4.5s ease-in-out infinite;
   pointer-events: none;
   z-index: 5;
 }
@@ -102,127 +116,123 @@
 .foil-ur::after {
   content: '';
   position: absolute;
-  top: -50%;
-  left: -85%;
-  width: 62%;
-  height: 200%;
+  top: -30%;
+  left: 0;
+  width: 60%;
+  height: 160%;
   background: linear-gradient(
-    to right,
-    transparent 0%,
-    rgba(255, 255, 255, 0.58) 50%,
-    transparent 100%
+    115deg,
+    transparent 15%,
+    rgba(255, 255, 255, 0.6) 50%,
+    transparent 85%
   );
-  transform: rotate(24deg);
+  will-change: transform;
   animation: foilBeamSweep 3.8s ease-in-out infinite;
   pointer-events: none;
   z-index: 6;
 }
 
 /* ========================================================================= */
-/* TIER 1 CROWN CHASE: GR, DR & SHINING (-S) — GOLD CORONA + ETCHED TEXTURE  */
+/* TIER 1 CROWN CHASE: GR, DR & SHINING (-S) — GOLD SHIMMER (NO JITTER BOX)  */
 /* ========================================================================= */
 .foil-shining,
 .foil-diamond-gold {
   border: 2.5px solid #ffd700 !important;
-  animation: goldCoronaAura 3s ease-in-out infinite;
+  animation: goldCoronaAura 3.2s ease-in-out infinite;
 }
 
-/* Rotating Solar Gold Corona + Micro-Etched Filigree Grain & Starbursts */
+/* Clipped Starburst Sparkle Overlay (no rotating rectangular corners) */
 .foil-shining::before {
   content: '';
   position: absolute;
-  inset: -38%;
+  inset: 0;
+  border-radius: inherit;
   background-image:
-    radial-gradient(circle at 26% 28%, rgba(255, 255, 255, 0.95) 0 1.8px, transparent 3.2px),
-    radial-gradient(circle at 74% 24%, rgba(254, 240, 138, 0.98) 0 2.2px, transparent 3.6px),
-    radial-gradient(circle at 68% 72%, rgba(255, 255, 255, 0.92) 0 1.8px, transparent 3.2px),
-    radial-gradient(circle at 30% 76%, rgba(253, 224, 71, 0.95) 0 2px, transparent 3.4px),
-    repeating-radial-gradient(
-      circle at 50% 50%,
-      rgba(255, 215, 0, 0.15) 0px,
-      rgba(255, 215, 0, 0.15) 1.5px,
-      transparent 1.5px,
-      transparent 6px
-    ),
-    conic-gradient(
-      from 0deg at 50% 50%,
-      rgba(255, 215, 0, 0.06) 0deg,
-      rgba(255, 251, 235, 0.52) 32deg,
-      rgba(245, 158, 11, 0.14) 88deg,
-      rgba(254, 240, 138, 0.56) 150deg,
-      rgba(217, 119, 6, 0.12) 215deg,
-      rgba(255, 255, 255, 0.6) 290deg,
-      rgba(255, 215, 0, 0.06) 360deg
+    radial-gradient(circle at 24% 26%, rgba(255, 255, 255, 0.95) 0 1.6px, transparent 3.2px),
+    radial-gradient(circle at 76% 22%, rgba(254, 240, 138, 0.98) 0 2px, transparent 3.6px),
+    radial-gradient(circle at 70% 74%, rgba(255, 255, 255, 0.92) 0 1.6px, transparent 3.2px),
+    radial-gradient(circle at 28% 78%, rgba(253, 224, 71, 0.95) 0 1.8px, transparent 3.4px),
+    radial-gradient(
+      circle at 50% 45%,
+      rgba(255, 251, 235, 0.34) 0%,
+      rgba(253, 224, 71, 0.22) 45%,
+      rgba(245, 158, 11, 0.14) 100%
     );
   mix-blend-mode: color-dodge;
-  animation: coronaRotate 7.5s linear infinite;
+  animation: goldSparkleBreathe 3.2s ease-in-out infinite;
   pointer-events: none;
   z-index: 6;
 }
 
-/* Specular Liquid-Gold Glint Sweep */
+/* Smooth Clipped Diagonal Liquid-Gold Glint Sweep */
 .foil-shining::after {
   content: '';
   position: absolute;
-  top: -50%;
-  left: -90%;
-  width: 72%;
-  height: 200%;
+  top: -30%;
+  left: 0;
+  width: 68%;
+  height: 160%;
   background: linear-gradient(
     115deg,
-    transparent 18%,
-    rgba(254, 240, 138, 0.38) 42%,
+    transparent 16%,
+    rgba(254, 240, 138, 0.36) 40%,
     rgba(255, 255, 255, 0.85) 50%,
-    rgba(245, 158, 11, 0.38) 58%,
-    transparent 82%
+    rgba(245, 158, 11, 0.36) 60%,
+    transparent 84%
   );
-  transform: rotate(22deg);
-  animation: foilBeamSweep 2.8s ease-in-out infinite;
+  will-change: transform;
+  animation: foilBeamSweep 3s ease-in-out infinite;
   pointer-events: none;
   z-index: 7;
 }
 
 @keyframes foilBeamSweep {
-  0%, 52% {
-    transform: translateX(-135%) rotate(23deg);
+  0% {
+    transform: translateX(-180%) skewX(-18deg);
+    opacity: 0;
   }
-  100% {
-    transform: translateX(365%) rotate(23deg);
+  12% {
+    opacity: 1;
+  }
+  55% {
+    transform: translateX(280%) skewX(-18deg);
+    opacity: 1;
+  }
+  65%, 100% {
+    transform: translateX(280%) skewX(-18deg);
+    opacity: 0;
   }
 }
 
-@keyframes prismHueCycle {
-  0% {
-    filter: hue-rotate(0deg) brightness(1.05);
+@keyframes prismPulse {
+  0%, 100% {
+    opacity: 0.72;
   }
   50% {
-    filter: hue-rotate(42deg) brightness(1.22);
-  }
-  100% {
-    filter: hue-rotate(0deg) brightness(1.05);
+    opacity: 1;
   }
 }
 
-@keyframes coronaRotate {
-  0% {
-    transform: rotate(0deg) scale(1.06);
+@keyframes goldSparkleBreathe {
+  0%, 100% {
+    opacity: 0.65;
   }
-  100% {
-    transform: rotate(360deg) scale(1.06);
+  50% {
+    opacity: 1;
   }
 }
 
 @keyframes goldCoronaAura {
   0%, 100% {
     box-shadow:
-      0 0 16px rgba(255, 215, 0, 0.72),
-      0 0 30px rgba(245, 158, 11, 0.48),
-      inset 0 0 12px rgba(254, 240, 138, 0.42);
+      0 0 14px rgba(255, 215, 0, 0.68),
+      0 0 26px rgba(245, 158, 11, 0.42),
+      inset 0 0 10px rgba(254, 240, 138, 0.36);
   }
   50% {
     box-shadow:
-      0 0 26px rgba(255, 251, 235, 0.98),
-      0 0 46px rgba(245, 158, 11, 0.78),
-      inset 0 0 18px rgba(255, 255, 255, 0.68);
+      0 0 22px rgba(255, 251, 235, 0.92),
+      0 0 38px rgba(245, 158, 11, 0.68),
+      inset 0 0 16px rgba(255, 255, 255, 0.58);
   }
 }

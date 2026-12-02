@@ -113,6 +113,26 @@ export const useAuth = () => {
 
 type BuilderMode = 'CREATE' | 'EDIT' | 'VIEW' | 'COPY';
 
+const VALID_TABS = new Set([
+  'hub',
+  'stable',
+  'collection',
+  'shop',
+  'community',
+  'standings',
+  'fanPage',
+  'rules',
+  'admin',
+]);
+
+function readInitialTabFromHash(): string {
+  const rawHash = window.location.hash.replace(/^#\/?/, '').trim();
+  if (rawHash === 'binder') return 'collection';
+  if (rawHash === 'meta') return 'community';
+  if (rawHash === 'fanpage') return 'fanPage';
+  return VALID_TABS.has(rawHash) ? rawHash : 'hub';
+}
+
 function VerifyEmailRoute() {
   const [searchParams] = useSearchParams();
   const token = searchParams.get('token');
@@ -176,7 +196,7 @@ const MATCH_SESSION_KEY = 'mlp_active_match_session';
 const SITE_TOUR_SEEN_KEY = 'mlp_site_tour_seen';
 
 function AppContent() {
-  const [currentTab, setCurrentTab] = useState<string>('hub');
+  const [currentTab, setCurrentTab] = useState<string>(() => readInitialTabFromHash());
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showTutorialModal, setShowTutorialModal] = useState(false);
   const { user, loading, updateUserPoints } = useAuth();
@@ -197,6 +217,24 @@ function AppContent() {
 
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const intentionalLeaveRef = useRef<boolean>(false);
+
+  // Sync URL hash with currentTab so page refreshes & browser Back/Forward preserve the active tab
+  useEffect(() => {
+    const onHashChange = () => {
+      const next = readInitialTabFromHash();
+      if (next === 'admin' && !isAdmin) return;
+      setCurrentTab(next);
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, [isAdmin]);
+
+  useEffect(() => {
+    if (!loading && currentTab === 'admin' && !isAdmin) {
+      setCurrentTab('hub');
+      window.location.hash = 'hub';
+    }
+  }, [loading, currentTab, isAdmin]);
 
   // Prompt new unauthenticated visitors once per browser session, and auto-launch Site Tour on first visit
   useEffect(() => {
@@ -401,6 +439,7 @@ function AppContent() {
       handleLeaveMatch();
     }
     setCurrentTab(tab);
+    window.location.hash = tab;
     if (tab !== 'stable') {
       setBuilderConfig(null);
     }
@@ -412,6 +451,7 @@ function AppContent() {
       return;
     }
     setCurrentTab('stable');
+    window.location.hash = 'stable';
     setBuilderConfig({ id: deckId, mode });
   };
 

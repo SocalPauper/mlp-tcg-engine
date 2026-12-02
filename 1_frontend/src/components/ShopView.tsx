@@ -6,6 +6,7 @@ import { getCardFoilClass } from '../styles/cardFoil';
 import CardPreviewModal, {
   PreviewableCard,
   invalidatePreviewCollectionCache,
+  resolveCardArtist,
 } from './CardPreviewModal';
 import './ShopView.css';
 
@@ -19,6 +20,7 @@ interface CardItem extends PreviewableCard {
   power: number;
   effect_text?: string;
   image_url?: string;
+  artist?: string | null;
   convertedToDust?: number;
 }
 
@@ -35,6 +37,7 @@ interface WeeklyDeal {
   power: number;
   effect_text?: string;
   image_url?: string;
+  artist?: string | null;
 }
 
 const CARD_BACK_URL = 'https://pub-7c3c4a1adbf240ddbb5c65941361f846.r2.dev/cards/CardBack.webp';
@@ -394,7 +397,7 @@ export default function ShopView() {
             {weekId && <span className="week-tag">Auto-Rotating • {weekId}</span>}
           </div>
           <p className="shop-section-desc">
-            Spotlighted single cards available up to a full playset (4x standard / 1x Mane Character). Click any card to inspect its rules!
+            Spotlighted single cards available up to a full playset (4x standard / 1x Mane Character). Click any card to inspect its rules &amp; artist credit!
           </p>
 
           <div className="weekly-easels-grid">
@@ -409,6 +412,18 @@ export default function ShopView() {
                 })
               );
               const isMaxed = owned >= maxCopies;
+              const dealCardObj: PreviewableCard = {
+                id: deal.card_id,
+                name: deal.name,
+                card_type: deal.card_type,
+                element: deal.element,
+                rarity: deal.rarity,
+                cost: deal.cost,
+                power: deal.power,
+                effect_text: deal.effect_text,
+                image_url: deal.image_url,
+                artist: deal.artist,
+              };
 
               return (
                 <div key={deal.id} className="easel-stage">
@@ -424,19 +439,7 @@ export default function ShopView() {
                         id: deal.card_id,
                         rarity: deal.rarity,
                       })}`}
-                      onClick={() =>
-                        setPreviewCard({
-                          id: deal.card_id,
-                          name: deal.name,
-                          card_type: deal.card_type,
-                          element: deal.element,
-                          rarity: deal.rarity,
-                          cost: deal.cost,
-                          power: deal.power,
-                          effect_text: deal.effect_text,
-                          image_url: deal.image_url,
-                        })
-                      }
+                      onClick={() => setPreviewCard(dealCardObj)}
                     >
                       <img src={deal.image_url || CARD_BACK_URL} alt={deal.name} />
                     </div>
@@ -451,6 +454,16 @@ export default function ShopView() {
                     <h4>{deal.name}</h4>
                     <div className="easel-card-meta">
                       {deal.card_type} • {deal.element || 'Unaligned'}
+                    </div>
+                    <div
+                      style={{
+                        fontSize: '0.72rem',
+                        color: '#d8b4fe',
+                        marginBottom: '6px',
+                        fontWeight: 700,
+                      }}
+                    >
+                      🎨 {resolveCardArtist(dealCardObj)}
                     </div>
                     <div
                       style={{
@@ -587,7 +600,10 @@ export default function ShopView() {
               if (packStage === 'REVEALING' && allRevealed && !previewCard) closePackModal();
             }}
           >
-            <div className="pack-reveal-modal" onClick={(e) => e.stopPropagation()}>
+            <div
+              className={`pack-reveal-modal ${previewCard ? 'pause-foil-animations' : ''}`}
+              onClick={(e) => e.stopPropagation()}
+            >
               {packStage !== 'REVEALING' ? (
                 <div className="sealed-pack-stage">
                   <h3>{activePackTier?.name || 'Booster Pack'} Ready!</h3>
@@ -624,7 +640,7 @@ export default function ShopView() {
                 <>
                   <h3>Tap to Flip — Click Revealed Cards to Preview!</h3>
                   <p>
-                    Click a face-down card to flip it, or click an open card to inspect its rules text.
+                    Click a face-down card to flip it, or click an open card to inspect its rules text &amp; artist credit.
                     {autoDustBanner > 0 && (
                       <strong style={{ color: '#fde047', display: 'block', marginTop: '4px' }}>
                         Excess 5th+ copies converted into +{autoDustBanner} Pony Points!
@@ -649,7 +665,7 @@ export default function ShopView() {
                           <div className="flip-card-inner">
                             <div className="flip-card-face flip-card-back">
                               <img src={CARD_BACK_URL} alt="Card Back" />
-                              <span className="tap-to-flip-pill">Tap to Flip</span>
+                              {!isFlipped && <span className="tap-to-flip-pill">Tap to Flip</span>}
                             </div>
 
                             <div className={`flip-card-face flip-card-front ${foilCls}`}>

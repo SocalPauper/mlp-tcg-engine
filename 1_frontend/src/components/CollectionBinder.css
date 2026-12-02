@@ -17,9 +17,11 @@
 
 .binder-page-container {
   max-width: 1460px;
+  width: 100%;
   margin: 0 auto;
   position: relative;
   z-index: 4;
+  box-sizing: border-box;
 }
 
 .binder-loading {
@@ -52,6 +54,7 @@
   display: flex;
   align-items: center;
   gap: 16px;
+  flex-wrap: wrap;
 }
 
 .binder-back-btn,
@@ -96,7 +99,8 @@
 }
 
 .binder-progress-wrapper {
-  min-width: 220px;
+  min-width: 200px;
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -186,6 +190,7 @@
   color: #fdf2f8;
   background: rgba(18, 5, 29, 0.78);
   outline: none;
+  box-sizing: border-box;
 }
 
 .binder-input::placeholder {
@@ -194,12 +199,12 @@
 
 .binder-input {
   flex: 2;
-  min-width: 200px;
+  min-width: 180px;
 }
 
 .binder-select {
   flex: 1;
-  min-width: 150px;
+  min-width: 140px;
   cursor: pointer;
 }
 
@@ -218,6 +223,7 @@
   width: 100%;
   max-width: 560px;
   min-height: 620px;
+  box-sizing: border-box;
   background:
     radial-gradient(circle at 30% 20%, rgba(168, 85, 247, 0.35), transparent 60%),
     linear-gradient(145deg, #3b0764 0%, #2e1065 48%, #1e1b4b 100%);
@@ -250,7 +256,6 @@
     0 0 35px rgba(255, 215, 0, 0.35);
 }
 
-/* Vignette overlay when custom cover image is active so title & button pop */
 .binder-cover-art-vignette {
   position: absolute;
   inset: 0;
@@ -273,9 +278,9 @@
   justify-content: space-between;
   flex: 1;
   width: 100%;
+  gap: 14px;
 }
 
-/* Stitched Leather Border */
 .binder-closed-cover::before {
   content: '';
   position: absolute;
@@ -289,7 +294,7 @@
 .binder-cover-emblem {
   font-size: 64px;
   filter: drop-shadow(0 6px 16px rgba(255, 215, 0, 0.5));
-  margin-top: 16px;
+  margin-top: 12px;
 }
 
 .binder-cover-title-plate {
@@ -339,19 +344,33 @@
   font-size: 1.05rem;
   font-weight: 900;
   box-shadow: 0 10px 28px rgba(236, 72, 153, 0.5);
-  margin-bottom: 12px;
+}
+
+.binder-cover-artist-credit {
+  background: rgba(15, 5, 28, 0.86);
+  border: 1px solid rgba(253, 224, 71, 0.45);
+  color: #e9d5ff;
+  font-size: 0.78rem;
+  padding: 5px 14px;
+  border-radius: 999px;
+}
+
+.binder-cover-artist-credit strong {
+  color: #fde047;
 }
 
 /* ============================================================
-   OPEN 2-PAGE 3-RING COLLECTOR'S BINDER
+   OPEN 2-PAGE 3-RING COLLECTOR'S BINDER (RESPONSIVE)
    ============================================================ */
 .open-binder-case {
   position: relative;
   width: 100%;
+  box-sizing: border-box;
+  overflow-x: auto;
   background: linear-gradient(145deg, #3b0764 0%, #240942 50%, #190730 100%);
   border: 5px solid #c084fc;
   border-radius: 28px;
-  padding: 18px;
+  padding: 16px;
   box-shadow:
     0 26px 65px rgba(0, 0, 0, 0.65),
     inset 0 0 30px rgba(255, 215, 0, 0.14);
@@ -370,7 +389,6 @@
   }
 }
 
-/* Stitched Leather Inner Trim */
 .open-binder-case::before {
   content: '';
   position: absolute;
@@ -382,18 +400,21 @@
 
 .open-binder-spread {
   display: grid;
-  grid-template-columns: 1fr 56px 1fr;
+  grid-template-columns: minmax(0, 1fr) 48px minmax(0, 1fr);
   align-items: stretch;
   position: relative;
-  min-height: 760px;
+  width: 100%;
+  min-height: 700px;
+  box-sizing: border-box;
 }
 
-/* Left & Right Plastic Sleeve Pages */
 .binder-leaf {
+  min-width: 0;
+  box-sizing: border-box;
   background: linear-gradient(160deg, rgba(245, 243, 255, 0.14) 0%, rgba(30, 16, 53, 0.62) 100%);
   backdrop-filter: blur(8px);
   border: 2px solid rgba(255, 255, 255, 0.24);
-  padding: 18px;
+  padding: 14px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -413,7 +434,6 @@
   transform-origin: left center;
 }
 
-/* Page Flip Animation Classes */
 .binder-leaf.flip-next-out {
   transform: rotateY(-28deg);
   opacity: 0.45;
@@ -428,7 +448,7 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
   padding: 0 4px;
   font-size: 0.8rem;
   font-weight: 900;
@@ -436,15 +456,14 @@
   letter-spacing: 0.4px;
 }
 
-/* 3x3 Pocket Grid per Binder Page (9 pockets per side = 18 per spread) */
 .binder-sheet-3x3 {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  gap: 10px;
   flex: 1;
+  min-width: 0;
 }
 
-/* Center Metallic Spine & 3 Steel D-Rings */
 .binder-center-spine {
   background: linear-gradient(90deg, #16062b 0%, #2e1065 30%, #120424 50%, #2e1065 70%, #16062b 100%);
   border-left: 1.5px solid rgba(255, 215, 0, 0.35);
@@ -460,32 +479,30 @@
 }
 
 .metal-d-ring {
-  width: 68px;
-  height: 22px;
+  width: 58px;
+  height: 20px;
   position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
 
-/* Binder Punched Holes on Left & Right Pages */
 .metal-d-ring::before,
 .metal-d-ring::after {
   content: '';
-  width: 11px;
-  height: 11px;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
   background: #0d031a;
   border: 1.5px solid rgba(255, 255, 255, 0.35);
   box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.9);
 }
 
-/* Chrome Ring Arch */
 .ring-arch {
   position: absolute;
-  left: 6px;
-  right: 6px;
-  height: 15px;
+  left: 5px;
+  right: 5px;
+  height: 14px;
   border-radius: 999px;
   background: linear-gradient(180deg, #ffffff 0%, #cbd5e1 35%, #64748b 70%, #e2e8f0 100%);
   box-shadow:
@@ -494,14 +511,13 @@
   border: 1px solid #475569;
 }
 
-/* Individual Clear Plastic Card Pocket */
 .binder-pocket {
   min-width: 0;
   box-sizing: border-box;
   background: linear-gradient(135deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.03) 100%);
   border: 1.5px solid rgba(255, 255, 255, 0.25);
   border-radius: 12px;
-  padding: 8px;
+  padding: 7px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -512,7 +528,6 @@
   transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
-/* Subtle Plastic Sleeve Diagonal Glare */
 .binder-pocket::after {
   content: '';
   position: absolute;
@@ -541,7 +556,7 @@
 }
 
 .binder-pocket.empty-pocket {
-  min-height: 220px;
+  min-height: 190px;
   justify-content: center;
   cursor: default;
   border-style: dashed;
@@ -565,7 +580,7 @@
 
 .pocket-id {
   font-family: monospace;
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   color: #f3e8ff;
   font-weight: 800;
   overflow: hidden;
@@ -574,7 +589,7 @@
 }
 
 .pocket-rarity {
-  font-size: 0.65rem;
+  font-size: 0.64rem;
   font-weight: 900;
   padding: 1px 6px;
   border-radius: 6px;
@@ -594,7 +609,7 @@
 .binder-card-sleeve {
   position: relative;
   width: 100%;
-  max-width: 148px;
+  max-width: 144px;
   aspect-ratio: 5 / 7;
   border-radius: 9px;
   overflow: hidden;
@@ -670,7 +685,7 @@
 .pocket-name {
   display: block;
   width: 100%;
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   font-weight: 800;
   color: #fffdf7;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
@@ -688,6 +703,8 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
   margin-top: 20px;
   background: radial-gradient(circle at 50% 0%, rgba(93, 44, 128, 0.45) 0%, rgba(36, 12, 56, 0.65) 100%);
   backdrop-filter: blur(10px);
@@ -722,6 +739,8 @@
   text-align: center;
   font-size: 1rem;
   color: #ffd700;
+  flex: 1;
+  min-width: 200px;
 }
 
 .binder-page-sub {
@@ -730,11 +749,12 @@
   color: #fbcfe8;
 }
 
-/* Responsive: Stack Left & Right Pages on Smaller Screens */
-@media (max-width: 1120px) {
+/* Responsive: Stack Left & Right Pages cleanly on Narrower Screens */
+@media (max-width: 1180px) {
   .open-binder-spread {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 16px;
+    min-height: auto;
   }
   .binder-center-spine {
     flex-direction: row;
@@ -759,8 +779,24 @@
   }
 }
 
-@media (max-width: 600px) {
+@media (max-width: 640px) {
+  .binder-viewport {
+    padding: 16px 10px 48px;
+  }
+  .open-binder-case {
+    padding: 10px;
+    border-width: 3px;
+  }
+  .binder-leaf {
+    padding: 10px;
+  }
   .binder-sheet-3x3 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .binder-closed-cover {
+    padding: 28px 20px;
+    border-left-width: 16px;
+    min-height: 520px;
   }
 }

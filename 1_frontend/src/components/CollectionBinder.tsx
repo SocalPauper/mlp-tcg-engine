@@ -15,6 +15,7 @@ interface BinderCard extends PreviewableCard {
   element: string | null;
   rarity: string;
   image_url: string;
+  artist?: string | null;
 }
 
 interface CollectionBinderProps {
@@ -61,11 +62,12 @@ export default function CollectionBinder({ onBackToStable }: CollectionBinderPro
   const [isBinderOpen, setIsBinderOpen] = useState<boolean>(false);
   const [flipDirection, setFlipDirection] = useState<'none' | 'next' | 'prev'>('none');
 
-  // Global wallpaper, opacity, cover art & title loaded from auth.site_settings
+  // Global wallpaper, opacity, cover art, title & artist credit loaded from auth.site_settings
   const [customBgUrl, setCustomBgUrl] = useState<string>('');
   const [bgOpacity, setBgOpacity] = useState<number>(1);
   const [coverArtUrl, setCoverArtUrl] = useState<string>('');
   const [coverTitle, setCoverTitle] = useState<string>('Equestria Royal Archive');
+  const [coverArtist, setCoverArtist] = useState<string>('Equestria Clash Design Team');
 
   // Filters & Spread Pagination
   const [selectedSet, setSelectedSet] = useState<string>('ALL');
@@ -89,6 +91,9 @@ export default function CollectionBinder({ onBackToStable }: CollectionBinderPro
           }
           if (data.settings.binder_cover_title) {
             setCoverTitle(data.settings.binder_cover_title);
+          }
+          if (data.settings.binder_cover_artist) {
+            setCoverArtist(data.settings.binder_cover_artist);
           }
         }
       })
@@ -400,6 +405,10 @@ export default function CollectionBinder({ onBackToStable }: CollectionBinderPro
                 </div>
 
                 <div className="binder-open-cta">✨ Click to Flip Open Binder ✨</div>
+
+                <div className="binder-cover-artist-credit">
+                  🎨 Cover Art Credit: <strong>{coverArtist}</strong>
+                </div>
               </div>
             </div>
           </div>
@@ -498,8 +507,8 @@ export default function CollectionBinder({ onBackToStable }: CollectionBinderPro
                   }`}
                 >
                   <div className="leaf-page-header">
-                    <span>9-Pocket Sleeve</span>
                     <span>Page {rightPageNumber}</span>
+                    <span>9-Pocket Sleeve</span>
                   </div>
                   <div className="binder-sheet-3x3">
                     {rightLeafSlots.map((card, idx) =>
