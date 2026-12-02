@@ -30,8 +30,11 @@ function toCardMap(raw: unknown): Map<string, any> {
     for (const item of raw) {
       if (Array.isArray(item) && item.length >= 2) {
         map.set(String(item[0]).toLowerCase(), item[1]);
-      } else if (item && typeof item === 'object' && 'id' in item) {
-        map.set(String((item as any).id).toLowerCase(), item);
+      } else if (item && typeof item === 'object') {
+        const record = item as Record<string, any>;
+        if (record.id !== undefined) {
+          map.set(String(record.id).toLowerCase(), record);
+        }
       }
     }
     return map;
