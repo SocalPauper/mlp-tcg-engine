@@ -1,7 +1,8 @@
-import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
+﻿import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { BrowserRouter, Routes, Route, useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import { API_BASE_URL } from './config';
+import { fetchWithSWR, invalidateTabCache, clearTabCache } from './utils/tabCache';
 import Navbar from './components/Navbar';
 import MainHub from './components/MainHub';
 import MatchLobbyView, { LobbySnapshot } from './components/MatchLobbyView';
@@ -46,6 +47,8 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+const AUTH_ME_TAB_CACHE_KEY = 'auth:me';
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -54,10 +57,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const verifyLiveSession = async () => {
       const token = localStorage.getItem('token');
       try {
-        const { data } = await axios.get(`${API_BASE_URL}/api/auth/me`, {
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
-        });
-        if (data.user) setUser(data.user);
+        const data = await fetchWithSWR<{ user?: User }>(
+          `${AUTH_ME_TAB_CACHE_KEY}:${token || 'guest'}`,
+          async () => {
+            const res = await axios.get(`${API_BASE_URL}/api/auth/me`, {
+              headers: token ? { Authorization: `Bearer ${token}` } : {},
+            });
+            return res.data;
+          },
+          {
+            maxAgeMs: 10_000,
+            onBackgroundUpdate: (freshData) => {
+              if (freshData?.user) {
+                setUser(freshData.user);
+              }
+            },
+          }
+        );
+        if (data?.user) setUser(data.user);
       } catch {
         setUser(null);
       } finally {
@@ -72,6 +89,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (data.token) {
       localStorage.setItem('token', data.token);
     }
+    invalidateTabCache(AUTH_ME_TAB_CACHE_KEY);
     setUser(data.user || data);
   };
 
@@ -80,6 +98,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (data.token) {
       localStorage.setItem('token', data.token);
     }
+    invalidateTabCache(AUTH_ME_TAB_CACHE_KEY);
     setUser(data.user || data);
   };
 
@@ -88,6 +107,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await axios.post(`${API_BASE_URL}/api/auth/logout`);
     } finally {
       localStorage.removeItem('token');
+      clearTabCache();
       setUser(null);
     }
   };

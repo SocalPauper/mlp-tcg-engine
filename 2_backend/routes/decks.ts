@@ -1,8 +1,9 @@
-import { Router } from 'express';
+﻿import { Router } from 'express';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { pool } from '../../4_data/db.js';
+import { routeCache } from '../utils/ttlCache.js';
 
 const router = Router();
 
@@ -12,7 +13,17 @@ const startermaps: any[] = JSON.parse(
   fs.readFileSync(path.join(__dirname, 'StartingDecks.json'), 'utf-8')
 );
 
+const CARD_LOOKUP_CACHE_KEY = 'cards:lookup_map';
+const CARD_LOOKUP_TTL_MS = 30_000;
+const DECK_LIST_CACHE_KEY = 'decks:list:default';
+const DECK_LIST_TTL_MS = 15_000;
+
 async function getCardLookupMap() {
+  const cached = routeCache.get>(CARD_LOOKUP_CACHE_KEY);
+  if (cached) {
+    return cached;
+  }
+
   const res = await pool.query(
     `SELECT id, name, card_type, element, rarity, image_url FROM game.cards;`
   );
@@ -20,7 +31,7 @@ async function getCardLookupMap() {
   for (const row of res.rows) {
     map.set(String(row.id).toLowerCase(), row);
   }
-  return map;
+  return routeCache.set(CARD_LOOKUP_CACHE_KEY, map, CARD_LOOKUP_TTL_MS);
 }
 
 // Rules v1.3.0 (102.1.0 - 102.1.2): Max 4 copies per base ID (ignoring ※ and -S stamps), unlimited for "Everyday"
@@ -144,8 +155,33 @@ function normalizeDeckRow(row: any, cardMap: any) {
   };
 }
 
+function toSlimDeckItem(deck: any) {
+  const storyDeck = Array.isArray(deck.story_deck) ? deck.story_deck : [];
+  const sceneDeck = Array.isArray(deck.scene_deck) ? deck.scene_deck : [];
+  const mainDeck = Array.isArray(deck.main_deck) ? deck.main_deck : [];
+
+  const { cards: _cards, story_deck: _s, scene_deck: _sc, main_deck: _m, ...summary } = deck;
+
+  return {
+    ...summary,
+    story_count: storyDeck.length,
+    scene_count: sceneDeck.length,
+    main_count: mainDeck.length,
+    card_count: storyDeck.length + sceneDeck.length + mainDeck.length,
+  };
+}
+
 router.get('/decks', async (req, res) => {
   try {
+    const includeFull = req.query.full === '1' || req.query.full === 'true';
+
+    if (!includeFull) {
+      const cachedList = routeCache.get<any[]>(DECK_LIST_CACHE_KEY);
+      if (cachedList) {
+        return res.json(cachedList);
+      }
+    }
+
     const [cardMap, result] = await Promise.all([
       getCardLookupMap(),
       pool.query('SELECT * FROM auth.decks ORDER BY created_at DESC;'),
@@ -153,7 +189,15 @@ router.get('/decks', async (req, res) => {
 
     const starters = await buildStarterDecks(cardMap);
     const userDecks = result.rows.map((r: any) => normalizeDeckRow(r, cardMap));
-    return res.json([...starters, ...userDecks]);
+    const fullList = [...starters, ...userDecks];
+
+    if (includeFull) {
+      return res.json(fullList);
+    }
+
+    const slimList = fullList.map(toSlimDeckItem);
+    routeCache.set(DECK_LIST_CACHE_KEY, slimList, DECK_LIST_TTL_MS);
+    return res.json(slimList);
   } catch (err) {
     console.error('Error fetching decks:', err);
     return res.status(500).json({ success: false, message: 'Failed to fetch decks.' });
@@ -259,6 +303,7 @@ router.post('/decks', async (req, res) => {
       }),
     ]);
 
+    routeCache.invalidate(DECK_LIST_CACHE_KEY);
     return res.json(normalizeDeckRow(result.rows[0], cardMap));
   } catch (err) {
     console.error('Error saving deck:', err);
@@ -343,6 +388,7 @@ router.put('/decks/:id', async (req, res) => {
       return res.status(404).json({ success: false, message: 'Deck not found.' });
     }
 
+    routeCache.invalidate(DECK_LIST_CACHE_KEY);
     return res.json(normalizeDeckRow(result.rows[0], cardMap));
   } catch (err) {
     console.error('Error updating deck:', err);
@@ -362,6 +408,7 @@ router.delete('/decks/:id', async (req, res) => {
 
   try {
     await pool.query('DELETE FROM auth.decks WHERE id = $1;', [id]);
+    routeCache.invalidate(DECK_LIST_CACHE_KEY);
     return res.json({ success: true });
   } catch (err) {
     console.error('Error deleting deck:', err);

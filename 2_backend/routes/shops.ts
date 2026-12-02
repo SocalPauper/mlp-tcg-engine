@@ -1,9 +1,21 @@
-import express from 'express';
+﻿import express from 'express';
 import { pool } from '../../4_data/db.js';
 import { authenticateToken, AuthenticatedRequest } from '../middleware/authMiddleware.js';
 import { invalidateAdminStatsCache } from './admin.js';
+import { routeCache } from '../utils/ttlCache.js';
 
 const router = express.Router();
+
+const SHOP_STATUS_TTL_MS = 12_000;
+
+function getShopStatusCacheKey(userId: string | number, weekId: string) {
+  return `shop:status:${String(userId)}:${weekId}`;
+}
+
+function invalidateShopUserCache(userId: string | number) {
+  routeCache.invalidatePrefix(`shop:status:${String(userId)}:`);
+  routeCache.invalidate(`auth:me:${String(userId)}`);
+}
 
 const PACK_TIERS = {
   STANDARD: {
@@ -172,6 +184,13 @@ router.get('/status', authenticateToken, async (req: AuthenticatedRequest, res) 
   const userId = req.user?.id;
   if (!userId) return res.status(401).json({ error: 'Unauthorized' });
 
+  const weekId = getCurrentWeekId();
+  const cacheKey = getShopStatusCacheKey(userId, weekId);
+  const cachedStatus = routeCache.get<any>(cacheKey);
+  if (cachedStatus) {
+    return res.json(cachedStatus);
+  }
+
   const client = await pool.connect();
   try {
     const userRes = await client.query(
@@ -182,7 +201,6 @@ router.get('/status', authenticateToken, async (req: AuthenticatedRequest, res) 
     const rewardPoints = userRes.rows[0].reward_points;
     const pityCounter = userRes.rows[0].pity_counter ?? 0;
 
-    const weekId = getCurrentWeekId();
     let dealsRes = await client.query(
       `SELECT d.id, d.price, d.slot_index, c.id as card_id, c.name, c.card_type, c.element, c.rarity, c.cost, c.power, c.effect_text, c.image_url 
        FROM game.weekly_shop_deals d
@@ -233,7 +251,7 @@ router.get('/status', authenticateToken, async (req: AuthenticatedRequest, res) 
     const tradeInSummary = await calculateTradeInSummary(client, userId);
     const ownedQuantities = await getUserOwnedQuantities(client, userId);
 
-    res.json({
+    const payload = {
       reward_points: rewardPoints,
       pityCounter,
       weekId,
@@ -242,7 +260,10 @@ router.get('/status', authenticateToken, async (req: AuthenticatedRequest, res) 
       tradeInValues: TRADE_IN_VALUES,
       tradeInSummary,
       ownedQuantities,
-    });
+    };
+
+    routeCache.set(cacheKey, payload, SHOP_STATUS_TTL_MS);
+    res.json(payload);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   } finally {
@@ -378,6 +399,7 @@ router.post('/buy-pack', authenticateToken, async (req: AuthenticatedRequest, re
     const ownedQuantities = await getUserOwnedQuantities(client, userId);
 
     await client.query('COMMIT');
+    invalidateShopUserCache(userId);
     invalidateAdminStatsCache();
 
     res.json({
@@ -478,6 +500,7 @@ router.post('/buy-deal', authenticateToken, async (req: AuthenticatedRequest, re
     const ownedQuantities = await getUserOwnedQuantities(client, userId);
 
     await client.query('COMMIT');
+    invalidateShopUserCache(userId);
     invalidateAdminStatsCache();
 
     res.json({
@@ -557,6 +580,7 @@ router.post('/trade-in-extras', authenticateToken, async (req: AuthenticatedRequ
     const ownedQuantities = await getUserOwnedQuantities(client, userId);
 
     await client.query('COMMIT');
+    invalidateShopUserCache(userId);
     invalidateAdminStatsCache();
 
     res.json({

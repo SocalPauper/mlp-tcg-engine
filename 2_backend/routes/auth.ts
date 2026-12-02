@@ -1,26 +1,41 @@
-import { Router } from 'express';
+﻿import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { pool } from '../../4_data/db.js';
 import { sendVerificationEmail } from '../services/mailer.js';
 import { authenticateToken, AuthenticatedRequest } from '../middleware/authMiddleware.js';
+import { routeCache } from '../utils/ttlCache.js';
 
 const router = Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'mlp_tcg_super_secret_key_2026';
+const AUTH_ME_TTL_MS = 10_000;
+
+function getAuthMeCacheKey(userId: string | number) {
+  return `auth:me:${String(userId)}`;
+}
 
 // CURRENT SESSION ENDPOINT
 router.get('/me', authenticateToken, async (req: AuthenticatedRequest, res) => {
   try {
+    const userId = req.user?.id;
+    if (!userId) return res.status(401).json({ success: false });
+
+    const cacheKey = getAuthMeCacheKey(userId);
+    const cached = routeCache.get<any>(cacheKey);
+    if (cached) {
+      return res.json(cached);
+    }
+
     const result = await pool.query(
       'SELECT id, username, display_name, email, is_safe_mode, is_verified, is_admin, reward_points, win_streak FROM auth.users WHERE id = $1',
-      [req.user?.id]
+      [userId]
     );
     if (result.rows.length === 0) return res.status(404).json({ success: false });
 
     const user = result.rows[0];
     const adminFlag = Boolean(user.is_admin === true);
-    return res.json({
+    const payload = {
       success: true,
       user: {
         id: user.id,
@@ -34,7 +49,10 @@ router.get('/me', authenticateToken, async (req: AuthenticatedRequest, res) => {
         reward_points: user.reward_points ?? 500,
         win_streak: user.win_streak ?? 0,
       },
-    });
+    };
+
+    routeCache.set(cacheKey, payload, AUTH_ME_TTL_MS);
+    return res.json(payload);
   } catch (err) {
     return res.status(500).json({ success: false });
   }
@@ -210,6 +228,8 @@ router.post('/login', async (req, res) => {
       { expiresIn: '7d' }
     );
 
+    routeCache.invalidate(getAuthMeCacheKey(user.id));
+
     return res.json({
       success: true,
       message: 'Login successful',
@@ -259,6 +279,8 @@ router.get('/verify', async (req, res) => {
       [user.id, removeSafeMode]
     );
 
+    routeCache.invalidate(getAuthMeCacheKey(user.id));
+
     return res.json({ success: true, message: 'Email verified successfully! Safe mode has been removed.' });
   } catch (err) {
     console.error('Verification error:', err);
@@ -267,7 +289,10 @@ router.get('/verify', async (req, res) => {
 });
 
 // LOGOUT ENDPOINT
-router.post('/logout', (req, res) => {
+router.post('/logout', (req: AuthenticatedRequest, res) => {
+  if (req.user?.id) {
+    routeCache.invalidate(getAuthMeCacheKey(req.user.id));
+  }
   return res.json({ success: true, message: 'Logged out successfully.' });
 });
 
