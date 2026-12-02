@@ -9,6 +9,45 @@ interface Props {
   onUploaded?: (newUrl: string) => void;
 }
 
+async function optimizeBackgroundToWebp(
+  file: File,
+  maxWidth: number,
+  quality = 0.8
+): Promise<File> {
+  if (!file.type.startsWith('image/')) return file;
+
+  const bitmap = await createImageBitmap(file);
+  try {
+    const scale = bitmap.width > maxWidth ? maxWidth / bitmap.width : 1;
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return file;
+
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(bitmap, 0, 0, width, height);
+
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, 'image/webp', quality)
+    );
+
+    if (!blob || blob.size >= file.size) return file;
+
+    const baseName = file.name.replace(/\.[^.]+$/, '');
+    return new File([blob], `${baseName}.webp`, { type: 'image/webp' });
+  } catch {
+    return file;
+  } finally {
+    bitmap.close();
+  }
+}
+
 export default function BackgroundUploader({ tabKey, currentUrl, onUploaded }: Props) {
   const { user } = useAuth();
   const [uploading, setUploading] = useState(false);
@@ -19,8 +58,11 @@ export default function BackgroundUploader({ tabKey, currentUrl, onUploaded }: P
 
     setUploading(true);
     try {
+      const targetMaxWidth = tabKey === 'binder_cover' ? 1200 : 1920;
+      const optimizedFile = await optimizeBackgroundToWebp(file, targetMaxWidth, 0.8);
+
       const formData = new FormData();
-      formData.append('file', file);
+      formData.append('file', optimizedFile);
       formData.append('category', 'theme_bg');
       formData.append('targetKey', tabKey);
       formData.append('uploadedBy', user?.username || 'admin');
@@ -43,6 +85,7 @@ export default function BackgroundUploader({ tabKey, currentUrl, onUploaded }: P
       alert(`Upload failed: ${err.message}`);
     } finally {
       setUploading(false);
+      e.target.value = '';
     }
   };
 
@@ -63,7 +106,7 @@ export default function BackgroundUploader({ tabKey, currentUrl, onUploaded }: P
   return (
     <div className="bg-uploader-widget">
       <label className="bg-upload-label">
-        {uploading ? '⏳ Uploading to R2...' : '🖼️ Upload Global Wallpaper'}
+        {uploading ? '⏳ Optimizing & Uploading to R2...' : '🖼️ Upload Global Wallpaper'}
         <input
           type="file"
           accept="image/*"
