@@ -102,8 +102,13 @@ function validateRulesV130Deck(
   return null;
 }
 
-function findRealManeCard(cardMap: Map<string, any>, maneId: string | null, ponyHint?: string) {
-  const safeMap = toCardMap(cardMap);
+function findRealManeCard(cardMap: any, maneId: string | null, ponyHint?: string) {
+  const safeMap: Map<string, any> =
+    cardMap instanceof Map
+      ? cardMap
+      : new Map(
+          cardMap && typeof cardMap === 'object' ? Object.entries(cardMap) : []
+        );
 
   if (maneId) {
     const direct = safeMap.get(String(maneId).toLowerCase());
