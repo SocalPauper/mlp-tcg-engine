@@ -47,7 +47,7 @@ function toCardMap(raw: unknown): Map<string, any> {
   return map;
 }
 
-async function getCardLookupMap(): Promise> {
+async function getCardLookupMap() {
   const cached = routeCache.get<unknown>(CARD_LOOKUP_CACHE_KEY);
   if (cached) {
     const hydrated = toCardMap(cached);
