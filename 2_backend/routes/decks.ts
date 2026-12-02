@@ -18,20 +18,50 @@ const CARD_LOOKUP_TTL_MS = 30_000;
 const DECK_LIST_CACHE_KEY = 'decks:list:default';
 const DECK_LIST_TTL_MS = 15_000;
 
-async function getCardLookupMap() {
-  const cached = routeCache.get>(CARD_LOOKUP_CACHE_KEY);
+function toCardMap(raw: unknown): Map<string, any> {
+  const map = new Map<string, any>();
+  if (raw instanceof Map) {
+    for (const [k, v] of raw.entries()) {
+      map.set(String(k).toLowerCase(), v);
+    }
+    return map;
+  }
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      if (Array.isArray(item) && item.length >= 2) {
+        map.set(String(item[0]).toLowerCase(), item[1]);
+      } else if (item && typeof item === 'object' && 'id' in item) {
+        map.set(String((item as any).id).toLowerCase(), item);
+      }
+    }
+    return map;
+  }
+  if (raw && typeof raw === 'object') {
+    for (const [k, v] of Object.entries(raw as Record<string, any>)) {
+      map.set(String(k).toLowerCase(), v);
+    }
+  }
+  return map;
+}
+
+async function getCardLookupMap(): Promise> {
+  const cached = routeCache.get<unknown>(CARD_LOOKUP_CACHE_KEY);
   if (cached) {
-    return cached;
+    const hydrated = toCardMap(cached);
+    if (hydrated.size > 0) {
+      return hydrated;
+    }
   }
 
   const res = await pool.query(
     `SELECT id, name, card_type, element, rarity, image_url FROM game.cards;`
   );
-  const map = new Map();
+  const map = new Map<string, any>();
   for (const row of res.rows) {
     map.set(String(row.id).toLowerCase(), row);
   }
-  return routeCache.set(CARD_LOOKUP_CACHE_KEY, map, CARD_LOOKUP_TTL_MS);
+  routeCache.set(CARD_LOOKUP_CACHE_KEY, map, CARD_LOOKUP_TTL_MS);
+  return map;
 }
 
 // Rules v1.3.0 (102.1.0 - 102.1.2): Max 4 copies per base ID (ignoring ※ and -S stamps), unlimited for "Everyday"
@@ -69,14 +99,16 @@ function validateRulesV130Deck(
   return null;
 }
 
-function findRealManeCard(cardMap: any, maneId: string | null, ponyHint?: string) {
+function findRealManeCard(cardMap: Map<string, any>, maneId: string | null, ponyHint?: string) {
+  const safeMap = toCardMap(cardMap);
+
   if (maneId) {
-    const direct = cardMap.get(String(maneId).toLowerCase());
+    const direct = safeMap.get(String(maneId).toLowerCase());
     if (direct && direct.image_url) return direct;
   }
   if (ponyHint) {
     const hint = ponyHint.toLowerCase();
-    for (const card of cardMap.values()) {
+    for (const card of safeMap.values()) {
       const t = String(card.card_type || '').toLowerCase();
       const n = String(card.name || '').toLowerCase();
       if (
@@ -93,7 +125,7 @@ function findRealManeCard(cardMap: any, maneId: string | null, ponyHint?: string
   return null;
 }
 
-async function buildStarterDecks(cardMap: any) {
+async function buildStarterDecks(cardMap: Map<string, any>) {
   return startermaps.map((starter: any) => {
     const ponyName = String(starter.name || '').split('-')[0].trim();
     const realMane = findRealManeCard(cardMap, starter.mane_character, ponyName);
@@ -110,7 +142,7 @@ async function buildStarterDecks(cardMap: any) {
   });
 }
 
-function normalizeDeckRow(row: any, cardMap: any) {
+function normalizeDeckRow(row: any, cardMap: Map<string, any>) {
   let parsedCards: any = {};
   if (row.cards) {
     if (typeof row.cards === 'string') {
