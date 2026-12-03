@@ -3,14 +3,19 @@
 .binder-viewport {
   min-height: calc(100vh - 64px);
   width: 100%;
-  background: radial-gradient(circle at 50% 15%, #3a1c54 0%, #210c2c 55%, #100418 100%);
+  background: radial-gradient(
+    circle at 50% 15%,
+    var(--ui-panel-bg) 0%,
+    var(--ui-surface-bg) 60%,
+    #090312 100%
+  );
   background-size: cover;
   background-position: center;
   background-attachment: fixed;
   padding: 28px 18px 60px;
   box-sizing: border-box;
   font-family: 'Nunito', sans-serif;
-  color: #fce7f3;
+  color: var(--ui-text);
   position: relative;
   overflow-x: hidden;
 }
@@ -29,7 +34,7 @@
   padding: 100px 20px;
   font-size: 1.35rem;
   font-weight: 900;
-  color: #ffd700;
+  color: var(--ui-highlight);
   text-shadow: 0 2px 10px rgba(0, 0, 0, 0.8);
 }
 
@@ -40,14 +45,21 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 16px;
-  background: radial-gradient(circle at 50% 0%, rgba(93, 44, 128, 0.45) 0%, rgba(45, 16, 70, 0.62) 100%);
+  background: radial-gradient(
+    circle at 50% 0%,
+    color-mix(in srgb, var(--ui-panel-bg) 78%, transparent) 0%,
+    color-mix(in srgb, var(--ui-surface-bg) 88%, transparent) 100%
+  );
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border: 3px solid rgba(255, 158, 187, 0.65);
+  border: 3px solid var(--ui-border);
   border-radius: 34px;
   padding: 18px 28px;
   margin-bottom: 18px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35), inset 0 2px 10px rgba(255, 255, 255, 0.2);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.35),
+    inset 0 2px 10px rgba(255, 255, 255, 0.2),
+    0 0 24px var(--ui-nav-glow);
 }
 
 .binder-title-group {
@@ -59,9 +71,9 @@
 
 .binder-back-btn,
 .binder-cover-toggle-btn {
-  background: linear-gradient(135deg, #701a75 0%, #b5179e 100%);
+  background: linear-gradient(135deg, var(--ui-accent-secondary) 0%, var(--ui-accent) 100%);
   color: #fff;
-  border: 2px solid #ffd700;
+  border: 2px solid var(--ui-highlight);
   padding: 9px 16px;
   border-radius: 999px;
   font-family: 'Nunito', sans-serif;
@@ -81,13 +93,13 @@
   font-family: 'Cinzel Decorative', 'Nunito', serif;
   margin: 0 0 4px 0;
   font-size: 1.65rem;
-  color: #ffd700;
+  color: var(--ui-highlight);
   text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
 }
 
 .binder-subtitle {
   font-size: 0.92rem;
-  color: #fbcfe8;
+  color: var(--ui-text);
   font-weight: 700;
 }
 
@@ -109,30 +121,34 @@
 .binder-progress-track {
   width: 100%;
   height: 12px;
-  background: rgba(18, 5, 29, 0.75);
-  border: 1.5px solid #ffd700;
+  background: var(--ui-surface-bg);
+  border: 1.5px solid var(--ui-highlight);
   border-radius: 999px;
   overflow: hidden;
 }
 
 .binder-progress-fill {
   height: 100%;
-  background: linear-gradient(90deg, #ec4899, #a855f7, #f59e0b);
+  background: linear-gradient(90deg, var(--ui-accent), var(--ui-accent-secondary), #f59e0b);
   transition: width 0.35s ease;
 }
 
 .binder-progress-label {
   font-size: 0.82rem;
   font-weight: 900;
-  color: #ffd700;
+  color: var(--ui-highlight);
   text-align: right;
 }
 
 /* Filter Bar */
 .binder-controls-bar {
-  background: radial-gradient(circle at 50% 0%, rgba(93, 44, 128, 0.42) 0%, rgba(36, 12, 56, 0.62) 100%);
+  background: radial-gradient(
+    circle at 50% 0%,
+    color-mix(in srgb, var(--ui-panel-bg) 75%, transparent) 0%,
+    color-mix(in srgb, var(--ui-surface-bg) 88%, transparent) 100%
+  );
   backdrop-filter: blur(10px);
-  border: 2.5px solid rgba(255, 158, 187, 0.55);
+  border: 2.5px solid var(--ui-border);
   border-radius: 26px;
   padding: 14px 20px;
   margin-bottom: 22px;
@@ -151,9 +167,9 @@
 .set-pill {
   padding: 6px 15px;
   border-radius: 999px;
-  border: 1.5px solid rgba(255, 158, 187, 0.45);
-  background: rgba(24, 8, 38, 0.65);
-  color: #fbcfe8;
+  border: 1.5px solid var(--ui-border);
+  background: var(--ui-surface-bg);
+  color: var(--ui-text);
   font-family: 'Nunito', sans-serif;
   font-weight: 900;
   font-size: 0.84rem;
@@ -162,15 +178,15 @@
 }
 
 .set-pill:hover {
-  border-color: #ffd700;
+  border-color: var(--ui-highlight);
   transform: translateY(-1px);
 }
 
 .set-pill.active {
-  background: linear-gradient(135deg, #ec4899, #9333ea);
+  background: linear-gradient(135deg, var(--ui-accent), var(--ui-accent-secondary));
   color: #fff;
-  border-color: #ffd700;
-  box-shadow: 0 3px 12px rgba(236, 72, 153, 0.4);
+  border-color: var(--ui-highlight);
+  box-shadow: 0 3px 12px var(--ui-nav-glow);
 }
 
 .binder-filter-inputs {
@@ -183,18 +199,18 @@
 .binder-select {
   padding: 9px 14px;
   border-radius: 14px;
-  border: 2px solid rgba(192, 132, 252, 0.5);
+  border: 2px solid var(--ui-border);
   font-family: 'Nunito', sans-serif;
   font-weight: 700;
   font-size: 0.9rem;
-  color: #fdf2f8;
-  background: rgba(18, 5, 29, 0.78);
+  color: var(--ui-text);
+  background: var(--ui-surface-bg);
   outline: none;
   box-sizing: border-box;
 }
 
 .binder-input::placeholder {
-  color: #c084fc;
+  color: var(--ui-text-muted);
 }
 
 .binder-input {
@@ -225,17 +241,17 @@
   min-height: 620px;
   box-sizing: border-box;
   background:
-    radial-gradient(circle at 30% 20%, rgba(168, 85, 247, 0.35), transparent 60%),
-    linear-gradient(145deg, #3b0764 0%, #2e1065 48%, #1e1b4b 100%);
+    radial-gradient(circle at 30% 20%, color-mix(in srgb, var(--ui-accent-secondary) 35%, transparent), transparent 60%),
+    linear-gradient(145deg, var(--ui-panel-bg) 0%, var(--ui-surface-bg) 55%, #090312 100%);
   background-size: cover;
   background-position: center;
-  border: 5px solid #ffd700;
-  border-left: 26px solid #1a0633;
+  border: 5px solid var(--ui-highlight);
+  border-left: 26px solid var(--ui-surface-bg);
   border-radius: 16px 34px 34px 16px;
   box-shadow:
-    -10px 0 0 #4c1d95,
+    -10px 0 0 var(--ui-border),
     0 28px 65px rgba(0, 0, 0, 0.75),
-    inset 0 0 40px rgba(255, 215, 0, 0.16);
+    inset 0 0 40px var(--ui-nav-glow);
   padding: 42px 36px;
   display: flex;
   flex-direction: column;
@@ -251,9 +267,9 @@
 .binder-closed-cover:hover {
   transform: rotateY(-8deg) translateY(-6px);
   box-shadow:
-    -14px 4px 0 #4c1d95,
+    -14px 4px 0 var(--ui-border),
     18px 34px 75px rgba(0, 0, 0, 0.8),
-    0 0 35px rgba(255, 215, 0, 0.35);
+    0 0 35px var(--ui-nav-glow);
 }
 
 .binder-cover-art-vignette {
@@ -261,9 +277,9 @@
   inset: 0;
   background: linear-gradient(
     180deg,
-    rgba(22, 6, 43, 0.55) 0%,
-    rgba(22, 6, 43, 0.25) 45%,
-    rgba(16, 4, 28, 0.82) 100%
+    color-mix(in srgb, var(--ui-surface-bg) 65%, transparent) 0%,
+    color-mix(in srgb, var(--ui-surface-bg) 35%, transparent) 45%,
+    rgba(10, 4, 18, 0.84) 100%
   );
   z-index: 1;
   pointer-events: none;
@@ -285,7 +301,7 @@
   content: '';
   position: absolute;
   inset: 14px;
-  border: 2px dashed rgba(255, 215, 0, 0.65);
+  border: 2px dashed color-mix(in srgb, var(--ui-highlight) 65%, transparent);
   border-radius: 10px 24px 24px 10px;
   pointer-events: none;
   z-index: 3;
@@ -293,14 +309,14 @@
 
 .binder-cover-emblem {
   font-size: 64px;
-  filter: drop-shadow(0 6px 16px rgba(255, 215, 0, 0.5));
+  filter: drop-shadow(0 6px 16px var(--ui-nav-glow));
   margin-top: 12px;
 }
 
 .binder-cover-title-plate {
-  background: rgba(24, 8, 42, 0.72);
+  background: color-mix(in srgb, var(--ui-surface-bg) 82%, transparent);
   backdrop-filter: blur(6px);
-  border: 2px solid rgba(255, 215, 0, 0.65);
+  border: 2px solid var(--ui-highlight);
   border-radius: 22px;
   padding: 16px 24px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
@@ -310,13 +326,13 @@
   font-family: 'Cinzel Decorative', serif;
   font-size: 2rem;
   font-weight: 900;
-  color: #ffd700;
+  color: var(--ui-highlight);
   text-shadow: 0 3px 12px rgba(0, 0, 0, 0.9);
   margin: 0 0 6px 0;
 }
 
 .binder-cover-desc {
-  color: #fbcfe8;
+  color: var(--ui-text);
   font-size: 0.95rem;
   max-width: 380px;
   line-height: 1.45;
@@ -324,39 +340,44 @@
 }
 
 .binder-cover-stats-pill {
-  background: rgba(15, 5, 28, 0.82);
-  border: 2px solid #f472b6;
+  background: var(--ui-surface-bg);
+  border: 2px solid var(--ui-accent);
   padding: 10px 22px;
   border-radius: 999px;
   font-weight: 900;
-  color: #fde047;
+  color: var(--ui-highlight);
   font-size: 0.95rem;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
 }
 
 .binder-open-cta {
-  background: linear-gradient(135deg, #ff4d94 0%, #a21caf 50%, #f59e0b 100%);
+  background: linear-gradient(
+    135deg,
+    var(--ui-accent) 0%,
+    var(--ui-accent-secondary) 55%,
+    #f59e0b 100%
+  );
   color: #fff;
-  border: 3px solid #ffd700;
+  border: 3px solid var(--ui-highlight);
   border-radius: 999px;
   padding: 14px 34px;
   font-family: 'Nunito', sans-serif;
   font-size: 1.05rem;
   font-weight: 900;
-  box-shadow: 0 10px 28px rgba(236, 72, 153, 0.5);
+  box-shadow: 0 10px 28px var(--ui-nav-glow);
 }
 
 .binder-cover-artist-credit {
-  background: rgba(15, 5, 28, 0.86);
-  border: 1px solid rgba(253, 224, 71, 0.45);
-  color: #e9d5ff;
+  background: var(--ui-surface-bg);
+  border: 1px solid var(--ui-border);
+  color: var(--ui-text-muted);
   font-size: 0.78rem;
   padding: 5px 14px;
   border-radius: 999px;
 }
 
 .binder-cover-artist-credit strong {
-  color: #fde047;
+  color: var(--ui-highlight);
 }
 
 /* ============================================================
@@ -367,13 +388,13 @@
   width: 100%;
   box-sizing: border-box;
   overflow-x: auto;
-  background: linear-gradient(145deg, #3b0764 0%, #240942 50%, #190730 100%);
-  border: 5px solid #c084fc;
+  background: linear-gradient(145deg, var(--ui-panel-bg) 0%, var(--ui-surface-bg) 65%, #090312 100%);
+  border: 5px solid var(--ui-border);
   border-radius: 28px;
   padding: 16px;
   box-shadow:
     0 26px 65px rgba(0, 0, 0, 0.65),
-    inset 0 0 30px rgba(255, 215, 0, 0.14);
+    inset 0 0 30px var(--ui-nav-glow);
   perspective: 2200px;
   animation: binderUnfold 0.55s cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -393,7 +414,7 @@
   content: '';
   position: absolute;
   inset: 7px;
-  border: 2px dashed rgba(255, 215, 0, 0.4);
+  border: 2px dashed color-mix(in srgb, var(--ui-highlight) 45%, transparent);
   border-radius: 22px;
   pointer-events: none;
 }
@@ -411,9 +432,13 @@
 .binder-leaf {
   min-width: 0;
   box-sizing: border-box;
-  background: linear-gradient(160deg, rgba(245, 243, 255, 0.14) 0%, rgba(30, 16, 53, 0.62) 100%);
+  background: linear-gradient(
+    160deg,
+    color-mix(in srgb, var(--ui-panel-bg) 55%, rgba(255, 255, 255, 0.08)) 0%,
+    color-mix(in srgb, var(--ui-surface-bg) 82%, transparent) 100%
+  );
   backdrop-filter: blur(8px);
-  border: 2px solid rgba(255, 255, 255, 0.24);
+  border: 2px solid color-mix(in srgb, var(--ui-border) 65%, transparent);
   padding: 14px;
   display: flex;
   flex-direction: column;
@@ -452,7 +477,7 @@
   padding: 0 4px;
   font-size: 0.8rem;
   font-weight: 900;
-  color: #e9d5ff;
+  color: var(--ui-text-muted);
   letter-spacing: 0.4px;
 }
 
@@ -465,9 +490,14 @@
 }
 
 .binder-center-spine {
-  background: linear-gradient(90deg, #16062b 0%, #2e1065 30%, #120424 50%, #2e1065 70%, #16062b 100%);
-  border-left: 1.5px solid rgba(255, 215, 0, 0.35);
-  border-right: 1.5px solid rgba(255, 215, 0, 0.35);
+  background: linear-gradient(
+    90deg,
+    var(--ui-surface-bg) 0%,
+    var(--ui-panel-bg) 50%,
+    var(--ui-surface-bg) 100%
+  );
+  border-left: 1.5px solid color-mix(in srgb, var(--ui-highlight) 35%, transparent);
+  border-right: 1.5px solid color-mix(in srgb, var(--ui-highlight) 35%, transparent);
   display: flex;
   flex-direction: column;
   justify-content: space-around;
@@ -493,7 +523,7 @@
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: #0d031a;
+  background: var(--ui-surface-bg);
   border: 1.5px solid rgba(255, 255, 255, 0.35);
   box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.9);
 }
@@ -515,7 +545,7 @@
   min-width: 0;
   box-sizing: border-box;
   background: linear-gradient(135deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.03) 100%);
-  border: 1.5px solid rgba(255, 255, 255, 0.25);
+  border: 1.5px solid color-mix(in srgb, var(--ui-border) 55%, transparent);
   border-radius: 12px;
   padding: 7px;
   display: flex;
@@ -542,17 +572,17 @@
 
 .binder-pocket.collected:hover {
   transform: translateY(-4px) scale(1.02);
-  border-color: #ffd700;
-  box-shadow: 0 10px 24px rgba(253, 224, 71, 0.3);
+  border-color: var(--ui-highlight);
+  box-shadow: 0 10px 24px var(--ui-nav-glow);
 }
 
 .binder-pocket.uncollected {
-  background: rgba(15, 10, 30, 0.55);
+  background: color-mix(in srgb, var(--ui-surface-bg) 65%, transparent);
   border-color: rgba(148, 163, 184, 0.2);
 }
 
 .binder-pocket.uncollected:hover {
-  border-color: rgba(244, 114, 182, 0.5);
+  border-color: var(--ui-accent);
 }
 
 .binder-pocket.empty-pocket {
@@ -581,7 +611,7 @@
 .pocket-id {
   font-family: monospace;
   font-size: 0.7rem;
-  color: #f3e8ff;
+  color: var(--ui-text);
   font-weight: 800;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -593,7 +623,7 @@
   font-weight: 900;
   padding: 1px 6px;
   border-radius: 6px;
-  background: #6b21a8;
+  background: var(--ui-accent-secondary);
   color: #fff;
   flex-shrink: 0;
 }
@@ -602,8 +632,8 @@
 .pocket-rarity.rarity-gr,
 .pocket-rarity.rarity-cr,
 .pocket-rarity.rarity-spr {
-  background: linear-gradient(135deg, #f59e0b, #ec4899);
-  border: 1px solid #fde047;
+  background: linear-gradient(135deg, #f59e0b, var(--ui-accent));
+  border: 1px solid var(--ui-highlight);
 }
 
 .binder-card-sleeve {
@@ -667,8 +697,8 @@
   bottom: 5px;
   right: 5px;
   background: rgba(17, 24, 39, 0.92);
-  border: 1.5px solid #fde047;
-  color: #fde047;
+  border: 1.5px solid var(--ui-highlight);
+  color: var(--ui-highlight);
   font-size: 0.72rem;
   font-weight: 900;
   padding: 1px 6px;
@@ -687,7 +717,7 @@
   width: 100%;
   font-size: 0.75rem;
   font-weight: 800;
-  color: #fffdf7;
+  color: var(--ui-text);
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
   white-space: nowrap;
   overflow: hidden;
@@ -706,17 +736,21 @@
   flex-wrap: wrap;
   gap: 12px;
   margin-top: 20px;
-  background: radial-gradient(circle at 50% 0%, rgba(93, 44, 128, 0.45) 0%, rgba(36, 12, 56, 0.65) 100%);
+  background: radial-gradient(
+    circle at 50% 0%,
+    color-mix(in srgb, var(--ui-panel-bg) 75%, transparent) 0%,
+    color-mix(in srgb, var(--ui-surface-bg) 88%, transparent) 100%
+  );
   backdrop-filter: blur(10px);
-  border: 2.5px solid rgba(255, 158, 187, 0.55);
+  border: 2.5px solid var(--ui-border);
   border-radius: 26px;
   padding: 14px 24px;
 }
 
 .binder-page-btn {
-  background: linear-gradient(135deg, #ec4899, #9333ea);
+  background: linear-gradient(135deg, var(--ui-accent), var(--ui-accent-secondary));
   color: #fff;
-  border: 2px solid #ffd700;
+  border: 2px solid var(--ui-highlight);
   border-radius: 999px;
   padding: 10px 22px;
   font-family: 'Nunito', sans-serif;
@@ -738,7 +772,7 @@
 .binder-page-indicator {
   text-align: center;
   font-size: 1rem;
-  color: #ffd700;
+  color: var(--ui-highlight);
   flex: 1;
   min-width: 200px;
 }
@@ -746,7 +780,7 @@
 .binder-page-sub {
   display: block;
   font-size: 0.8rem;
-  color: #fbcfe8;
+  color: var(--ui-text);
 }
 
 /* Responsive: Stack Left & Right Pages cleanly on Narrower Screens */

@@ -5,8 +5,13 @@
   flex-direction: column;
   min-height: calc(100vh - 64px);
   width: 100%;
-  background: radial-gradient(circle at 50% 12%, #3a1c54 0%, #210c2c 55%, #100418 100%);
-  color: #fce7f3;
+  background: radial-gradient(
+    circle at 50% 12%,
+    var(--ui-panel-bg) 0%,
+    var(--ui-surface-bg) 60%,
+    #090312 100%
+  );
+  color: var(--ui-text);
   font-family: 'Nunito', sans-serif;
   padding: 35px 28px 65px;
   box-sizing: border-box;
@@ -26,11 +31,15 @@
   flex-wrap: wrap;
   margin-bottom: 24px;
   padding: 22px 30px;
-  background: radial-gradient(circle at 50% 0%, rgba(93, 44, 128, 0.48) 0%, rgba(45, 16, 70, 0.65) 100%);
+  background: radial-gradient(
+    circle at 50% 0%,
+    color-mix(in srgb, var(--ui-panel-bg) 78%, transparent) 0%,
+    color-mix(in srgb, var(--ui-surface-bg) 88%, transparent) 100%
+  );
   backdrop-filter: blur(10px);
-  border: 3px solid rgba(255, 158, 187, 0.65);
+  border: 3px solid var(--ui-border);
   border-radius: 36px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35), inset 0 3px 10px rgba(255, 255, 255, 0.2);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35), inset 0 3px 10px rgba(255, 255, 255, 0.2), 0 0 24px var(--ui-nav-glow);
 }
 
 .standings-header h1 {
@@ -38,12 +47,12 @@
   font-size: 28px;
   font-weight: 900;
   margin: 0 0 4px 0;
-  color: #ffd700;
+  color: var(--ui-highlight);
   text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
 }
 
 .standings-subtitle {
-  color: #fbcfe8;
+  color: var(--ui-text);
   font-weight: 800;
   font-size: 14px;
 }
@@ -55,12 +64,16 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 18px;
-  background: linear-gradient(135deg, rgba(67, 24, 102, 0.85) 0%, rgba(28, 10, 46, 0.92) 100%);
-  border: 2.5px solid #ffd700;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--ui-panel-bg) 85%, transparent) 0%,
+    color-mix(in srgb, var(--ui-surface-bg) 92%, transparent) 100%
+  );
+  border: 2.5px solid var(--ui-highlight);
   border-radius: 28px;
   padding: 20px 26px;
   margin-bottom: 24px;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45), 0 0 20px var(--ui-nav-glow);
 }
 
 .placement-pip-row {
@@ -75,14 +88,14 @@
   height: 12px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.14);
-  border: 1.5px solid rgba(255, 215, 0, 0.4);
+  border: 1.5px solid color-mix(in srgb, var(--ui-highlight) 45%, transparent);
   transition: all 0.25s ease;
 }
 
 .placement-pip.completed {
-  background: linear-gradient(90deg, #ffd700 0%, #f59e0b 100%);
+  background: linear-gradient(90deg, var(--ui-highlight) 0%, #f59e0b 100%);
   border-color: #fff;
-  box-shadow: 0 0 10px rgba(255, 215, 0, 0.65);
+  box-shadow: 0 0 10px var(--ui-nav-glow);
 }
 
 /* Tier Legend Bar */
@@ -94,8 +107,8 @@
 }
 
 .tier-pill-card {
-  background: rgba(24, 8, 38, 0.72);
-  border: 1.5px solid rgba(255, 158, 187, 0.35);
+  background: var(--ui-surface-bg);
+  border: 1.5px solid var(--ui-border);
   border-radius: 18px;
   padding: 10px 14px;
   text-align: center;
@@ -103,8 +116,8 @@
 
 /* Leaderboard Table */
 .standings-table-card {
-  background: rgba(36, 12, 56, 0.78);
-  border: 2.5px solid rgba(255, 158, 187, 0.55);
+  background: color-mix(in srgb, var(--ui-panel-bg) 82%, transparent);
+  border: 2.5px solid var(--ui-border);
   border-radius: 28px;
   padding: 22px;
   overflow-x: auto;
@@ -118,23 +131,24 @@
 }
 
 .standings-table th {
-  color: #ffd700;
+  color: var(--ui-highlight);
   font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   padding: 12px 14px;
-  border-bottom: 2px solid rgba(255, 215, 0, 0.3);
+  border-bottom: 2px solid color-mix(in srgb, var(--ui-highlight) 35%, transparent);
 }
 
 .standings-table td {
   padding: 14px;
-  border-bottom: 1px solid rgba(255, 158, 187, 0.2);
+  border-bottom: 1px solid color-mix(in srgb, var(--ui-border) 35%, transparent);
   font-size: 14.5px;
   font-weight: 700;
+  color: var(--ui-text);
 }
 
 .standings-table tr:hover td {
-  background: rgba(255, 215, 0, 0.06);
+  background: color-mix(in srgb, var(--ui-highlight) 7%, transparent);
 }
 
 .rank-pos-badge {
@@ -151,7 +165,7 @@
 }
 
 .rank-pos-badge.top-1 {
-  background: linear-gradient(135deg, #fde047 0%, #eab308 100%);
+  background: linear-gradient(135deg, var(--ui-highlight) 0%, #eab308 100%);
   color: #180826;
 }
 

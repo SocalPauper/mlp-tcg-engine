@@ -12,22 +12,22 @@
 }
 
 .auth-modal {
-  background: #2d1b36;
-  border: 1px solid #9333ea;
+  background: var(--ui-panel-bg);
+  border: 1px solid var(--ui-border);
   border-radius: 12px;
   padding: 30px;
   width: 100%;
   max-width: 400px;
-  box-shadow: 0 4px 25px rgba(147, 51, 234, 0.3);
+  box-shadow: 0 4px 25px var(--ui-nav-glow);
   display: flex;
   flex-direction: column;
   gap: 16px;
-  color: #fbcfe8;
+  color: var(--ui-text);
 }
 
 .auth-modal h2 {
   margin-top: 0;
-  color: #fbcfe8;
+  color: var(--ui-text);
   text-align: center;
 }
 
@@ -39,17 +39,17 @@
 
 .auth-modal input {
   padding: 12px;
-  background: #1e1124;
-  border: 1px solid #9333ea;
+  background: var(--ui-surface-bg);
+  border: 1px solid var(--ui-border);
   border-radius: 8px;
-  color: #fbcfe8;
+  color: var(--ui-text);
   font-size: 14px;
 }
 
 .toggle-auth-mode {
   text-align: center;
   font-size: 13px;
-  color: #d8b4fe;
+  color: var(--ui-text-muted);
   cursor: pointer;
   margin-top: 8px;
 }

@@ -3,7 +3,7 @@ import { BrowserRouter, Routes, Route, useNavigate, useSearchParams } from 'reac
 import axios from 'axios';
 import { API_BASE_URL } from './config';
 import { fetchWithSWR, invalidateTabCache, clearTabCache } from './utils/tabCache';
-import Navbar from './components/Navbar';
+import Navbar, { PonyThemeId, ContrastModeId } from './components/Navbar';
 import MainHub from './components/MainHub';
 import MatchLobbyView, { LobbySnapshot } from './components/MatchLobbyView';
 import GameBoard, { LiveGameState } from './components/GameBoard';
@@ -48,6 +48,35 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 const AUTH_ME_TAB_CACHE_KEY = 'auth:me';
+const PONY_THEME_STORAGE_KEY = 'mlp_pony_theme';
+const CONTRAST_MODE_STORAGE_KEY = 'mlp_contrast_mode';
+
+const VALID_PONY_THEMES = new Set<PonyThemeId>([
+  'royal',
+  'twilight',
+  'rainbow',
+  'applejack',
+  'rarity',
+  'fluttershy',
+  'pinkie',
+]);
+
+const VALID_CONTRAST_MODES = new Set<ContrastModeId>([
+  'standard',
+  'uniform',
+  'light',
+  'dark',
+]);
+
+function readSavedPonyTheme(): PonyThemeId {
+  const saved = localStorage.getItem(PONY_THEME_STORAGE_KEY) as PonyThemeId | null;
+  return saved && VALID_PONY_THEMES.has(saved) ? saved : 'royal';
+}
+
+function readSavedContrastMode(): ContrastModeId {
+  const saved = localStorage.getItem(CONTRAST_MODE_STORAGE_KEY) as ContrastModeId | null;
+  return saved && VALID_CONTRAST_MODES.has(saved) ? saved : 'standard';
+}
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
@@ -217,11 +246,23 @@ const SITE_TOUR_SEEN_KEY = 'mlp_site_tour_seen';
 
 function AppContent() {
   const [currentTab, setCurrentTab] = useState<string>(() => readInitialTabFromHash());
+  const [ponyTheme, setPonyTheme] = useState<PonyThemeId>(() => readSavedPonyTheme());
+  const [contrastMode, setContrastMode] = useState<ContrastModeId>(() => readSavedContrastMode());
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showTutorialModal, setShowTutorialModal] = useState(false);
   const { user, loading, updateUserPoints } = useAuth();
 
   const isAdmin = Boolean(user?.isAdmin === true || user?.is_admin === true);
+
+  useEffect(() => {
+    document.documentElement.dataset.ponyTheme = ponyTheme;
+    localStorage.setItem(PONY_THEME_STORAGE_KEY, ponyTheme);
+  }, [ponyTheme]);
+
+  useEffect(() => {
+    document.documentElement.dataset.contrast = contrastMode;
+    localStorage.setItem(CONTRAST_MODE_STORAGE_KEY, contrastMode);
+  }, [contrastMode]);
 
   const [builderConfig, setBuilderConfig] = useState<{ id: string | null; mode: BuilderMode } | null>(
     null
@@ -520,6 +561,10 @@ function AppContent() {
           setCurrentTab={handleTabChange}
           onOpenAuth={() => setShowAuthModal(true)}
           onOpenTutorial={() => setShowTutorialModal(true)}
+          ponyTheme={ponyTheme}
+          setPonyTheme={setPonyTheme}
+          contrastMode={contrastMode}
+          setContrastMode={setContrastMode}
         />
       )}
 
