@@ -13,10 +13,15 @@
       transparent 2px,
       transparent 16px
     ),
-    linear-gradient(180deg, #5c3317 0%, #3e200d 48%, #291306 100%);
+    linear-gradient(
+      180deg,
+      var(--ui-nav-bg-start) 0%,
+      var(--ui-nav-bg-mid) 48%,
+      var(--ui-nav-bg-end) 100%
+    );
   padding: 8px 14px;
-  border-top: 3px solid #fde047;
-  border-bottom: 4px solid #d97706;
+  border-top: 3px solid var(--ui-nav-border-top);
+  border-bottom: 4px solid var(--ui-nav-border-bottom);
   box-shadow:
     0 8px 24px rgba(0, 0, 0, 0.55),
     inset 0 2px 6px rgba(253, 224, 71, 0.35),
@@ -40,10 +45,10 @@
   padding: 5px 11px;
   border-radius: 999px;
   background: radial-gradient(circle at 50% 0%, rgba(147, 51, 234, 0.45), rgba(30, 12, 46, 0.78));
-  border: 2px solid #ffd700;
+  border: 2px solid var(--ui-nav-border-top);
   box-shadow:
     0 4px 14px rgba(0, 0, 0, 0.5),
-    0 0 18px rgba(255, 215, 0, 0.35),
+    0 0 18px var(--ui-nav-glow),
     inset 0 1px 4px rgba(255, 255, 255, 0.4);
   transition: transform 0.22s ease, box-shadow 0.22s ease;
   white-space: nowrap;
@@ -54,7 +59,7 @@
   transform: scale(1.03);
   box-shadow:
     0 6px 18px rgba(0, 0, 0, 0.6),
-    0 0 26px rgba(253, 224, 71, 0.65);
+    0 0 26px var(--ui-nav-glow);
 }
 
 .nav-brand-crest {
@@ -95,7 +100,7 @@
   gap: 4px;
   background: linear-gradient(180deg, #fffbeb 0%, #fef3c7 55%, #fde68a 100%);
   color: #451a03;
-  border: 2px solid #d97706;
+  border: 2px solid var(--ui-nav-border-bottom);
   border-radius: 10px;
   cursor: pointer;
   font-family: 'Nunito', sans-serif;
@@ -113,16 +118,16 @@
   transform: translateY(-2px);
   background: linear-gradient(180deg, #ffffff 0%, #fde047 100%);
   border-color: #fff;
-  box-shadow: 0 6px 14px rgba(253, 224, 71, 0.45);
+  box-shadow: 0 6px 14px var(--ui-nav-glow);
 }
 
 .nav-tab-btn.active {
-  background: linear-gradient(135deg, #ec4899 0%, #9333ea 55%, #6b21a8 100%);
+  background: linear-gradient(135deg, var(--ui-accent) 0%, var(--ui-accent-secondary) 70%, #3b0764 100%);
   color: #fffdf7;
-  border: 2px solid #ffd700;
+  border: 2px solid var(--ui-nav-border-top);
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.75);
   box-shadow:
-    0 0 16px rgba(255, 215, 0, 0.55),
+    0 0 16px var(--ui-nav-glow),
     inset 0 2px 4px rgba(255, 255, 255, 0.35);
 }
 
@@ -138,7 +143,7 @@
   border-color: #ffd700;
 }
 
-/* Right Auth, Report Bug & Live Pony Points Widget */
+/* Right Theme, Auth, Report Bug & Live Pony Points Widget */
 .nav-auth-container {
   display: flex;
   align-items: center;
@@ -146,6 +151,23 @@
   flex-wrap: wrap;
   flex-shrink: 0;
   min-width: 0;
+}
+
+.nav-theme-select {
+  background: var(--ui-surface-bg);
+  color: var(--ui-text);
+  border: 2px solid var(--ui-border);
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-family: 'Nunito', sans-serif;
+  font-weight: 800;
+  font-size: 11px;
+  cursor: pointer;
+  outline: none;
+}
+
+.nav-theme-select:focus {
+  border-color: var(--ui-nav-border-top);
 }
 
 .nav-bug-report-btn {
@@ -197,20 +219,20 @@
   background: rgba(24, 10, 38, 0.85);
   padding: 4px 9px;
   border-radius: 999px;
-  border: 2px solid #f472b6;
+  border: 2px solid var(--ui-accent);
 }
 
 .user-welcome {
   font-weight: 800;
   font-size: 11px;
-  color: #fce7f3;
+  color: var(--ui-text);
   white-space: nowrap;
 }
 
 .auth-action-btn {
-  background: linear-gradient(135deg, #ff4d94, #a21caf);
+  background: linear-gradient(135deg, var(--ui-accent), var(--ui-accent-secondary));
   color: #fff;
-  border: 2px solid #ffd700;
+  border: 2px solid var(--ui-nav-border-top);
   padding: 5px 11px;
   border-radius: 999px;
   font-family: 'Nunito', sans-serif;
@@ -247,27 +269,27 @@
 }
 
 .nav-bug-modal {
-  background: radial-gradient(circle at top, #3b0764 0%, #1a0b2e 100%);
-  border: 3px solid #ffd700;
+  background: radial-gradient(circle at top, var(--ui-panel-bg) 0%, var(--ui-surface-bg) 100%);
+  border: 3px solid var(--ui-nav-border-top);
   border-radius: 24px;
   padding: 24px 28px;
   max-width: 480px;
   width: 100%;
-  color: #fce7f3;
+  color: var(--ui-text);
   font-family: 'Nunito', sans-serif;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.9);
 }
 
 .nav-bug-modal h3 {
   margin: 0 0 6px;
-  color: #ffd700;
+  color: var(--ui-highlight);
   font-size: 1.35rem;
 }
 
 .nav-bug-modal p {
   margin: 0 0 14px;
   font-size: 13px;
-  color: #e9d5ff;
+  color: var(--ui-text-muted);
 }
 
 .nav-bug-form {
@@ -282,17 +304,17 @@
   gap: 5px;
   font-size: 12.5px;
   font-weight: 800;
-  color: #fbcfe8;
+  color: var(--ui-text);
 }
 
 .nav-bug-form select,
 .nav-bug-form textarea {
   width: 100%;
   padding: 10px 12px;
-  background: #140724;
-  border: 2px solid #9333ea;
+  background: var(--ui-surface-bg);
+  border: 2px solid var(--ui-border);
   border-radius: 12px;
-  color: #fff;
+  color: var(--ui-text);
   font-family: 'Nunito', sans-serif;
   font-size: 13.5px;
   box-sizing: border-box;
@@ -301,7 +323,7 @@
 
 .nav-bug-form select:focus,
 .nav-bug-form textarea:focus {
-  border-color: #ffd700;
+  border-color: var(--ui-nav-border-top);
 }
 
 .nav-bug-actions {
@@ -313,8 +335,8 @@
 
 .nav-bug-cancel-btn {
   background: transparent;
-  border: 1.5px solid #c084fc;
-  color: #e9d5ff;
+  border: 1.5px solid var(--ui-border);
+  color: var(--ui-text-muted);
   border-radius: 999px;
   padding: 7px 14px;
   font-family: 'Nunito', sans-serif;

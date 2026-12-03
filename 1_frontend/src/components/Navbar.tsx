@@ -3,18 +3,54 @@ import { useAuth } from '../App';
 import { API_BASE_URL } from '../config';
 import './Navbar.css';
 
+export type PonyThemeId =
+  | 'royal'
+  | 'twilight'
+  | 'rainbow'
+  | 'applejack'
+  | 'rarity'
+  | 'fluttershy'
+  | 'pinkie';
+
+export type ContrastModeId = 'standard' | 'uniform' | 'light' | 'dark';
+
 interface NavbarProps {
   currentTab: string;
   setCurrentTab: (tab: string) => void;
   onOpenAuth: () => void;
   onOpenTutorial: () => void;
+  ponyTheme: PonyThemeId;
+  setPonyTheme: (theme: PonyThemeId) => void;
+  contrastMode: ContrastModeId;
+  setContrastMode: (mode: ContrastModeId) => void;
 }
+
+const PONY_THEME_OPTIONS: { id: PonyThemeId; label: string }[] = [
+  { id: 'royal', label: '👑 Royal Equestria' },
+  { id: 'twilight', label: '🔮 Twilight Sparkle' },
+  { id: 'rainbow', label: '🌈 Rainbow Dash' },
+  { id: 'applejack', label: '🍎 Applejack' },
+  { id: 'rarity', label: '💎 Rarity' },
+  { id: 'fluttershy', label: '🦋 Fluttershy' },
+  { id: 'pinkie', label: '🎈 Pinkie Pie' },
+];
+
+const CONTRAST_MODE_OPTIONS: { id: ContrastModeId; label: string }[] = [
+  { id: 'standard', label: '✨ Standard' },
+  { id: 'uniform', label: '🫧 Uniform / Low-Glare' },
+  { id: 'light', label: '☀️ Light' },
+  { id: 'dark', label: '🌙 Dark' },
+];
 
 export default function Navbar({
   currentTab,
   setCurrentTab,
   onOpenAuth,
   onOpenTutorial,
+  ponyTheme,
+  setPonyTheme,
+  contrastMode,
+  setContrastMode,
 }: NavbarProps) {
   const { user, logout } = useAuth();
 
@@ -128,6 +164,34 @@ export default function Navbar({
         </div>
 
         <div className="nav-auth-container">
+          <select
+            aria-label="Favorite Character Color Scheme"
+            className="nav-theme-select"
+            value={ponyTheme}
+            onChange={(e) => setPonyTheme(e.target.value as PonyThemeId)}
+            title="Choose your favorite character color scheme"
+          >
+            {PONY_THEME_OPTIONS.map((opt) => (
+              <option key={opt.id} value={opt.id}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Accessibility and Contrast Mode"
+            className="nav-theme-select"
+            value={contrastMode}
+            onChange={(e) => setContrastMode(e.target.value as ContrastModeId)}
+            title="Choose accessibility and contrast mode"
+          >
+            {CONTRAST_MODE_OPTIONS.map((opt) => (
+              <option key={opt.id} value={opt.id}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+
           <button
             type="button"
             className="nav-bug-report-btn"
