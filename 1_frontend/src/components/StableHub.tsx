@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { API_BASE_URL } from '../config';
+import { fetchWithSWR, invalidateTabCache } from '../utils/tabCache';
 import './StableHub.css';
 
 export interface DeckSummary {
@@ -52,8 +53,14 @@ export default function StableHub({ currentUserId, onOpenBuilder }: StableHubPro
   const [bgOpacity, setBgOpacity] = useState<number>(1);
 
   useEffect(() => {
-    fetch(`${API_BASE_URL}/api/media/settings`)
-      .then((res) => (res.ok ? res.json() : null))
+    fetchWithSWR<any>(
+      'media:settings',
+      async () => {
+        const res = await fetch(`${API_BASE_URL}/api/media/settings`);
+        return res.ok ? res.json() : null;
+      },
+      { maxAgeMs: 30_000 }
+    )
       .then((data) => {
         if (data?.success && data.settings) {
           if (data.settings.bg_stable) setCustomBgUrl(data.settings.bg_stable);
@@ -69,21 +76,38 @@ export default function StableHub({ currentUserId, onOpenBuilder }: StableHubPro
     setLoading(true);
     try {
       const token = localStorage.getItem('token');
-      const [decksRes, cardsRes, colRes] = await Promise.all([
-        fetch(`${API_BASE_URL}/api/decks`, {
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
-        }),
-        fetch(`${API_BASE_URL}/api/cards`),
+      const [rawDecks, cards, colData] = await Promise.all([
+        fetchWithSWR<any[]>(
+          `decks:list:${token ? 'auth' : 'guest'}`,
+          async () => {
+            const res = await fetch(`${API_BASE_URL}/api/decks`, {
+              headers: token ? { Authorization: `Bearer ${token}` } : {},
+            });
+            return res.ok ? res.json() : [];
+          },
+          { maxAgeMs: 20_000 }
+        ),
+        fetchWithSWR<any[]>(
+          'cards:all',
+          async () => {
+            const res = await fetch(`${API_BASE_URL}/api/cards`);
+            return res.ok ? res.json() : [];
+          },
+          { maxAgeMs: 300_000 }
+        ),
         token
-          ? fetch(`${API_BASE_URL}/api/auth/me/collection`, {
-              headers: { Authorization: `Bearer ${token}` },
-            })
-          : Promise.resolve(null),
+          ? fetchWithSWR<any[]>(
+              `collection:me:${token}`,
+              async () => {
+                const res = await fetch(`${API_BASE_URL}/api/auth/me/collection`, {
+                  headers: { Authorization: `Bearer ${token}` },
+                });
+                return res.ok ? res.json() : [];
+              },
+              { maxAgeMs: 30_000 }
+            )
+          : Promise.resolve([]),
       ]);
-
-      const rawDecks = decksRes.ok ? await decksRes.json() : [];
-      const cards = cardsRes.ok ? await cardsRes.json() : [];
-      const colData = colRes && colRes.ok ? await colRes.json() : [];
 
       const ownedIds = new Set<string>(
         Array.isArray(colData) ? colData.map((row: any) => String(row.card_id)) : []
@@ -175,6 +199,7 @@ export default function StableHub({ currentUserId, onOpenBuilder }: StableHubPro
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
       if (!res.ok) throw new Error('Delete failed');
+      invalidateTabCache('decks:list');
       setAllDecks((prev) => prev.filter((d) => d.id !== deckId));
     } catch (err) {
       console.error('Error deleting deck:', err);

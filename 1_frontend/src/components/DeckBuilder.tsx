@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { fetchWithSWR, invalidateTabCache } from '../utils/tabCache';
 import { getCardFoilClass } from '../styles/cardFoil';
 import './DeckBuilder.css';
 
@@ -138,8 +139,14 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
   };
 
   useEffect(() => {
-    fetch(`${API_BASE}/api/cards`)
-      .then((res) => res.json())
+    fetchWithSWR<any[]>(
+      'cards:all',
+      async () => {
+        const res = await fetch(`${API_BASE}/api/cards`);
+        return res.json();
+      },
+      { maxAgeMs: 300_000 }
+    )
       .then((data) => {
         setCards(Array.isArray(data) ? data : []);
         setLoading(false);
@@ -156,17 +163,22 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
 
     const loadCollection = async () => {
       try {
-        let res = await fetch(`${API_BASE}/api/auth/me/collection`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (!res.ok) {
-          res = await fetch(`${API_BASE}/api/users/me/collection`, {
-            headers: { Authorization: `Bearer ${token}` },
-          });
-        }
-        if (!res.ok) return;
+        const data = await fetchWithSWR<any[]>(
+          `collection:me:${token}`,
+          async () => {
+            let res = await fetch(`${API_BASE}/api/auth/me/collection`, {
+              headers: { Authorization: `Bearer ${token}` },
+            });
+            if (!res.ok) {
+              res = await fetch(`${API_BASE}/api/users/me/collection`, {
+                headers: { Authorization: `Bearer ${token}` },
+              });
+            }
+            return res.ok ? res.json() : [];
+          },
+          { maxAgeMs: 30_000 }
+        );
 
-        const data = await res.json();
         if (Array.isArray(data)) {
           const ownedIds = data.map((item: any) => item.card_id);
           setUnlockedCardIds(ownedIds);
@@ -195,13 +207,17 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
     if (!deckId || cards.length === 0) return;
 
     const token = localStorage.getItem('token');
-    fetch(`${API_BASE}/api/decks/${deckId}`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    })
-      .then((res) => {
+    fetchWithSWR<any>(
+      `deck:detail:${deckId}`,
+      async () => {
+        const res = await fetch(`${API_BASE}/api/decks/${deckId}`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        });
         if (!res.ok) throw new Error('Deck not found');
         return res.json();
-      })
+      },
+      { maxAgeMs: 20_000 }
+    )
       .then((deckData) => {
         const starterFlag = Boolean(deckData.is_starter);
         const readOnlyView = (starterFlag && mode !== 'COPY') || mode === 'VIEW';
@@ -371,6 +387,7 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
           headers: { Authorization: `Bearer ${token}` },
         });
       }
+      invalidateTabCache(`collection:me:${token}`);
     } catch (err) {
       console.error(err);
     } finally {
@@ -573,6 +590,10 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
         throw new Error(errBody?.message || 'Save failed');
       }
       await res.json();
+      invalidateTabCache('decks:list');
+      if (deckId) {
+        invalidateTabCache(`deck:detail:${deckId}`);
+      }
       setHasUnsavedChanges(false);
       return true;
     } catch (err: any) {

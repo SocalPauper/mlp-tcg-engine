@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { API_BASE_URL } from '../config';
+import { fetchWithSWR } from '../utils/tabCache';
 import { getCardFoilClass } from '../utils/cardFoil';
 import './CommunityDecksHub.css';
 
@@ -40,17 +41,31 @@ export default function CommunityDecksHub({
   const [tierFilter, setTierFilter] = useState<'ALL' | 'META' | 'COMMUNITY'>('ALL');
 
   useEffect(() => {
-    fetch(`${API_BASE_URL}/api/decks`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (Array.isArray(data)) {
-          const publicUserDecks = data.filter(
-            (d: PublicDeck) => !d.is_starter && Boolean(d.is_public)
-          );
-          setDecks(publicUserDecks);
-        }
-        setLoading(false);
-      })
+    const token = localStorage.getItem('token');
+    const applyDecks = (data: any) => {
+      if (Array.isArray(data)) {
+        const publicUserDecks = data.filter(
+          (d: PublicDeck) => !d.is_starter && Boolean(d.is_public)
+        );
+        setDecks(publicUserDecks);
+      }
+      setLoading(false);
+    };
+
+    fetchWithSWR<any[]>(
+      `decks:list:${token ? 'auth' : 'guest'}`,
+      async () => {
+        const res = await fetch(`${API_BASE_URL}/api/decks`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        });
+        return res.json();
+      },
+      {
+        maxAgeMs: 20_000,
+        onBackgroundUpdate: applyDecks,
+      }
+    )
+      .then(applyDecks)
       .catch((err) => {
         console.error('Failed to load meta/public decks:', err);
         setLoading(false);

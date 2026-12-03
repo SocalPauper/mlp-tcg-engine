@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { API_BASE_URL } from '../config';
+import { fetchWithSWR } from '../utils/tabCache';
 import { getCardFoilClass } from '../styles/cardFoil';
 import CardPreviewModal, { PreviewableCard } from './CardPreviewModal';
 import './CollectionBinder.css';
@@ -78,8 +79,14 @@ export default function CollectionBinder({ onBackToStable }: CollectionBinderPro
   const [previewCard, setPreviewCard] = useState<BinderCard | null>(null);
 
   useEffect(() => {
-    fetch(`${API_BASE_URL}/api/media/settings`)
-      .then((res) => (res.ok ? res.json() : null))
+    fetchWithSWR<any>(
+      'media:settings',
+      async () => {
+        const res = await fetch(`${API_BASE_URL}/api/media/settings`);
+        return res.ok ? res.json() : null;
+      },
+      { maxAgeMs: 30_000 }
+    )
       .then((data) => {
         if (data?.success && data.settings) {
           if (data.settings.bg_collection) setCustomBgUrl(data.settings.bg_collection);
@@ -104,30 +111,41 @@ export default function CollectionBinder({ onBackToStable }: CollectionBinderPro
     const loadBinderData = async () => {
       try {
         const token = localStorage.getItem('token');
-        const cardsRes = await fetch(`${API_BASE_URL}/api/cards`);
-        const allCards = await cardsRes.json();
+        const allCards = await fetchWithSWR<any[]>(
+          'cards:all',
+          async () => {
+            const cardsRes = await fetch(`${API_BASE_URL}/api/cards`);
+            return cardsRes.json();
+          },
+          { maxAgeMs: 300_000 }
+        );
         const catalog: BinderCard[] = Array.isArray(allCards) ? allCards : [];
         setCards(catalog);
 
         if (token) {
-          let colRes = await fetch(`${API_BASE_URL}/api/auth/me/collection`, {
-            headers: { Authorization: `Bearer ${token}` },
-          });
-          if (!colRes.ok) {
-            colRes = await fetch(`${API_BASE_URL}/api/users/me/collection`, {
-              headers: { Authorization: `Bearer ${token}` },
-            });
-          }
-          if (colRes.ok) {
-            const colData = await colRes.json();
-            const qtyMap: Record<string, number> = {};
-            if (Array.isArray(colData)) {
-              for (const row of colData) {
-                qtyMap[row.card_id] = Number(row.quantity) || 1;
+          const colData = await fetchWithSWR<any[]>(
+            `collection:me:${token}`,
+            async () => {
+              let colRes = await fetch(`${API_BASE_URL}/api/auth/me/collection`, {
+                headers: { Authorization: `Bearer ${token}` },
+              });
+              if (!colRes.ok) {
+                colRes = await fetch(`${API_BASE_URL}/api/users/me/collection`, {
+                  headers: { Authorization: `Bearer ${token}` },
+                });
               }
+              return colRes.ok ? colRes.json() : [];
+            },
+            { maxAgeMs: 30_000 }
+          );
+
+          const qtyMap: Record<string, number> = {};
+          if (Array.isArray(colData)) {
+            for (const row of colData) {
+              qtyMap[row.card_id] = Number(row.quantity) || 1;
             }
-            setOwnedQuantities(qtyMap);
           }
+          setOwnedQuantities(qtyMap);
         }
       } catch (err) {
         console.error('Failed to load collection binder:', err);

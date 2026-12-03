@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { API_BASE_URL } from '../config';
 import { useAuth } from '../App';
+import { fetchWithSWR } from '../utils/tabCache';
 import BackgroundUploader from './BackgroundUploader';
 import './AdminPanel.css';
 
@@ -190,10 +191,16 @@ export default function AdminPanel() {
   const [importingMetaDeck, setImportingMetaDeck] = useState(false);
 
   useEffect(() => {
-    fetch(`${API_BASE_URL}/api/media/settings`)
-      .then((res) => res.json())
+    fetchWithSWR<any>(
+      'media:settings',
+      async () => {
+        const res = await fetch(`${API_BASE_URL}/api/media/settings`);
+        return res.json();
+      },
+      { maxAgeMs: 30_000 }
+    )
       .then((data) => {
-        if (data.success && data.settings) {
+        if (data?.success && data.settings) {
           setSettings(data.settings);
           const initialOpacity = data.settings[`bg_${selectedBgTab}_opacity`];
           setOpacity(initialOpacity !== undefined ? parseFloat(initialOpacity) : 1.0);
@@ -456,8 +463,14 @@ export default function AdminPanel() {
 
   const fetchCards = async () => {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/cards`);
-      const data = await res.json();
+      const data = await fetchWithSWR<any[]>(
+        'cards:all',
+        async () => {
+          const res = await fetch(`${API_BASE_URL}/api/cards`);
+          return res.json();
+        },
+        { maxAgeMs: 300_000 }
+      );
       if (Array.isArray(data)) {
         setAllCards(data);
         if (data.length > 0) setSelectedCardId(data[0].id);

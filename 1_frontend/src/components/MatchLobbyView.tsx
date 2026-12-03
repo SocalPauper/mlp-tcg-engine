@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { API_BASE_URL } from '../config';
+import { fetchWithSWR } from '../utils/tabCache';
 import './MatchLobbyView.css';
 
 export interface LobbySeatInfo {
@@ -80,25 +81,36 @@ export default function MatchLobbyView({
 
   useEffect(() => {
     const token = localStorage.getItem('token');
-    fetch(`${API_BASE_URL}/api/decks`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    })
-      .then((res) => (res.ok ? res.json() : []))
-      .then((rows) => {
-        if (Array.isArray(rows) && rows.length > 0) {
-          const filtered = token
-            ? rows
-            : rows.filter((d: any) => d.is_starter || String(d.id).startsWith('starter-'));
-          setDecks(
-            filtered.map((d: any) => ({
-              id: d.id,
-              name: d.name,
-              element: d.element || 'Everyday',
-              is_starter: Boolean(d.is_starter || String(d.id).startsWith('starter-')),
-            }))
-          );
-        }
-      })
+    const applyDeckRows = (rows: any) => {
+      if (Array.isArray(rows) && rows.length > 0) {
+        const filtered = token
+          ? rows
+          : rows.filter((d: any) => d.is_starter || String(d.id).startsWith('starter-'));
+        setDecks(
+          filtered.map((d: any) => ({
+            id: d.id,
+            name: d.name,
+            element: d.element || 'Everyday',
+            is_starter: Boolean(d.is_starter || String(d.id).startsWith('starter-')),
+          }))
+        );
+      }
+    };
+
+    fetchWithSWR<any[]>(
+      `decks:list:${token ? 'auth' : 'guest'}`,
+      async () => {
+        const res = await fetch(`${API_BASE_URL}/api/decks`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        });
+        return res.ok ? res.json() : [];
+      },
+      {
+        maxAgeMs: 20_000,
+        onBackgroundUpdate: applyDeckRows,
+      }
+    )
+      .then(applyDeckRows)
       .catch(() => {});
   }, []);
 

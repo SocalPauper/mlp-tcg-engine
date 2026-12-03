@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useAuth } from '../App';
 import { API_BASE_URL } from '../config';
+import { fetchWithSWR } from '../utils/tabCache';
 import { LiveGameState } from './GameBoard';
 import { LobbySnapshot } from './MatchLobbyView';
 import './MainHub.css';
@@ -177,11 +178,16 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
     fetch(`${API_BASE_URL}/api/admin/visit`, { method: 'POST' }).catch(() => {});
   }, []);
 
-  const loadSettingsAndAnnouncement = useCallback(async () => {
+  const loadSettingsAndAnnouncement = useCallback(async (forceRefresh = false) => {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/media/settings`);
-      if (!res.ok) return;
-      const data = await res.json();
+      const data = await fetchWithSWR<any>(
+        'media:settings',
+        async () => {
+          const res = await fetch(`${API_BASE_URL}/api/media/settings`);
+          return res.ok ? res.json() : null;
+        },
+        { maxAgeMs: 25_000, forceRefresh }
+      );
       if (data?.success && data.settings) {
         if (data.settings.bg_hub) setCustomBgUrl(data.settings.bg_hub);
         if (data.settings.bg_hub_opacity !== undefined) {
@@ -196,7 +202,11 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
 
   useEffect(() => {
     loadSettingsAndAnnouncement();
-    const timer = setInterval(loadSettingsAndAnnouncement, 8000);
+    const timer = setInterval(() => {
+      if (!document.hidden) {
+        void loadSettingsAndAnnouncement(true);
+      }
+    }, 30_000);
     return () => clearInterval(timer);
   }, [loadSettingsAndAnnouncement]);
 
@@ -229,7 +239,11 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
   useEffect(() => {
     if (!canChat) return;
     loadHubChat();
-    const poll = setInterval(loadHubChat, 5000);
+    const poll = setInterval(() => {
+      if (!document.hidden) {
+        void loadHubChat();
+      }
+    }, 10_000);
     return () => clearInterval(poll);
   }, [canChat, loadHubChat]);
 
@@ -252,10 +266,24 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
   useEffect(() => {
     const token = localStorage.getItem('token');
     Promise.all([
-      fetch(`${API_BASE_URL}/api/decks`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      }).then((res) => (res.ok ? res.json() : [])),
-      fetch(`${API_BASE_URL}/api/cards`).then((res) => (res.ok ? res.json() : [])),
+      fetchWithSWR<any[]>(
+        `decks:list:${token ? 'auth' : 'guest'}`,
+        async () => {
+          const res = await fetch(`${API_BASE_URL}/api/decks`, {
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
+          });
+          return res.ok ? res.json() : [];
+        },
+        { maxAgeMs: 20_000 }
+      ),
+      fetchWithSWR<any[]>(
+        'cards:all',
+        async () => {
+          const res = await fetch(`${API_BASE_URL}/api/cards`);
+          return res.ok ? res.json() : [];
+        },
+        { maxAgeMs: 300_000 }
+      ),
     ])
       .then(([decksData, cardsData]: [any[], any[]]) => {
         const maneByElement = new Map<string, string>();
@@ -383,10 +411,10 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
     const socket = connectHubSocket();
 
     const roomRefreshInterval = setInterval(() => {
-      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      if (!document.hidden && wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
         wsRef.current.send(JSON.stringify({ type: 'GET_ROOMS' }));
       }
-    }, 8000);
+    }, 15_000);
 
     return () => {
       clearInterval(roomRefreshInterval);
