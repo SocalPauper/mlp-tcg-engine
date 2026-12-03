@@ -5,8 +5,13 @@
   flex-direction: column;
   min-height: calc(100vh - 64px);
   width: 100%;
-  background: radial-gradient(circle at 50% 12%, #3a1c54 0%, #210c2c 55%, #100418 100%);
-  color: #fce7f3;
+  background: radial-gradient(
+    circle at 50% 12%,
+    var(--ui-panel-bg) 0%,
+    var(--ui-surface-bg) 60%,
+    #090312 100%
+  );
+  color: var(--ui-text);
   font-family: 'Nunito', sans-serif;
   padding: 35px 28px 65px;
   box-sizing: border-box;
@@ -29,11 +34,15 @@
   flex-wrap: wrap;
   margin-bottom: 24px;
   padding: 22px 30px;
-  background: radial-gradient(circle at 50% 0%, rgba(93, 44, 128, 0.45) 0%, rgba(45, 16, 70, 0.62) 100%);
+  background: radial-gradient(
+    circle at 50% 0%,
+    color-mix(in srgb, var(--ui-panel-bg) 78%, transparent) 0%,
+    color-mix(in srgb, var(--ui-surface-bg) 88%, transparent) 100%
+  );
   backdrop-filter: blur(10px);
-  border: 3px solid rgba(255, 158, 187, 0.65);
+  border: 3px solid var(--ui-border);
   border-radius: 36px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35), inset 0 3px 10px rgba(255, 255, 255, 0.2);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35), inset 0 3px 10px rgba(255, 255, 255, 0.2), 0 0 24px var(--ui-nav-glow);
 }
 
 .fanpage-header h1 {
@@ -41,18 +50,18 @@
   font-size: 28px;
   font-weight: 900;
   margin: 0 0 4px 0;
-  color: #ffd700;
+  color: var(--ui-highlight);
   text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
 }
 
 .fanpage-subtitle {
-  color: #fbcfe8;
+  color: var(--ui-text);
   font-weight: 800;
   font-size: 14px;
 }
 
 .fanpage-lock-pill {
-  background: rgba(24, 8, 38, 0.85);
+  background: var(--ui-surface-bg);
   border: 2px solid #fda4af;
   color: #fda4af;
   padding: 10px 18px;
@@ -86,9 +95,13 @@
   display: flex;
   gap: 18px;
   align-items: flex-start;
-  background: radial-gradient(circle at 50% 0%, rgba(93, 44, 128, 0.4) 0%, rgba(36, 12, 56, 0.72) 100%);
+  background: radial-gradient(
+    circle at 50% 0%,
+    color-mix(in srgb, var(--ui-panel-bg) 75%, transparent) 0%,
+    color-mix(in srgb, var(--ui-surface-bg) 86%, transparent) 100%
+  );
   backdrop-filter: blur(8px);
-  border: 2.5px solid rgba(255, 158, 187, 0.5);
+  border: 2.5px solid var(--ui-border);
   border-radius: 26px;
   padding: 18px 22px;
   cursor: pointer;
@@ -97,8 +110,8 @@
 
 .forum-post-card:hover {
   transform: translateY(-3px);
-  border-color: #ffd700;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45), 0 0 18px rgba(255, 215, 0, 0.2);
+  border-color: var(--ui-highlight);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45), 0 0 18px var(--ui-nav-glow);
 }
 
 .forum-vote-col {
@@ -107,8 +120,8 @@
   align-items: center;
   gap: 4px;
   min-width: 40px;
-  background: rgba(18, 5, 29, 0.6);
-  border: 1.5px solid rgba(192, 132, 252, 0.35);
+  background: var(--ui-surface-bg);
+  border: 1.5px solid var(--ui-border);
   border-radius: 16px;
   padding: 8px 4px;
 }
@@ -136,7 +149,7 @@
 }
 
 .vote-score {
-  color: #ffd700;
+  color: var(--ui-highlight);
   font-size: 15px;
   font-weight: 900;
 }
@@ -155,8 +168,8 @@
 }
 
 .forum-category-badge {
-  background: linear-gradient(135deg, #9333ea 0%, #6b21a8 100%);
-  border: 1.5px solid #c084fc;
+  background: linear-gradient(135deg, var(--ui-accent-secondary) 0%, var(--ui-accent) 100%);
+  border: 1.5px solid var(--ui-highlight);
   color: #fff;
   padding: 2px 11px;
   border-radius: 999px;
@@ -166,13 +179,13 @@
 
 .forum-author-text {
   font-size: 12.5px;
-  color: #e9d5ff;
+  color: var(--ui-text-muted);
   font-weight: 700;
 }
 
 .forum-pending-badge {
   font-size: 11.5px;
-  color: #fde047;
+  color: var(--ui-highlight);
   font-weight: 900;
   background: rgba(250, 204, 21, 0.15);
   border: 1px solid rgba(250, 204, 21, 0.45);
@@ -184,12 +197,12 @@
   margin: 0 0 6px 0;
   font-size: 18.5px;
   font-weight: 900;
-  color: #fffdf7;
+  color: var(--ui-text);
 }
 
 .forum-post-excerpt {
   margin: 0 0 10px 0;
-  color: #fbcfe8;
+  color: var(--ui-text);
   font-size: 14px;
   line-height: 1.5;
   display: -webkit-box;
@@ -203,14 +216,14 @@
   height: 104px;
   object-fit: cover;
   border-radius: 16px;
-  border: 2px solid rgba(255, 215, 0, 0.5);
+  border: 2px solid var(--ui-highlight);
   flex-shrink: 0;
 }
 
 /* Thread Detail & Nested Comments */
 .forum-thread-detail {
-  background: rgba(36, 12, 56, 0.85);
-  border: 2.5px solid rgba(255, 158, 187, 0.6);
+  background: color-mix(in srgb, var(--ui-panel-bg) 85%, transparent);
+  border: 2.5px solid var(--ui-border);
   border-radius: 30px;
   padding: 26px 30px;
 }
@@ -219,7 +232,7 @@
   max-width: 100%;
   max-height: 460px;
   border-radius: 18px;
-  border: 2.5px solid #ffd700;
+  border: 2.5px solid var(--ui-highlight);
   margin-bottom: 16px;
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
 }
@@ -231,20 +244,20 @@
 .forum-comment-branch.nested {
   margin-left: 24px;
   padding-left: 14px;
-  border-left: 2px solid rgba(255, 158, 187, 0.35);
+  border-left: 2px solid var(--ui-border);
 }
 
 .forum-comment-box {
-  background: rgba(20, 6, 34, 0.72);
-  border: 1.5px solid rgba(192, 132, 252, 0.3);
+  background: var(--ui-surface-bg);
+  border: 1.5px solid var(--ui-border);
   border-radius: 16px;
   padding: 12px 16px;
 }
 
 /* Admin Moderation Queue Drawer */
 .admin-moderation-box {
-  background: rgba(36, 12, 56, 0.94);
-  border: 2.5px solid #ffd700;
+  background: color-mix(in srgb, var(--ui-panel-bg) 92%, transparent);
+  border: 2.5px solid var(--ui-highlight);
   border-radius: 26px;
   padding: 22px;
   margin-bottom: 24px;
@@ -258,8 +271,8 @@
 }
 
 .admin-mod-card {
-  background: #160624;
-  border: 1.5px solid rgba(255, 215, 0, 0.45);
+  background: var(--ui-surface-bg);
+  border: 1.5px solid var(--ui-highlight);
   border-radius: 18px;
   padding: 12px;
 }
@@ -286,13 +299,13 @@
 }
 
 .forum-modal-card {
-  background: #210c2c;
-  border: 3px solid #ffd700;
+  background: var(--ui-panel-bg);
+  border: 3px solid var(--ui-highlight);
   border-radius: 28px;
   padding: 28px;
   width: 550px;
   max-width: 95vw;
-  color: #fff;
+  color: var(--ui-text);
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
 }
 
@@ -302,9 +315,9 @@
   width: 100%;
   padding: 11px 14px;
   border-radius: 14px;
-  background: #140522;
-  color: #fff;
-  border: 2px solid rgba(255, 158, 187, 0.5);
+  background: var(--ui-surface-bg);
+  color: var(--ui-text);
+  border: 2px solid var(--ui-border);
   font-family: 'Nunito', sans-serif;
   font-size: 14px;
   margin-bottom: 14px;
@@ -315,7 +328,7 @@
 .forum-input:focus,
 .forum-textarea:focus,
 .forum-select:focus {
-  border-color: #ffd700;
+  border-color: var(--ui-highlight);
 }
 
 .forum-error-banner {

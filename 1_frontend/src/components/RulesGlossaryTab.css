@@ -3,7 +3,12 @@
 .storybook-stage {
   min-height: calc(100vh - 76px);
   padding: 28px 18px 48px;
-  background: radial-gradient(circle at 50% 15%, #3b1d5e 0%, #1d1033 55%, #110820 100%);
+  background: radial-gradient(
+    circle at 50% 15%,
+    var(--ui-panel-bg) 0%,
+    var(--ui-surface-bg) 60%,
+    #090312 100%
+  );
   font-family: 'Nunito', sans-serif;
   display: flex;
   flex-direction: column;
@@ -22,7 +27,8 @@
   right: 0;
   text-align: center;
   letter-spacing: 28px;
-  color: rgba(255, 215, 0, 0.25);
+  color: var(--ui-highlight);
+  opacity: 0.28;
   font-size: 14px;
   pointer-events: none;
 }
@@ -65,8 +71,8 @@
 
 .ribbon-bookmark.active {
   transform: translateY(-2px);
-  box-shadow: 0 -6px 18px rgba(255, 215, 0, 0.35);
-  outline: 2px solid #ffd54f;
+  box-shadow: 0 -6px 18px var(--ui-nav-glow);
+  outline: 2px solid var(--ui-highlight);
 }
 
 .ribbon-magic { background: linear-gradient(135deg, #7c4dff, #512da8); }
@@ -80,13 +86,18 @@
 .storybook-cover {
   max-width: 1160px;
   width: 100%;
-  background: linear-gradient(145deg, #4a1942 0%, #2e1038 50%, #43163c 100%);
-  border: 4px solid #d4af37;
+  background: linear-gradient(
+    145deg,
+    var(--ui-panel-bg) 0%,
+    var(--ui-surface-bg) 55%,
+    #090312 100%
+  );
+  border: 4px solid var(--ui-highlight);
   border-radius: 24px;
   padding: 18px;
   box-shadow:
     0 24px 60px rgba(0, 0, 0, 0.65),
-    inset 0 0 24px rgba(255, 215, 0, 0.22);
+    inset 0 0 24px var(--ui-nav-glow);
   position: relative;
   box-sizing: border-box;
 }
@@ -97,7 +108,7 @@
   content: '❧';
   position: absolute;
   font-size: 26px;
-  color: #ffd54f;
+  color: var(--ui-highlight);
   text-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
   pointer-events: none;
   z-index: 6;
@@ -189,7 +200,7 @@
   font-weight: 900;
   text-transform: uppercase;
   letter-spacing: 2px;
-  color: #9c27b0;
+  color: var(--ui-accent-secondary);
   margin-bottom: 4px;
 }
 
@@ -200,7 +211,7 @@
   color: #4a148c;
   margin: 0 0 10px;
   line-height: 1.25;
-  border-bottom: 2px solid rgba(212, 175, 55, 0.55);
+  border-bottom: 2px solid color-mix(in srgb, var(--ui-highlight) 60%, transparent);
   padding-bottom: 10px;
 }
 
@@ -210,7 +221,7 @@
   font-size: 42px;
   line-height: 0.85;
   padding: 4px 10px 2px 0;
-  color: #d81b60;
+  color: var(--ui-accent);
   font-weight: 900;
 }
 
@@ -244,8 +255,8 @@
 
 .arcane-search-input:focus {
   outline: none;
-  border-color: #9c27b0;
-  box-shadow: 0 0 0 3px rgba(156, 39, 176, 0.16);
+  border-color: var(--ui-accent-secondary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-accent-secondary) 18%, transparent);
 }
 
 .arcane-search-clear {
@@ -297,13 +308,13 @@
 }
 
 .tome-entry-btn:hover {
-  border-color: #ba68c8;
+  border-color: var(--ui-accent);
   transform: translateX(3px);
   background: #ffffff;
 }
 
 .tome-entry-btn.selected {
-  border-color: #8e24aa;
+  border-color: var(--ui-accent-secondary);
   background: linear-gradient(135deg, #f8eafc, #fff3e0);
   box-shadow: 0 4px 12px rgba(142, 36, 170, 0.14);
 }
@@ -361,7 +372,7 @@
 
 .ruling-callout {
   background: #f3e5f5;
-  border-left: 4px solid #9c27b0;
+  border-left: 4px solid var(--ui-accent-secondary);
   border-radius: 0 10px 10px 0;
   padding: 11px 14px;
   margin-top: 12px;
@@ -399,9 +410,9 @@
 }
 
 .turn-step-card.active {
-  border-color: #ff66a3;
+  border-color: var(--ui-accent);
   background: #fff5f9;
-  box-shadow: 0 4px 12px rgba(255, 102, 163, 0.16);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--ui-accent) 18%, transparent);
 }
 
 .turn-step-title {
@@ -433,7 +444,7 @@
 }
 
 .page-turn-btn {
-  background: linear-gradient(135deg, #ff66a3, #9c27b0);
+  background: linear-gradient(135deg, var(--ui-accent), var(--ui-accent-secondary));
   color: #ffffff;
   border: none;
   border-radius: 14px;
@@ -442,7 +453,7 @@
   font-weight: 800;
   font-size: 12.5px;
   cursor: pointer;
-  box-shadow: 0 4px 10px rgba(156, 39, 176, 0.25);
+  box-shadow: 0 4px 10px var(--ui-nav-glow);
   transition: transform 0.2s, opacity 0.2s;
 }
 

@@ -3,8 +3,13 @@
 .community-decks-viewport {
   min-height: calc(100vh - 64px);
   padding: 28px 24px 64px;
-  background: radial-gradient(circle at 50% 12%, #3a1c54 0%, #210c2c 55%, #100418 100%);
-  color: #fce7f3;
+  background: radial-gradient(
+    circle at 50% 12%,
+    var(--ui-panel-bg) 0%,
+    var(--ui-surface-bg) 60%,
+    #090312 100%
+  );
+  color: var(--ui-text);
   font-family: 'Nunito', sans-serif;
   box-sizing: border-box;
 }
@@ -15,9 +20,13 @@
 }
 
 .community-decks-header {
-  background: radial-gradient(circle at 50% 0%, rgba(93, 44, 128, 0.45) 0%, rgba(45, 16, 70, 0.62) 100%);
+  background: radial-gradient(
+    circle at 50% 0%,
+    color-mix(in srgb, var(--ui-panel-bg) 78%, transparent) 0%,
+    color-mix(in srgb, var(--ui-surface-bg) 88%, transparent) 100%
+  );
   backdrop-filter: blur(10px);
-  border: 3px solid rgba(255, 158, 187, 0.65);
+  border: 3px solid var(--ui-border);
   border-radius: 30px;
   padding: 22px 28px;
   margin-bottom: 24px;
@@ -26,12 +35,12 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 16px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35), 0 0 24px var(--ui-nav-glow);
 }
 
 .community-decks-header h2 {
   margin: 0 0 4px;
-  color: #ffd700;
+  color: var(--ui-highlight);
   font-family: 'Cinzel Decorative', serif;
   font-size: 1.8rem;
   text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
@@ -39,7 +48,7 @@
 
 .community-decks-subtitle {
   font-size: 0.92rem;
-  color: #fbcfe8;
+  color: var(--ui-text);
   font-weight: 700;
 }
 
@@ -53,9 +62,9 @@
 .community-filter-select {
   padding: 10px 16px;
   border-radius: 16px;
-  border: 2px solid #c084fc;
-  background: rgba(18, 5, 29, 0.82);
-  color: #fff;
+  border: 2px solid var(--ui-border);
+  background: var(--ui-surface-bg);
+  color: var(--ui-text);
   font-family: 'Nunito', sans-serif;
   font-weight: 800;
   font-size: 13px;
@@ -63,13 +72,13 @@
 }
 
 .community-filter-select {
-  color: #fde047;
+  color: var(--ui-highlight);
   cursor: pointer;
 }
 
 .community-filter-input:focus,
 .community-filter-select:focus {
-  border-color: #ffd700;
+  border-color: var(--ui-highlight);
 }
 
 .community-decks-grid {
@@ -79,8 +88,12 @@
 }
 
 .community-deck-card {
-  background: linear-gradient(145deg, rgba(45, 16, 70, 0.86), rgba(22, 7, 38, 0.94));
-  border: 2.5px solid rgba(255, 158, 187, 0.6);
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--ui-panel-bg) 86%, transparent),
+    color-mix(in srgb, var(--ui-surface-bg) 94%, transparent)
+  );
+  border: 2.5px solid var(--ui-border);
   border-radius: 24px;
   overflow: hidden;
   display: flex;
@@ -91,13 +104,13 @@
 
 .community-deck-card:hover {
   transform: translateY(-5px);
-  border-color: #ffd700;
-  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.55), 0 0 22px rgba(253, 224, 71, 0.25);
+  border-color: var(--ui-highlight);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.55), 0 0 22px var(--ui-nav-glow);
 }
 
 .community-deck-banner {
   height: 140px;
-  border-bottom: 2px solid #ffd700;
+  border-bottom: 2px solid var(--ui-highlight);
   position: relative;
   background-repeat: no-repeat;
 }
@@ -106,9 +119,9 @@
   position: absolute;
   top: 10px;
   right: 10px;
-  background: rgba(18, 5, 29, 0.88);
-  border: 1.5px solid #ffd700;
-  color: #fde047;
+  background: var(--ui-surface-bg);
+  border: 1.5px solid var(--ui-highlight);
+  color: var(--ui-highlight);
   font-size: 11px;
   font-weight: 900;
   padding: 3px 10px;
@@ -125,14 +138,14 @@
 
 .community-deck-body h3 {
   margin: 0 0 4px;
-  color: #fffdf7;
+  color: var(--ui-text);
   font-size: 1.12rem;
   font-weight: 900;
 }
 
 .community-deck-meta {
   font-size: 12px;
-  color: #fbcfe8;
+  color: var(--ui-text-muted);
   font-weight: 700;
 }
 
@@ -146,8 +159,8 @@
   flex: 1;
   padding: 9px 12px;
   border-radius: 999px;
-  border: 2px solid #f472b6;
-  background: rgba(112, 26, 117, 0.85);
+  border: 2px solid var(--ui-accent);
+  background: color-mix(in srgb, var(--ui-accent-secondary) 75%, #111827);
   color: #fff;
   font-family: 'Nunito', sans-serif;
   font-weight: 900;
@@ -160,8 +173,8 @@
   flex: 1;
   padding: 9px 12px;
   border-radius: 999px;
-  border: 2px solid #ffd700;
-  background: linear-gradient(135deg, #ff4d94, #a21caf);
+  border: 2px solid var(--ui-highlight);
+  background: linear-gradient(135deg, var(--ui-accent), var(--ui-accent-secondary));
   color: #fff;
   font-family: 'Nunito', sans-serif;
   font-weight: 900;
@@ -177,10 +190,10 @@
 }
 
 .community-empty-box {
-  background: rgba(24, 8, 38, 0.72);
-  border: 2.5px dashed #f472b6;
+  background: var(--ui-surface-bg);
+  border: 2.5px dashed var(--ui-border);
   border-radius: 26px;
   padding: 48px 24px;
   text-align: center;
-  color: #e9d5ff;
+  color: var(--ui-text-muted);
 }
