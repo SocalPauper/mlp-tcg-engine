@@ -50,6 +50,34 @@ const s3 = new S3Client({
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+function formatElapsed(startMs: number): string {
+  const sec = Math.floor((Date.now() - startMs) / 1000);
+  const mins = Math.floor(sec / 60);
+  const rem = sec % 60;
+  return mins > 0 ? `${mins}m ${rem}s` : `${rem}s`;
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: Record<string, any> = {},
+  timeoutMs = 10000
+): Promise<any> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, {
+      ...init,
+      headers: {
+        'User-Agent': 'EquestriaClashMasterSync/2.1',
+        ...(init.headers || {}),
+      },
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 const VALID_ELEMENTS = new Set([
   'Magic',
   'Honesty',
@@ -97,7 +125,6 @@ const EXPECTED_SET_IDS: Record<string, string[]> = {
     ...Array.from({ length: 6 }, (_, i) => `BP04-RR${String(i + 1).padStart(2, '0')}`),
     ...Array.from({ length: 6 }, (_, i) => `BP04-ER${String(i + 1).padStart(2, '0')}`),
     ...Array.from({ length: 28 }, (_, i) => `BP04-SPR${String(i + 1).padStart(2, '0')}`),
-    // Shining (-S) variants for BP04
     ...Array.from({ length: 12 }, (_, i) => `BP04-CR${String(i + 1).padStart(2, '0')}-S`),
     ...Array.from({ length: 6 }, (_, i) => `BP04-GR${String(i + 7).padStart(2, '0')}-S`),
     ...Array.from({ length: 6 }, (_, i) => `BP04-RR${String(i + 1).padStart(2, '0')}-S`),
@@ -230,7 +257,10 @@ function enforceCardTypeStats(
 async function fetchWikiAllPages(): Promise<string[]> {
   const titles: string[] = [];
   let apcontinue: string | null = null;
+  let pageBatch = 0;
+
   do {
+    pageBatch++;
     const queryUrl = new URL(WIKI_API);
     queryUrl.searchParams.set('action', 'query');
     queryUrl.searchParams.set('list', 'allpages');
@@ -238,15 +268,20 @@ async function fetchWikiAllPages(): Promise<string[]> {
     queryUrl.searchParams.set('format', 'json');
     if (apcontinue) queryUrl.searchParams.set('apcontinue', apcontinue);
 
-    const res = await fetch(queryUrl.toString(), {
-      headers: { 'User-Agent': 'EquestriaClashMasterSync/2.0' },
-    });
-    if (!res.ok) break;
-    const data: any = await res.json();
-    for (const page of data.query?.allpages || []) {
-      if (page.title) titles.push(page.title);
+    try {
+      const res = await fetchWithTimeout(queryUrl.toString(), {}, 12000);
+      if (!res.ok) break;
+      const data: any = await res.json();
+      const batch = data.query?.allpages || [];
+      for (const page of batch) {
+        if (page.title) titles.push(page.title);
+      }
+      console.log(`  [Wiki allpages batch ${pageBatch}] Fetched ${titles.length} page titles...`);
+      apcontinue = data.continue?.apcontinue || null;
+    } catch {
+      console.warn(`  [Wiki allpages batch ${pageBatch}] Timed out or failed; continuing.`);
+      break;
     }
-    apcontinue = data.continue?.apcontinue || null;
   } while (apcontinue);
 
   return titles;
@@ -258,7 +293,7 @@ async function searchWikiTitleForId(rawId: string): Promise<string | null> {
     clean
   )}&format=json&origin=*`;
   try {
-    const res = await fetch(url, { headers: { 'User-Agent': 'EquestriaClashMasterSync/2.0' } });
+    const res = await fetchWithTimeout(url, {}, 8000);
     if (!res.ok) return null;
     const data: any = await res.json();
     const hits = data.query?.search || [];
@@ -270,7 +305,7 @@ async function searchWikiTitleForId(rawId: string): Promise<string | null> {
       }
     }
   } catch {
-    // ignore
+    return null;
   }
   return null;
 }
@@ -279,12 +314,14 @@ async function fetchWikiPageWikitext(pageTitle: string): Promise<string> {
   const url = `${WIKI_API}?action=parse&page=${encodeURIComponent(
     pageTitle
   )}&prop=wikitext&format=json&origin=*`;
-  const response = await fetch(url, {
-    headers: { 'User-Agent': 'EquestriaClashMasterSync/2.0' },
-  });
-  if (!response.ok) return '';
-  const data: any = await response.json();
-  return data.parse?.wikitext?.['*'] || '';
+  try {
+    const response = await fetchWithTimeout(url, {}, 8000);
+    if (!response.ok) return '';
+    const data: any = await response.json();
+    return data.parse?.wikitext?.['*'] || '';
+  } catch {
+    return '';
+  }
 }
 
 async function upsertCardFromWikiTitle(
@@ -445,6 +482,7 @@ async function upsertCardFromWikiTitle(
 }
 
 async function runStage1DatabaseSync(client: pg.PoolClient) {
+  const stageStart = Date.now();
   console.log('\n====================================================');
   console.log('[STAGE 1] MASTER CATALOG SYNC & RARITY REPAIR');
   console.log('====================================================');
@@ -476,7 +514,6 @@ async function runStage1DatabaseSync(client: pg.PoolClient) {
     }
   }
 
-  // 1. Repair misclassified rarities & non-combat stats on existing rows first
   const { rowCount: repairedRarities } = await client.query(`
     UPDATE game.cards
     SET rarity = CASE
@@ -508,78 +545,104 @@ async function runStage1DatabaseSync(client: pg.PoolClient) {
       AND (power <> 0 OR defense <> 0);
   `);
 
-  // 2. Crawl allpages on Miraheze
   const allTitles = await fetchWikiAllPages();
-  const cardPages = allTitles.filter((t) => /^[※]?[A-Z0-9]+-[※]?[A-Z0-9]+/i.test(t));
-  console.log(`[STAGE 1] Discovered ${cardPages.length} candidate card pages via Wiki allpages.`);
+  const cardPages = allTitles.filter((t) => {
+    if (!/^[※]?[A-Z0-9]+-[※]?[A-Z0-9]+/i.test(t)) return false;
+    const m = t.match(/^([※]?[A-Z0-9]+)-[※]?[A-Z0-9]+/i);
+    const setCode = m ? m[1].replace(/※/g, '').toUpperCase() : '';
+    return activeSets.has(setCode);
+  });
+
+  console.log(`[STAGE 1] Syncing ${cardPages.length} active-set wiki card pages...`);
 
   let upserted = 0;
-  for (const title of cardPages) {
-    const match = title.match(/^([※]?[A-Z0-9]+)-[※]?[A-Z0-9]+/i);
-    const setCode = match ? match[1].replace(/※/g, '').toUpperCase() : '';
-    if (!activeSets.has(setCode)) continue;
-
+  for (let i = 0; i < cardPages.length; i++) {
+    const title = cardPages[i];
     if (await upsertCardFromWikiTitle(client, title)) {
       upserted++;
     }
-    await delay(25);
+    if ((i + 1) % 50 === 0 || i + 1 === cardPages.length) {
+      console.log(
+        `  [Stage 1 Wiki Progress] ${i + 1}/${cardPages.length} (${upserted} synced) • ${formatElapsed(
+          stageStart
+        )}`
+      );
+    }
+    await delay(20);
   }
 
-  // 3. Directly probe and backfill any expected BP04 / TK IDs still missing from game.cards
   const { rows: existingRows } = await client.query<{ id: string }>(
     'SELECT UPPER(id) AS id FROM game.cards'
   );
   const existingSet = new Set(existingRows.map((r) => r.id));
 
-  let backfilledMissing = 0;
+  const missingCandidates: { setCode: string; expectedId: string }[] = [];
   for (const [setCode, idList] of Object.entries(EXPECTED_SET_IDS)) {
     if (!activeSets.has(setCode)) continue;
     for (const expectedId of idList) {
-      if (existingSet.has(expectedId.toUpperCase())) continue;
-
-      const foundTitle = await searchWikiTitleForId(expectedId);
-      if (foundTitle && (await upsertCardFromWikiTitle(client, foundTitle, expectedId))) {
-        backfilledMissing++;
-        console.log(`[BACKFILLED] ${expectedId} <- "${foundTitle}"`);
-      } else {
-        const baseId = expectedId.replace(/-S$/i, '');
-        const isShining = expectedId.endsWith('-S');
-        const cardType = determineCardType(expectedId, '');
-        const rarity = inferRarityFromId(expectedId);
-        const stubName = isShining ? `Shining Card ${baseId}` : `Card ${baseId}`;
-        const stats = enforceCardTypeStats(cardType, 0, 0);
-
-        await client.query(
-          `
-          INSERT INTO game.cards (
-            id, card_number, name, card_type, set_code, cost, power, defense,
-            traits, effect_text, element, rarity, image_url
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, '', '', $9, $10, $11)
-          ON CONFLICT (id) DO NOTHING;
-          `,
-          [
-            expectedId,
-            expectedId,
-            stubName,
-            cardType,
-            setCode,
-            stats.cost,
-            stats.power,
-            stats.defense,
-            cardType === 'Scene' ? 'Everyday' : null,
-            rarity,
-            `${R2_PUBLIC_BASE}/cards/${expectedId}.webp`,
-          ]
-        );
-        backfilledMissing++;
-        console.log(`[STUB CREATED] ${expectedId} (${rarity} • ${cardType}) queued for art/OCR sync`);
+      if (!existingSet.has(expectedId.toUpperCase())) {
+        missingCandidates.push({ setCode, expectedId });
       }
-      await delay(60);
     }
   }
 
   console.log(
-    `[STAGE 1 COMPLETE] Upserted ${upserted} wiki pages + backfilled ${backfilledMissing} missing BP04/TK entries.`
+    `[STAGE 1] Probing ${missingCandidates.length} missing expected BP04/TK card IDs...`
+  );
+
+  let backfilledMissing = 0;
+  for (let i = 0; i < missingCandidates.length; i++) {
+    const { setCode, expectedId } = missingCandidates[i];
+    const foundTitle = await searchWikiTitleForId(expectedId);
+    if (foundTitle && (await upsertCardFromWikiTitle(client, foundTitle, expectedId))) {
+      backfilledMissing++;
+      console.log(`  [${i + 1}/${missingCandidates.length}] [BACKFILLED] ${expectedId} <- "${foundTitle}"`);
+    } else {
+      const baseId = expectedId.replace(/-S$/i, '');
+      const isShining = expectedId.endsWith('-S');
+      const cardType = determineCardType(expectedId, '');
+      const rarity = inferRarityFromId(expectedId);
+      const stubName = isShining ? `Shining Card ${baseId}` : `Card ${baseId}`;
+      const stats = enforceCardTypeStats(cardType, 0, 0);
+
+      await client.query(
+        `
+        INSERT INTO game.cards (
+          id, card_number, name, card_type, set_code, cost, power, defense,
+          traits, effect_text, element, rarity, image_url
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, '', '', $9, $10, $11)
+        ON CONFLICT (id) DO NOTHING;
+        `,
+        [
+          expectedId,
+          expectedId,
+          stubName,
+          cardType,
+          setCode,
+          stats.cost,
+          stats.power,
+          stats.defense,
+          cardType === 'Scene' ? 'Everyday' : null,
+          rarity,
+          `${R2_PUBLIC_BASE}/cards/${expectedId}.webp`,
+        ]
+      );
+      backfilledMissing++;
+      if ((i + 1) % 15 === 0 || i + 1 === missingCandidates.length) {
+        console.log(
+          `  [Stage 1 Backfill Progress] ${i + 1}/${missingCandidates.length} checked • ${formatElapsed(
+            stageStart
+          )}`
+        );
+      }
+    }
+    await delay(50);
+  }
+
+  console.log(
+    `[STAGE 1 COMPLETE in ${formatElapsed(
+      stageStart
+    )}] Upserted ${upserted} wiki pages + backfilled ${backfilledMissing} missing BP04/TK entries.`
   );
 }
 
@@ -589,9 +652,9 @@ async function runStage1DatabaseSync(client: pg.PoolClient) {
 async function testUrl(url: string): Promise<boolean> {
   if (!url) return false;
   try {
-    const res = await fetch(url, { method: 'HEAD', headers: { 'User-Agent': 'Mozilla/5.0' } });
+    const res = await fetchWithTimeout(url, { method: 'HEAD' }, 6000);
     if (res.ok) return true;
-    const getRes = await fetch(url, { method: 'GET', headers: { 'User-Agent': 'Mozilla/5.0' } });
+    const getRes = await fetchWithTimeout(url, { method: 'GET' }, 8000);
     return getRes.ok;
   } catch {
     return false;
@@ -651,7 +714,7 @@ async function processAndUploadImage(
   cardName: string
 ): Promise<string | null> {
   try {
-    const imgRes = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+    const imgRes = await fetchWithTimeout(url, {}, 10000);
     if (!imgRes.ok) return null;
 
     const buffer = Buffer.from(await imgRes.arrayBuffer());
@@ -749,7 +812,7 @@ async function scrapeMlpMerchFronts(cardId: string): Promise<string[]> {
 
   for (const detailUrl of urls) {
     try {
-      const res = await fetch(detailUrl, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+      const res = await fetchWithTimeout(detailUrl, {}, 6000);
       if (!res.ok) continue;
       const html = await res.text();
       const $ = cheerio.load(html);
@@ -784,7 +847,7 @@ async function scrapeWikiArtViaAPI(cardId: string): Promise<string | null> {
     cleanId
   )}"&format=json`;
   try {
-    const searchRes = await fetch(searchUrl, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+    const searchRes = await fetchWithTimeout(searchUrl, {}, 8000);
     if (!searchRes.ok) return null;
     const searchData: any = await searchRes.json();
     const hits = searchData.query?.search || [];
@@ -801,7 +864,7 @@ async function scrapeWikiArtViaAPI(cardId: string): Promise<string | null> {
     const imgInfoUrl = `${WIKI_API}?action=query&titles=${encodeURIComponent(
       fileTitle
     )}&prop=imageinfo&iiprop=url&format=json`;
-    const infoRes = await fetch(imgInfoUrl, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+    const infoRes = await fetchWithTimeout(imgInfoUrl, {}, 8000);
     if (!infoRes.ok) return null;
     const infoData: any = await infoRes.json();
     const pages = infoData.query?.pages || {};
@@ -816,6 +879,7 @@ async function scrapeWikiArtViaAPI(cardId: string): Promise<string | null> {
 }
 
 async function runStage2R2ArtSync(client: pg.PoolClient, wipeR2: boolean) {
+  const stageStart = Date.now();
   console.log('\n====================================================');
   console.log('[STAGE 2] R2 ASSET AUDIT, UNIFORM RESIZE & UPLOAD');
   console.log('====================================================');
@@ -833,11 +897,14 @@ async function runStage2R2ArtSync(client: pg.PoolClient, wipeR2: boolean) {
     image_url: string | null;
   }>('SELECT id, name, card_type, image_url FROM game.cards ORDER BY id ASC');
 
+  console.log(`[STAGE 2] Auditing ${cards.length} cards against R2 bucket "${BUCKET_NAME}"...`);
+
   let okCount = 0;
   let uploadedCount = 0;
   let missingCount = 0;
 
-  for (const card of cards) {
+  for (let i = 0; i < cards.length; i++) {
+    const card = cards[i];
     const fileName = `${card.id}.webp`;
     const story = isStoryCard(card.id, card.card_type, card.name);
     const expectedWidth = story ? 840 : 600;
@@ -847,6 +914,13 @@ async function runStage2R2ArtSync(client: pg.PoolClient, wipeR2: boolean) {
       const status = await checkExistingR2Dimensions(fileName, expectedWidth, expectedHeight);
       if (status === 'OK') {
         okCount++;
+        if ((i + 1) % 50 === 0 || i + 1 === cards.length) {
+          console.log(
+            `  [Stage 2 R2 Progress] ${i + 1}/${cards.length} (${okCount} OK, ${uploadedCount} uploaded, ${missingCount} missing) • ${formatElapsed(
+              stageStart
+            )}`
+          );
+        }
         continue;
       }
     }
@@ -883,17 +957,27 @@ async function runStage2R2ArtSync(client: pg.PoolClient, wipeR2: boolean) {
         card.id,
       ]);
       uploadedCount++;
-      console.log(`[R2 UPLOADED] ${card.id} (${expectedWidth}x${expectedHeight})`);
+      console.log(
+        `  [${i + 1}/${cards.length}] [R2 UPLOADED] ${card.id} (${expectedWidth}x${expectedHeight}) • ${formatElapsed(
+          stageStart
+        )}`
+      );
     } else {
       missingCount++;
-      console.warn(`[ART MISSING] Could not locate source art for ${card.id} (${card.name})`);
+      console.log(
+        `  [${i + 1}/${cards.length}] [ART MISSING] ${card.id} (${card.name}) • ${formatElapsed(
+          stageStart
+        )}`
+      );
     }
 
-    await delay(250);
+    await delay(150);
   }
 
   console.log(
-    `[STAGE 2 COMPLETE] Already Valid: ${okCount} | Newly Uploaded: ${uploadedCount} | Missing Art: ${missingCount}`
+    `[STAGE 2 COMPLETE in ${formatElapsed(
+      stageStart
+    )}] Already Valid: ${okCount} | Newly Uploaded: ${uploadedCount} | Missing Art: ${missingCount}`
   );
 }
 
@@ -992,6 +1076,7 @@ function repairAbilityText(rawText: string, cardType: string): string {
 }
 
 async function runStage3EffectsAndParallels(client: pg.PoolClient, forceOcr: boolean) {
+  const stageStart = Date.now();
   console.log('\n====================================================');
   console.log('[STAGE 3] EFFECT TEXT OCR, REPAIR & PARALLEL SYNC');
   console.log('====================================================');
@@ -1008,52 +1093,61 @@ async function runStage3EffectsAndParallels(client: pg.PoolClient, forceOcr: boo
        ORDER BY id ASC`
     );
 
+    console.log(`[STAGE 3] Running OCR across ${cards.length} base cards...`);
     const worker = await createWorker('eng');
     try {
-      for (const card of cards) {
+      for (let i = 0; i < cards.length; i++) {
+        const card = cards[i];
         try {
-          const res = await fetch(card.image_url!);
-          if (!res.ok) continue;
-          const imgBuffer = Buffer.from(await res.arrayBuffer());
-          const meta = await sharp(imgBuffer).metadata();
-          const width = meta.width || 600;
-          const height = meta.height || 840;
-          const story = isStoryCard(card.id, card.card_type, card.name);
+          const res = await fetchWithTimeout(card.image_url!, {}, 10000);
+          if (res.ok) {
+            const imgBuffer = Buffer.from(await res.arrayBuffer());
+            const meta = await sharp(imgBuffer).metadata();
+            const width = meta.width || 600;
+            const height = meta.height || 840;
+            const story = isStoryCard(card.id, card.card_type, card.name);
 
-          const cropRegion = story
-            ? {
-                left: Math.floor(width * 0.08),
-                top: Math.floor(height * 0.67),
-                width: Math.floor(width * 0.84),
-                height: Math.floor(height * 0.23),
-              }
-            : {
-                left: Math.floor(width * 0.09),
-                top: Math.floor(height * 0.725),
-                width: Math.floor(width * 0.82),
-                height: Math.floor(height * 0.18),
-              };
+            const cropRegion = story
+              ? {
+                  left: Math.floor(width * 0.08),
+                  top: Math.floor(height * 0.67),
+                  width: Math.floor(width * 0.84),
+                  height: Math.floor(height * 0.23),
+                }
+              : {
+                  left: Math.floor(width * 0.09),
+                  top: Math.floor(height * 0.725),
+                  width: Math.floor(width * 0.82),
+                  height: Math.floor(height * 0.18),
+                };
 
-          const processedBox = await sharp(imgBuffer)
-            .extract(cropRegion)
-            .resize({ width: cropRegion.width * 2 })
-            .grayscale()
-            .linear(1.3, -25)
-            .sharpen()
-            .toBuffer();
+            const processedBox = await sharp(imgBuffer)
+              .extract(cropRegion)
+              .resize({ width: cropRegion.width * 2 })
+              .grayscale()
+              .linear(1.3, -25)
+              .sharpen()
+              .toBuffer();
 
-          const {
-            data: { text },
-          } = await worker.recognize(processedBox);
-          const repaired = repairAbilityText(text, card.card_type);
-          if (repaired) {
-            await client.query('UPDATE game.cards SET effect_text = $1 WHERE id = $2', [
-              repaired,
-              card.id,
-            ]);
+            const {
+              data: { text },
+            } = await worker.recognize(processedBox);
+            const repaired = repairAbilityText(text, card.card_type);
+            if (repaired) {
+              await client.query('UPDATE game.cards SET effect_text = $1 WHERE id = $2', [
+                repaired,
+                card.id,
+              ]);
+            }
           }
         } catch {
           // continue on individual card OCR failure
+        }
+
+        if ((i + 1) % 40 === 0 || i + 1 === cards.length) {
+          console.log(
+            `  [Stage 3 OCR Progress] ${i + 1}/${cards.length} • ${formatElapsed(stageStart)}`
+          );
         }
       }
     } finally {
@@ -1061,7 +1155,6 @@ async function runStage3EffectsAndParallels(client: pg.PoolClient, forceOcr: boo
     }
   }
 
-  // Contextual repair across all non-empty effect_text rows
   const { rows: abilityRows } = await client.query<{
     id: string;
     name: string;
@@ -1085,7 +1178,6 @@ async function runStage3EffectsAndParallels(client: pg.PoolClient, forceOcr: boo
     }
   }
 
-  // Sync clean base card effect_text onto matching -S shining parallels
   const { rowCount: syncedParallels } = await client.query(`
     UPDATE game.cards AS s
     SET effect_text = base.effect_text,
@@ -1099,7 +1191,6 @@ async function runStage3EffectsAndParallels(client: pg.PoolClient, forceOcr: boo
       AND base.id = REGEXP_REPLACE(s.id, '-S$', '');
   `);
 
-  // Audit & export any remaining suspicious clauses
   const { rows: auditRows } = await client.query<{
     id: string;
     name: string;
@@ -1130,7 +1221,9 @@ async function runStage3EffectsAndParallels(client: pg.PoolClient, forceOcr: boo
   fs.writeFileSync(outPath, JSON.stringify(flagged, null, 2), 'utf-8');
 
   console.log(
-    `[STAGE 3 COMPLETE] Repaired ${repairedCount} texts | Synced ${
+    `[STAGE 3 COMPLETE in ${formatElapsed(
+      stageStart
+    )}] Repaired ${repairedCount} texts | Synced ${
       syncedParallels ?? 0
     } "-S" parallels | Flagged for review: ${flagged.length}`
   );
@@ -1140,6 +1233,7 @@ async function runStage3EffectsAndParallels(client: pg.PoolClient, forceOcr: boo
 // STAGE 4: STARTER & BASE POOL COLLECTION BACKFILL
 // ============================================================================
 async function runStage4CollectionBackfill(client: pg.PoolClient, grantFullUsername?: string) {
+  const stageStart = Date.now();
   console.log('\n====================================================');
   console.log('[STAGE 4] USER COLLECTION BACKFILL');
   console.log('====================================================');
@@ -1183,7 +1277,7 @@ async function runStage4CollectionBackfill(client: pg.PoolClient, grantFullUsern
     console.log(
       `[STAGE 4] Granted 100% master catalog (4x) to "${grantFullUsername}" (${
         fullRes.rowCount ?? 0
-      } rows).`
+      } rows) in ${formatElapsed(stageStart)}.`
     );
   }
 }
@@ -1192,6 +1286,7 @@ async function runStage4CollectionBackfill(client: pg.PoolClient, grantFullUsern
 // CLI ENTRYPOINT
 // ============================================================================
 async function runMasterSync() {
+  const totalStart = Date.now();
   const args = process.argv.slice(2);
   const skipDb = args.includes('--skip-db');
   const skipArt = args.includes('--skip-art');
@@ -1225,7 +1320,7 @@ async function runMasterSync() {
     `);
 
     console.log('\n====================================================');
-    console.log('[MASTER SYNC SUMMARY BY SET]');
+    console.log(`[MASTER SYNC SUMMARY BY SET] (Total time: ${formatElapsed(totalStart)})`);
     for (const row of summary) {
       console.log(`  • ${row.set_code.padEnd(8)} : ${row.total} cards (missing art: ${row.missing_art})`);
     }
