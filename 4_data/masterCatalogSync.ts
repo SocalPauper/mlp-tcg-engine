@@ -60,7 +60,7 @@ function formatElapsed(startMs: number): string {
 async function fetchWithTimeout(
   url: string,
   init: Record<string, any> = {},
-  timeoutMs = 10000
+  timeoutMs = 12000
 ): Promise<any> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -68,7 +68,7 @@ async function fetchWithTimeout(
     return await fetch(url, {
       ...init,
       headers: {
-        'User-Agent': 'EquestriaClashMasterSync/2.1',
+        'User-Agent': 'EquestriaClashMasterSync/3.0',
         ...(init.headers || {}),
       },
       signal: controller.signal,
@@ -87,55 +87,181 @@ const VALID_ELEMENTS = new Set([
   'Loyalty',
 ]);
 
-const KNOWN_BRACKET_TERMS = [
-  'Twilight Sparkle',
-  'Fluttershy',
-  'Pinkie Pie',
-  'Applejack',
-  'Rainbow Dash',
-  'Rarity',
-  'Spike',
-  'Princess Celestia',
-  'Princess Luna',
-  'Princess Cadance',
-  'Starlight Glimmer',
-  'Trixie',
-  'Apple Bloom',
-  'Sweetie Belle',
-  'Scootaloo',
-  'Big McIntosh',
-  'Granny Smith',
-  'Earth Pony',
-  'Unicorn',
-  'Pegasus',
-  'Alicorn',
-  'Pet',
-  'Nightmare Night',
-  "Hearth's Warming Eve",
-];
+// ============================================================================
+// BALANCED MEDIAWIKI PARSER (HANDLES NESTED {{...}} & [[...]] WITHOUT TRUNCATION)
+// ============================================================================
+interface ParsedInfobox {
+  templateName: string;
+  named: Record<string, string>;
+  positional: string[];
+}
 
-// Official set checklists used to detect and probe any missing IDs directly
-const EXPECTED_SET_IDS: Record<string, string[]> = {
-  BP04: [
-    ...Array.from({ length: 48 }, (_, i) => `BP04-C${String(i + 1).padStart(2, '0')}`),
-    ...Array.from({ length: 18 }, (_, i) => `BP04-U${String(i + 1).padStart(2, '0')}`),
-    ...Array.from({ length: 14 }, (_, i) => `BP04-SR${String(i + 1).padStart(2, '0')}`),
-    ...Array.from({ length: 12 }, (_, i) => `BP04-GR${String(i + 1).padStart(2, '0')}`),
-    ...Array.from({ length: 12 }, (_, i) => `BP04-CR${String(i + 1).padStart(2, '0')}`),
-    ...Array.from({ length: 6 }, (_, i) => `BP04-RR${String(i + 1).padStart(2, '0')}`),
-    ...Array.from({ length: 6 }, (_, i) => `BP04-ER${String(i + 1).padStart(2, '0')}`),
-    ...Array.from({ length: 28 }, (_, i) => `BP04-SPR${String(i + 1).padStart(2, '0')}`),
-    ...Array.from({ length: 12 }, (_, i) => `BP04-CR${String(i + 1).padStart(2, '0')}-S`),
-    ...Array.from({ length: 6 }, (_, i) => `BP04-GR${String(i + 7).padStart(2, '0')}-S`),
-    ...Array.from({ length: 6 }, (_, i) => `BP04-RR${String(i + 1).padStart(2, '0')}-S`),
-    ...Array.from({ length: 6 }, (_, i) => `BP04-ER${String(i + 1).padStart(2, '0')}-S`),
-    ...[2, 3, 5, 7, 10, 12, 15, 18, 21, 24, 28].map(
-      (n) => `BP04-SPR${String(n).padStart(2, '0')}-S`
-    ),
-  ],
-  TK: Array.from({ length: 7 }, (_, i) => `TK-${String(i + 1).padStart(2, '0')}`),
-};
+function parseBalancedInfobox(wikitext: string): ParsedInfobox {
+  const result: ParsedInfobox = { templateName: '', named: {}, positional: [] };
 
+  // Find the primary card infobox (skip utility banners like {{Stub}} or {{DISPLAYTITLE:...}})
+  let searchPos = 0;
+  let startIdx = -1;
+  while (searchPos < wikitext.length) {
+    const idx = wikitext.indexOf('{{', searchPos);
+    if (idx === -1) break;
+    const ahead = wikitext.slice(idx + 2, idx + 40).trim();
+    if (!/^(?:DISPLAYTITLE|Stub|Cleanup|Delete|Spoiler|TOC)\b/i.test(ahead)) {
+      startIdx = idx;
+      break;
+    }
+    searchPos = idx + 2;
+  }
+
+  if (startIdx === -1) return result;
+
+  let idx = startIdx + 2;
+  let curlyDepth = 1;
+  let squareDepth = 0;
+  let currentSegment = '';
+  const segments: string[] = [];
+
+  while (idx < wikitext.length && curlyDepth > 0) {
+    const two = wikitext.slice(idx, idx + 2);
+    if (two === '{{') {
+      curlyDepth++;
+      currentSegment += two;
+      idx += 2;
+      continue;
+    }
+    if (two === '}}') {
+      curlyDepth--;
+      if (curlyDepth === 0) {
+        segments.push(currentSegment);
+        break;
+      }
+      currentSegment += two;
+      idx += 2;
+      continue;
+    }
+    if (two === '[[') {
+      squareDepth++;
+      currentSegment += two;
+      idx += 2;
+      continue;
+    }
+    if (two === ']]') {
+      if (squareDepth > 0) squareDepth--;
+      currentSegment += two;
+      idx += 2;
+      continue;
+    }
+
+    const ch = wikitext[idx];
+    if (ch === '|' && curlyDepth === 1 && squareDepth === 0) {
+      segments.push(currentSegment);
+      currentSegment = '';
+      idx++;
+      continue;
+    }
+
+    currentSegment += ch;
+    idx++;
+  }
+
+  if (segments.length === 0) return result;
+  result.templateName = segments[0].trim().toLowerCase();
+
+  for (const seg of segments.slice(1)) {
+    const cleanedSeg = seg.replace(/<!--[\s\S]*?-->/g, '').trim();
+    if (!cleanedSeg) continue;
+
+    // Only treat '=' as key/value separator if it appears outside {{ }} and [[ ]]
+    let eqIdx = -1;
+    let cDepth = 0;
+    let sDepth = 0;
+    for (let i = 0; i < cleanedSeg.length; i++) {
+      const pair = cleanedSeg.slice(i, i + 2);
+      if (pair === '{{') {
+        cDepth++;
+        i++;
+      } else if (pair === '}}') {
+        cDepth = Math.max(0, cDepth - 1);
+        i++;
+      } else if (pair === '[[') {
+        sDepth++;
+        i++;
+      } else if (pair === ']]') {
+        sDepth = Math.max(0, sDepth - 1);
+        i++;
+      } else if (cleanedSeg[i] === '=' && cDepth === 0 && sDepth === 0) {
+        eqIdx = i;
+        break;
+      }
+    }
+
+    if (eqIdx > 0) {
+      const key = cleanedSeg.slice(0, eqIdx).trim().toLowerCase();
+      const val = cleanedSeg.slice(eqIdx + 1).trim();
+      if (key) result.named[key] = val;
+    } else {
+      result.positional.push(cleanedSeg);
+    }
+  }
+
+  return result;
+}
+
+function cleanWikiMarkup(raw: string): string {
+  if (!raw) return '';
+  let text = raw.replace(/<!--[\s\S]*?-->/g, '');
+
+  // Normalize HTML line breaks and strip formatting tags
+  text = text.replace(/<br\s*\/?>/gi, '\n');
+  text = text.replace(/<\/?(?:b|i|strong|em|span|div|p|small|u|font)[^>]*>/gi, '');
+
+  // Resolve [[Target|Label]] -> Label and [[Target]] -> Target
+  text = text.replace(/\[\[([^|\]]+)\|([^\]]+)\]\]/g, '$2');
+  text = text.replace(/\[\[([^\]]+)\]\]/g, '$1');
+
+  // Unwind nested {{Template|arg1|arg2}} cleanly from innermost outward
+  let prev = '';
+  let safety = 0;
+  while (text !== prev && safety < 12) {
+    prev = text;
+    safety++;
+    text = text.replace(/\{\{([^{}]+)\}\}/g, (_full, inner: string) => {
+      const parts = inner
+        .split('|')
+        .map((p) => p.trim())
+        .filter((p) => p.length > 0 && !p.includes('='));
+
+      if (parts.length === 0) return '';
+      const tplName = parts[0];
+
+      if (VALID_ELEMENTS.has(tplName)) return tplName;
+      if (parts[1] && VALID_ELEMENTS.has(parts[1])) return parts[1];
+
+      if (/^(?:icon|keyword|ability|tag|badge|card|token|link)$/i.test(tplName) && parts[1]) {
+        return `[${parts[1]}]`;
+      }
+      if (parts.length === 1) {
+        return `[${tplName}]`;
+      }
+      return `[${tplName}] ${parts.slice(1).join(' ')}`;
+    });
+  }
+
+  // Strip wiki bold/italic ticks and any stray unclosed braces
+  text = text.replace(/'''?/g, '');
+  text = text.replace(/\{\{|\}\}/g, '');
+
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .join('\n')
+    .trim();
+}
+
+// ============================================================================
+// CLASSIFICATION & VALIDATION HELPERS
+// ============================================================================
 function inferRarityFromId(cardId: string, parsedRarity?: string): string {
   const upperId = cardId.toUpperCase();
   if (upperId.startsWith('TK-')) return 'TK';
@@ -252,7 +378,7 @@ function enforceCardTypeStats(
 }
 
 // ============================================================================
-// STAGE 1: DISCOVER & UPSERT ALL ENGLISH CARDS (INCLUDING MISSING BP04 & TK)
+// STAGE 1: DISCOVER & UPSERT ENGLISH CARDS WITH BALANCED INFOBOX PARSING
 // ============================================================================
 async function fetchWikiAllPages(): Promise<string[]> {
   const titles: string[] = [];
@@ -268,158 +394,122 @@ async function fetchWikiAllPages(): Promise<string[]> {
     queryUrl.searchParams.set('format', 'json');
     if (apcontinue) queryUrl.searchParams.set('apcontinue', apcontinue);
 
-    try {
-      const res = await fetchWithTimeout(queryUrl.toString(), {}, 12000);
-      if (!res.ok) break;
-      const data: any = await res.json();
-      const batch = data.query?.allpages || [];
-      for (const page of batch) {
-        if (page.title) titles.push(page.title);
-      }
-      console.log(`  [Wiki allpages batch ${pageBatch}] Fetched ${titles.length} page titles...`);
-      apcontinue = data.continue?.apcontinue || null;
-    } catch {
-      console.warn(`  [Wiki allpages batch ${pageBatch}] Timed out or failed; continuing.`);
-      break;
+    const res = await fetchWithTimeout(queryUrl.toString(), {}, 12000);
+    if (!res.ok) {
+      throw new Error(`Miraheze allpages failed (${res.status})`);
     }
+    const data: any = await res.json();
+    const batch = data.query?.allpages || [];
+    for (const page of batch) {
+      if (page.title) titles.push(page.title);
+    }
+    console.log(`  [Wiki allpages batch ${pageBatch}] Fetched ${titles.length} page titles...`);
+    apcontinue = data.continue?.apcontinue || null;
   } while (apcontinue);
 
   return titles;
 }
 
-async function searchWikiTitleForId(rawId: string): Promise<string | null> {
-  const clean = rawId.replace(/※/g, '').replace(/-S$/i, '');
-  const url = `${WIKI_API}?action=query&list=search&srsearch=${encodeURIComponent(
-    clean
-  )}&format=json&origin=*`;
-  try {
-    const res = await fetchWithTimeout(url, {}, 8000);
-    if (!res.ok) return null;
-    const data: any = await res.json();
-    const hits = data.query?.search || [];
-    for (const h of hits) {
-      const t: string = h.title || '';
-      if (/[\u4e00-\u9fa5]/.test(t)) continue;
-      if (t.toUpperCase().includes(clean.toUpperCase())) {
-        return t;
-      }
-    }
-  } catch {
-    return null;
-  }
-  return null;
-}
-
 async function fetchWikiPageWikitext(pageTitle: string): Promise<string> {
-  const url = `${WIKI_API}?action=parse&page=${encodeURIComponent(
+  const url = `${WIKI_API}?action=query&prop=revisions&rvprop=content&rvslots=main&format=json&titles=${encodeURIComponent(
     pageTitle
-  )}&prop=wikitext&format=json&origin=*`;
-  try {
-    const response = await fetchWithTimeout(url, {}, 8000);
-    if (!response.ok) return '';
-    const data: any = await response.json();
-    return data.parse?.wikitext?.['*'] || '';
-  } catch {
-    return '';
+  )}`;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const response = await fetchWithTimeout(url, {}, 10000);
+      if (response.status === 429 || response.status >= 500) {
+        await delay(700 * attempt);
+        continue;
+      }
+      if (!response.ok) return '';
+      const data: any = await response.json();
+      const pages = data?.query?.pages || {};
+      const firstPage = Object.values(pages)[0] as any;
+      if (!firstPage || firstPage.missing !== undefined) return '';
+      return (
+        firstPage?.revisions?.[0]?.slots?.main?.['*'] ??
+        firstPage?.revisions?.[0]?.['*'] ??
+        ''
+      );
+    } catch {
+      await delay(500 * attempt);
+    }
   }
+  return '';
 }
 
 async function upsertCardFromWikiTitle(
   client: pg.PoolClient,
   title: string,
-  forcedCardId?: string
-): Promise<boolean> {
+  dryRun: boolean
+): Promise<'UPSERTED' | 'SKIPPED' | 'INVALID'> {
   const titleMatch = title.match(/^([※]?[A-Z0-9]+-[※]?[A-Z0-9]+)/i);
-  const isShining =
-    title.includes('※') || Boolean(forcedCardId && forcedCardId.toUpperCase().endsWith('-S'));
+  if (!titleMatch) return 'SKIPPED';
 
-  const baseRawId = forcedCardId
-    ? forcedCardId.replace(/※/g, '').replace(/-S$/i, '').toUpperCase()
-    : titleMatch
-    ? titleMatch[1].replace(/※/g, '').toUpperCase()
-    : '';
-
-  if (!baseRawId) return false;
-
+  const isShining = title.includes('※');
+  const baseRawId = titleMatch[1].replace(/※/g, '').toUpperCase();
   const cardId = isShining ? `${baseRawId}-S` : baseRawId;
   const setCode = baseRawId.split('-')[0];
 
   const wikitext = await fetchWikiPageWikitext(title);
+  if (!wikitext) return 'SKIPPED';
   if (/[\u4e00-\u9fa5]/.test(title) || /[\u4e00-\u9fa5]/.test(wikitext)) {
-    return false;
+    return 'SKIPPED';
+  }
+
+  const parsed = parseBalancedInfobox(wikitext);
+  const { templateName, named, positional } = parsed;
+
+  if (
+    named['image-lang'] === 'Chinese' ||
+    named['variant-cn-suffix'] ||
+    wikitext.includes('_cn')
+  ) {
+    return 'SKIPPED';
   }
 
   let cardName = title.replace(/^([※]?[A-Z0-9]+-[※]?[A-Z0-9]+)/i, '').trim();
-  const templateMatch = wikitext.match(/\{\{([a-zA-Z0-9_-]+)\s*\|([\s\S]*?)\}\}/);
-  const templateName = templateMatch ? templateMatch[1].toLowerCase() : '';
-  const rawParams: string[] = [];
-  const namedParams: Record<string, string> = {};
-
-  if (templateMatch && templateMatch[2]) {
-    for (const part of templateMatch[2].split('|')) {
-      const trimmed = part.trim();
-      const eqIdx = trimmed.indexOf('=');
-      if (eqIdx > 0) {
-        namedParams[trimmed.substring(0, eqIdx).trim().toLowerCase()] = trimmed
-          .substring(eqIdx + 1)
-          .trim();
-      } else {
-        rawParams.push(trimmed);
-      }
-    }
-  }
-
-  if (
-    namedParams['image-lang'] === 'Chinese' ||
-    namedParams['variant-cn-suffix'] ||
-    wikitext.includes('_cn')
-  ) {
-    return false;
-  }
-
-  const cleanParam = (val: string) => {
-    if (!val) return '';
-    const cleaned = val.replace(/<!--[\s\S]*?-->/g, '').trim();
-    const nestedMatch = cleaned.match(/\{\{([^\|}]+)(?:\|([^}]+))?\}\}/);
-    if (nestedMatch) {
-      const macro = nestedMatch[1].trim();
-      const arg = nestedMatch[2] ? nestedMatch[2].trim() : '';
-      if (VALID_ELEMENTS.has(macro)) return macro;
-      if (VALID_ELEMENTS.has(arg)) return arg;
-      return arg || macro;
-    }
-    return cleaned
-      .replace(/<br\s*\/?>/gi, '\n')
-      .replace(/\[\[(?:[^\]]*\|)?([^\]]+)\]\]/g, '$1')
-      .trim();
-  };
-
-  if (!cardName && (namedParams['name'] || rawParams[3])) {
-    cardName = cleanParam(namedParams['name'] || rawParams[3]);
+  if (!cardName && (named['name'] || positional[3])) {
+    cardName = cleanWikiMarkup(named['name'] || positional[3]);
   }
   if (!cardName) cardName = `Card ${cardId}`;
   if (isShining && !cardName.toLowerCase().includes('shining')) {
     cardName = `Shining ${cardName}`;
   }
 
-  const rarity = inferRarityFromId(cardId, namedParams['rarity'] || rawParams[1]);
+  const rarity = inferRarityFromId(cardId, named['rarity'] || positional[1]);
   const cardType =
-    namedParams['type'] || namedParams['card_type'] || determineCardType(cardId, templateName);
-  let traits = cleanParam(namedParams['trait'] || namedParams['traits'] || rawParams[4] || '');
+    cleanWikiMarkup(named['type'] || named['card_type'] || '') ||
+    determineCardType(cardId, templateName);
+
+  let traits = cleanWikiMarkup(
+    named['trait'] || named['traits'] || named['type_line'] || positional[4] || ''
+  );
   if (!traits && cardType.includes('Character')) traits = 'Pony';
 
   let element: string | null =
-    cleanParam(namedParams['element'] || namedParams['color'] || '') || null;
-  let rawCost = parseInt(namedParams['cost'] || namedParams['c'] || '0', 10) || 0;
+    cleanWikiMarkup(named['element'] || named['color'] || '') || null;
+  let rawCost = parseInt(named['cost'] || named['c'] || '0', 10) || 0;
   let rawPower =
-    parseInt(namedParams['power'] || namedParams['pwr'] || namedParams['p'] || '0', 10) || 0;
-  let ability = cleanParam(namedParams['effect'] || namedParams['ability'] || '');
-  const flavor = cleanParam(namedParams['flavor'] || '');
+    parseInt(named['power'] || named['pwr'] || named['p'] || '0', 10) || 0;
+
+  let ability = cleanWikiMarkup(
+    named['effect'] ||
+      named['effect_en'] ||
+      named['ability'] ||
+      named['skill'] ||
+      named['text'] ||
+      named['card_text'] ||
+      named['desc'] ||
+      named['description'] ||
+      ''
+  );
+  const flavor = cleanWikiMarkup(named['flavor'] || named['flavor_text'] || '');
 
   const numericTokens: number[] = [];
   const textTokens: string[] = [];
-  for (let i = 0; i < rawParams.length; i++) {
-    const val = cleanParam(rawParams[i]);
+  for (let i = 0; i < positional.length; i++) {
+    const val = cleanWikiMarkup(positional[i]);
     if (!val) continue;
     if (!element && VALID_ELEMENTS.has(val)) {
       element = val;
@@ -437,8 +527,21 @@ async function upsertCardFromWikiTitle(
     element = inferElementFromName(cardName) || (cardType === 'Scene' ? 'Everyday' : null);
   }
 
+  // Pre-write validation guard: refuse dirty markup before touching PostgreSQL
+  if (/\{\{|\}\}|\[\[|\]\]/.test(ability) || /\{\{|\}\}|\[\[|\]\]/.test(traits)) {
+    console.warn(`[VALIDATION BLOCKED] ${cardId} still has unparsed markup: ${ability}`);
+    return 'INVALID';
+  }
+
   const { cost, power, defense } = enforceCardTypeStats(cardType, rawCost, rawPower);
   const publicR2Url = `${R2_PUBLIC_BASE}/cards/${cardId}.webp`;
+
+  if (dryRun) {
+    if (['BP04-CR01', 'BP04-CR07', 'BP04-GR01'].includes(cardId)) {
+      console.log(`[DRY RUN ${cardId}] ${cardName} | Traits: ${traits} | Effect: ${ability}`);
+    }
+    return 'UPSERTED';
+  }
 
   await client.query(
     `
@@ -478,13 +581,21 @@ async function upsertCardFromWikiTitle(
     ]
   );
 
-  return true;
+  return 'UPSERTED';
 }
 
-async function runStage1DatabaseSync(client: pg.PoolClient) {
+async function runStage1DatabaseSync(
+  client: pg.PoolClient,
+  targetSet: string | null,
+  dryRun: boolean
+) {
   const stageStart = Date.now();
   console.log('\n====================================================');
-  console.log('[STAGE 1] MASTER CATALOG SYNC & RARITY REPAIR');
+  console.log(
+    `[STAGE 1] MASTER CATALOG SYNC (${targetSet ? `SET: ${targetSet}` : 'ALL ACTIVE SETS'}${
+      dryRun ? ' | DRY RUN' : ''
+    })`
+  );
   console.log('====================================================');
 
   const configPath = path.resolve(process.cwd(), '4_data/allowed_sets.json');
@@ -514,136 +625,65 @@ async function runStage1DatabaseSync(client: pg.PoolClient) {
     }
   }
 
-  const { rowCount: repairedRarities } = await client.query(`
-    UPDATE game.cards
-    SET rarity = CASE
-      WHEN id ~* '-SSR[0-9]+' THEN 'SSR'
-      WHEN id ~* '-SPR[0-9]+' THEN 'SPR'
-      WHEN id ~* '-RR[0-9]+'  THEN 'RR'
-      WHEN id ~* '-ER[0-9]+'  THEN 'ER'
-      WHEN id ~* '-CR[0-9]+'  THEN 'CR'
-      WHEN id ~* '-GR[0-9]+'  THEN 'GR'
-      WHEN id ~* '-UR[0-9]+'  THEN 'UR'
-      WHEN id ~* '-SR[0-9]+'  THEN 'SR'
-      WHEN id ~* '-U[0-9]+'   THEN 'U'
-      WHEN id ~* '^TK-'       THEN 'TK'
-      ELSE rarity
-    END
-    WHERE rarity = 'C' AND id !~* '-C[0-9]+';
-  `);
-  console.log(`[STAGE 1] Corrected rarity codes on ${repairedRarities ?? 0} existing cards.`);
-
-  await client.query(`
-    UPDATE game.cards
-    SET power = 0,
-        defense = 0,
-        cost = CASE
-          WHEN card_type IN ('Story', 'Scene', 'Mane Character', 'Token') THEN 0
-          ELSE cost
-        END
-    WHERE card_type NOT IN ('Character', 'Friend Character')
-      AND (power <> 0 OR defense <> 0);
-  `);
+  if (targetSet) {
+    activeSets = new Set([targetSet.toUpperCase()]);
+  }
 
   const allTitles = await fetchWikiAllPages();
   const cardPages = allTitles.filter((t) => {
     if (!/^[※]?[A-Z0-9]+-[※]?[A-Z0-9]+/i.test(t)) return false;
+    if (t.includes('/')) return false; // Skip translation subpages
     const m = t.match(/^([※]?[A-Z0-9]+)-[※]?[A-Z0-9]+/i);
     const setCode = m ? m[1].replace(/※/g, '').toUpperCase() : '';
     return activeSets.has(setCode);
   });
 
-  console.log(`[STAGE 1] Syncing ${cardPages.length} active-set wiki card pages...`);
+  console.log(`[STAGE 1] Syncing ${cardPages.length} canonical wiki card pages...`);
 
   let upserted = 0;
+  let invalid = 0;
   for (let i = 0; i < cardPages.length; i++) {
     const title = cardPages[i];
-    if (await upsertCardFromWikiTitle(client, title)) {
-      upserted++;
-    }
+    const outcome = await upsertCardFromWikiTitle(client, title, dryRun);
+    if (outcome === 'UPSERTED') upserted++;
+    if (outcome === 'INVALID') invalid++;
+
     if ((i + 1) % 50 === 0 || i + 1 === cardPages.length) {
       console.log(
-        `  [Stage 1 Wiki Progress] ${i + 1}/${cardPages.length} (${upserted} synced) • ${formatElapsed(
+        `  [Stage 1 Wiki Progress] ${i + 1}/${cardPages.length} (${upserted} synced, ${invalid} blocked) • ${formatElapsed(
           stageStart
         )}`
       );
     }
-    await delay(20);
+    await delay(80);
   }
 
-  const { rows: existingRows } = await client.query<{ id: string }>(
-    'SELECT UPPER(id) AS id FROM game.cards'
-  );
-  const existingSet = new Set(existingRows.map((r) => r.id));
+  if (!dryRun) {
+    // Mirror clean metadata onto -S Shining variants
+    const { rowCount: syncedParallels } = await client.query(
+      `
+      UPDATE game.cards AS s
+      SET effect_text = base.effect_text,
+          traits = COALESCE(NULLIF(base.traits, ''), s.traits),
+          name = CASE WHEN s.name LIKE 'Shining Card %' THEN 'Shining ' || base.name ELSE s.name END,
+          element = COALESCE(s.element, base.element),
+          cost = CASE WHEN s.card_type IN ('Story', 'Scene', 'Mane Character', 'Token') THEN 0 ELSE GREATEST(s.cost, base.cost) END,
+          power = CASE WHEN s.card_type NOT IN ('Character', 'Friend Character') THEN 0 ELSE GREATEST(s.power, base.power) END,
+          defense = CASE WHEN s.card_type NOT IN ('Character', 'Friend Character') THEN 0 ELSE GREATEST(s.defense, base.defense) END
+      FROM game.cards AS base
+      WHERE s.id LIKE '%-S'
+        AND base.id = REGEXP_REPLACE(s.id, '-S$', '')
+        ${targetSet ? 'AND s.set_code = $1' : ''};
+      `,
+      targetSet ? [targetSet.toUpperCase()] : []
+    );
 
-  const missingCandidates: { setCode: string; expectedId: string }[] = [];
-  for (const [setCode, idList] of Object.entries(EXPECTED_SET_IDS)) {
-    if (!activeSets.has(setCode)) continue;
-    for (const expectedId of idList) {
-      if (!existingSet.has(expectedId.toUpperCase())) {
-        missingCandidates.push({ setCode, expectedId });
-      }
-    }
+    console.log(
+      `[STAGE 1 COMPLETE in ${formatElapsed(
+        stageStart
+      )}] Upserted ${upserted} wiki pages | Synced ${syncedParallels ?? 0} "-S" parallels.`
+    );
   }
-
-  console.log(
-    `[STAGE 1] Probing ${missingCandidates.length} missing expected BP04/TK card IDs...`
-  );
-
-  let backfilledMissing = 0;
-  for (let i = 0; i < missingCandidates.length; i++) {
-    const { setCode, expectedId } = missingCandidates[i];
-    const foundTitle = await searchWikiTitleForId(expectedId);
-    if (foundTitle && (await upsertCardFromWikiTitle(client, foundTitle, expectedId))) {
-      backfilledMissing++;
-      console.log(`  [${i + 1}/${missingCandidates.length}] [BACKFILLED] ${expectedId} <- "${foundTitle}"`);
-    } else {
-      const baseId = expectedId.replace(/-S$/i, '');
-      const isShining = expectedId.endsWith('-S');
-      const cardType = determineCardType(expectedId, '');
-      const rarity = inferRarityFromId(expectedId);
-      const stubName = isShining ? `Shining Card ${baseId}` : `Card ${baseId}`;
-      const stats = enforceCardTypeStats(cardType, 0, 0);
-
-      await client.query(
-        `
-        INSERT INTO game.cards (
-          id, card_number, name, card_type, set_code, cost, power, defense,
-          traits, effect_text, element, rarity, image_url
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, '', '', $9, $10, $11)
-        ON CONFLICT (id) DO NOTHING;
-        `,
-        [
-          expectedId,
-          expectedId,
-          stubName,
-          cardType,
-          setCode,
-          stats.cost,
-          stats.power,
-          stats.defense,
-          cardType === 'Scene' ? 'Everyday' : null,
-          rarity,
-          `${R2_PUBLIC_BASE}/cards/${expectedId}.webp`,
-        ]
-      );
-      backfilledMissing++;
-      if ((i + 1) % 15 === 0 || i + 1 === missingCandidates.length) {
-        console.log(
-          `  [Stage 1 Backfill Progress] ${i + 1}/${missingCandidates.length} checked • ${formatElapsed(
-            stageStart
-          )}`
-        );
-      }
-    }
-    await delay(50);
-  }
-
-  console.log(
-    `[STAGE 1 COMPLETE in ${formatElapsed(
-      stageStart
-    )}] Upserted ${upserted} wiki pages + backfilled ${backfilledMissing} missing BP04/TK entries.`
-  );
 }
 
 // ============================================================================
@@ -878,13 +918,17 @@ async function scrapeWikiArtViaAPI(cardId: string): Promise<string | null> {
   }
 }
 
-async function runStage2R2ArtSync(client: pg.PoolClient, wipeR2: boolean) {
+async function runStage2R2ArtSync(
+  client: pg.PoolClient,
+  wipeR2: boolean,
+  targetSet: string | null
+) {
   const stageStart = Date.now();
   console.log('\n====================================================');
   console.log('[STAGE 2] R2 ASSET AUDIT, UNIFORM RESIZE & UPLOAD');
   console.log('====================================================');
 
-  if (wipeR2) {
+  if (wipeR2 && !targetSet) {
     const deleted = await wipeR2CardsFolder();
     console.log(`[WIPE] Removed ${deleted} existing R2 card images.`);
     await client.query('UPDATE game.cards SET image_url = NULL;');
@@ -895,7 +939,12 @@ async function runStage2R2ArtSync(client: pg.PoolClient, wipeR2: boolean) {
     name: string;
     card_type: string;
     image_url: string | null;
-  }>('SELECT id, name, card_type, image_url FROM game.cards ORDER BY id ASC');
+  }>(
+    `SELECT id, name, card_type, image_url FROM game.cards
+     ${targetSet ? 'WHERE set_code = $1' : ''}
+     ORDER BY id ASC`,
+    targetSet ? [targetSet.toUpperCase()] : []
+  );
 
   console.log(`[STAGE 2] Auditing ${cards.length} cards against R2 bucket "${BUCKET_NAME}"...`);
 
@@ -982,122 +1031,41 @@ async function runStage2R2ArtSync(client: pg.PoolClient, wipeR2: boolean) {
 }
 
 // ============================================================================
-// STAGE 3: OCR EXTRACTION, CONTEXTUAL GRAMMAR REPAIR & PARALLEL SYNC
+// STAGE 3: NON-DESTRUCTIVE ENGINE PARSER AUDIT & OPTIONAL OCR FALLBACK
 // ============================================================================
-function levenshtein(a: string, b: string): number {
-  const m = a.length;
-  const n = b.length;
-  const dp: number[][] = Array.from({ length: m + 1 }, () => Array(n + 1).fill(0));
-  for (let i = 0; i <= m; i++) dp[i][0] = i;
-  for (let j = 0; j <= n; j++) dp[0][j] = j;
-  for (let i = 1; i <= m; i++) {
-    for (let j = 1; j <= n; j++) {
-      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
-    }
-  }
-  return dp[m][n];
-}
-
-function closestBracketTerm(rawInner: string): string {
-  const cleaned = rawInner.replace(/[^A-Za-z' ]/g, ' ').replace(/\s{2,}/g, ' ').trim();
-  if (!cleaned) return rawInner;
-
-  let bestTerm = cleaned;
-  let bestDist = Infinity;
-  for (const term of KNOWN_BRACKET_TERMS) {
-    const dist = levenshtein(cleaned.toLowerCase(), term.toLowerCase());
-    if (dist < bestDist) {
-      bestDist = dist;
-      bestTerm = term;
-    }
-  }
-  return bestDist <= Math.ceil(bestTerm.length * 0.42) ? bestTerm : cleaned;
-}
-
-function repairAbilityText(rawText: string, cardType: string): string {
-  if (!rawText || !rawText.trim()) return '';
-
-  let s = rawText
-    .replace(/\r?\n+/g, ' ')
-    .replace(/[|\\/]+/g, ' ')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
-
-  const normalizedType = String(cardType || '').toLowerCase();
-
-  if (normalizedType === 'story') {
-    s = s.replace(
-      /^.*?\b(?:When|vinci|Wh)\s+[a-z]{4,12}\s+to\s+[a-z]{2,6}\s+[a-z]{3,7}[,;:]?\s*/i,
-      'When promoted to this stage, '
-    );
-    const periodMatch = s.match(/^(When promoted to this stage,[^.]+\.)/i);
-    if (periodMatch) {
-      s = periodMatch[1];
-    } else if (/win\s+the\s+game/i.test(s)) {
-      s = 'When promoted to this stage, you win the game.';
-    }
-  } else {
-    s = s
-      .replace(/\bPre[\s-]*plan\b/gi, 'Pre-Plan:')
-      .replace(/\bAppear\b(?!\s*:)/gi, 'Appear:')
-      .replace(/\bFarewell\b(?!\s*:)/gi, 'Farewell:')
-      .replace(/\bInspo\s*Boost\b(?!\s*:)/gi, 'Inspo Boost:')
-      .replace(/\bInspiration\s*Boost\b(?!\s*:)/gi, 'Inspiration Boost:')
-      .replace(/:\s*:/g, ':');
-  }
-
-  s = s
-    .replace(/[\[\(「｢]\s*([A-Za-z:.' -]{3,26}?)\s*[\]\)」｣]/g, (_, inner) => {
-      return `「${closestBracketTerm(inner)}」`;
-    })
-    .replace(/\bAdventure:\s*Area\b/gi, 'Adventure Area')
-    .replace(/\bScene:\s*Area\b/gi, 'Scene Area')
-    .replace(/\bRetirement:\s*Area\b/gi, 'Retirement Area')
-    .replace(/\bStory:\s*Area\b/gi, 'Story Area')
-    .replace(/\bCost\s+of\s+Force\s+of\s+Harmon[a-z]*/gi, 'Cost of Force of Harmony')
-    .replace(/[—–]\s*(\d+)\s*i?Inspiration/gi, '-$1 Inspiration')
-    .replace(/\+\s*(\d+)\s*Inspiration/gi, '+$1 Inspiration')
-    .replace(/\b(?:SD\d+|BP\d+|TK\d+)[A-Z0-9-]*\b.*$/i, '')
-    .replace(/©\s*\d{4}\s*Hasbro\.?/gi, '')
-    .replace(/\s+,/g, ',')
-    .replace(/\s+\./g, '.')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
-
-  if (
-    normalizedType.includes('character') &&
-    /^(?:Choose|Draw|Reveal|Discard|Put|Switch|Move|Retire|All|Each)\b/.test(s)
-  ) {
-    s = `Appear: ${s}`;
-  }
-
-  return s;
-}
-
-async function runStage3EffectsAndParallels(client: pg.PoolClient, forceOcr: boolean) {
+async function runStage3AuditAndOptionalOcr(
+  client: pg.PoolClient,
+  forceOcr: boolean,
+  targetSet: string | null
+) {
   const stageStart = Date.now();
   console.log('\n====================================================');
-  console.log('[STAGE 3] EFFECT TEXT OCR, REPAIR & PARALLEL SYNC');
+  console.log('[STAGE 3] ENGINE PARSER AUDIT (NON-DESTRUCTIVE)');
   console.log('====================================================');
 
   if (forceOcr) {
-    const { rows: cards } = await client.query<{
+    const { rows: missingTextCards } = await client.query<{
       id: string;
       name: string;
       card_type: string;
       image_url: string | null;
     }>(
       `SELECT id, name, card_type, image_url FROM game.cards
-       WHERE image_url IS NOT NULL AND id NOT LIKE '%-S'
-       ORDER BY id ASC`
+       WHERE image_url IS NOT NULL
+         AND id NOT LIKE '%-S'
+         AND COALESCE(TRIM(effect_text), '') = ''
+         ${targetSet ? 'AND set_code = $1' : ''}
+       ORDER BY id ASC`,
+      targetSet ? [targetSet.toUpperCase()] : []
     );
 
-    console.log(`[STAGE 3] Running OCR across ${cards.length} base cards...`);
+    console.log(
+      `[STAGE 3] Running OCR fallback ONLY on ${missingTextCards.length} cards with empty effect_text...`
+    );
     const worker = await createWorker('eng');
     try {
-      for (let i = 0; i < cards.length; i++) {
-        const card = cards[i];
+      for (let i = 0; i < missingTextCards.length; i++) {
+        const card = missingTextCards[i];
         try {
           const res = await fetchWithTimeout(card.image_url!, {}, 10000);
           if (res.ok) {
@@ -1132,10 +1100,10 @@ async function runStage3EffectsAndParallels(client: pg.PoolClient, forceOcr: boo
             const {
               data: { text },
             } = await worker.recognize(processedBox);
-            const repaired = repairAbilityText(text, card.card_type);
-            if (repaired) {
+            const cleaned = text.replace(/\s+/g, ' ').trim();
+            if (cleaned) {
               await client.query('UPDATE game.cards SET effect_text = $1 WHERE id = $2', [
-                repaired,
+                cleaned,
                 card.id,
               ]);
             }
@@ -1143,53 +1111,11 @@ async function runStage3EffectsAndParallels(client: pg.PoolClient, forceOcr: boo
         } catch {
           // continue on individual card OCR failure
         }
-
-        if ((i + 1) % 40 === 0 || i + 1 === cards.length) {
-          console.log(
-            `  [Stage 3 OCR Progress] ${i + 1}/${cards.length} • ${formatElapsed(stageStart)}`
-          );
-        }
       }
     } finally {
       await worker.terminate();
     }
   }
-
-  const { rows: abilityRows } = await client.query<{
-    id: string;
-    name: string;
-    card_type: string;
-    effect_text: string;
-  }>(`
-    SELECT id, name, card_type, effect_text
-    FROM game.cards
-    WHERE effect_text IS NOT NULL AND TRIM(effect_text) <> ''
-  `);
-
-  let repairedCount = 0;
-  for (const row of abilityRows) {
-    const cleaned = repairAbilityText(row.effect_text, row.card_type);
-    if (cleaned !== row.effect_text) {
-      await client.query('UPDATE game.cards SET effect_text = $1 WHERE id = $2', [
-        cleaned,
-        row.id,
-      ]);
-      repairedCount++;
-    }
-  }
-
-  const { rowCount: syncedParallels } = await client.query(`
-    UPDATE game.cards AS s
-    SET effect_text = base.effect_text,
-        name = CASE WHEN s.name LIKE 'Shining Card %' THEN 'Shining ' || base.name ELSE s.name END,
-        element = COALESCE(s.element, base.element),
-        cost = CASE WHEN s.card_type IN ('Story', 'Scene', 'Mane Character', 'Token') THEN 0 ELSE GREATEST(s.cost, base.cost) END,
-        power = CASE WHEN s.card_type NOT IN ('Character', 'Friend Character') THEN 0 ELSE GREATEST(s.power, base.power) END,
-        defense = CASE WHEN s.card_type NOT IN ('Character', 'Friend Character') THEN 0 ELSE GREATEST(s.defense, base.defense) END
-    FROM game.cards AS base
-    WHERE s.id LIKE '%-S'
-      AND base.id = REGEXP_REPLACE(s.id, '-S$', '');
-  `);
 
   const { rows: auditRows } = await client.query<{
     id: string;
@@ -1197,18 +1123,18 @@ async function runStage3EffectsAndParallels(client: pg.PoolClient, forceOcr: boo
     card_type: string;
     effect_text: string;
     image_url: string;
-  }>(`
-    SELECT id, name, card_type, effect_text, image_url
-    FROM game.cards
-    WHERE effect_text IS NOT NULL AND TRIM(effect_text) <> ''
-    ORDER BY id ASC
-  `);
+  }>(
+    `SELECT id, name, card_type, effect_text, image_url
+     FROM game.cards
+     WHERE effect_text IS NOT NULL AND TRIM(effect_text) <> ''
+       ${targetSet ? 'AND set_code = $1' : ''}
+     ORDER BY id ASC`,
+    targetSet ? [targetSet.toUpperCase()] : []
+  );
 
   const flagged = auditRows.filter((row) => {
     const text = sanitizeCardText(row.effect_text);
-    const openB = (text.match(/「/g) || []).length;
-    const closeB = (text.match(/」/g) || []).length;
-    if (openB !== closeB || /[|\\~_<>@#*]/.test(text)) return true;
+    if (/\{\{|\}\}|\[\[|\]\]|<br/i.test(text)) return true;
 
     const appear = extractTriggerClause(text, 'Appear');
     const farewell = extractTriggerClause(text, 'Farewell');
@@ -1221,11 +1147,7 @@ async function runStage3EffectsAndParallels(client: pg.PoolClient, forceOcr: boo
   fs.writeFileSync(outPath, JSON.stringify(flagged, null, 2), 'utf-8');
 
   console.log(
-    `[STAGE 3 COMPLETE in ${formatElapsed(
-      stageStart
-    )}] Repaired ${repairedCount} texts | Synced ${
-      syncedParallels ?? 0
-    } "-S" parallels | Flagged for review: ${flagged.length}`
+    `[STAGE 3 COMPLETE in ${formatElapsed(stageStart)}] Audited ${auditRows.length} active cards | Flagged for review: ${flagged.length}`
   );
 }
 
@@ -1294,26 +1216,32 @@ async function runMasterSync() {
   const skipCollection = args.includes('--skip-collection');
   const wipeR2 = args.includes('--wipe-r2');
   const forceOcr = args.includes('--force-ocr');
+  const dryRun = args.includes('--dry-run');
+
+  const setArg = args.find((a) => a.startsWith('--set='));
+  const targetSet = setArg ? setArg.split('=')[1]?.trim().toUpperCase() : null;
 
   const grantArg = args.find((a) => a.startsWith('--grant-full-to='));
   const grantFullUsername = grantArg ? grantArg.split('=')[1]?.trim() : undefined;
 
   const client = await pool.connect();
   try {
-    if (!skipDb) await runStage1DatabaseSync(client);
-    if (!skipArt) await runStage2R2ArtSync(client, wipeR2);
-    if (!skipText) await runStage3EffectsAndParallels(client, forceOcr);
-    if (!skipCollection) await runStage4CollectionBackfill(client, grantFullUsername);
+    if (!skipDb) await runStage1DatabaseSync(client, targetSet, dryRun);
+    if (!skipArt && !dryRun) await runStage2R2ArtSync(client, wipeR2, targetSet);
+    if (!skipText && !dryRun) await runStage3AuditAndOptionalOcr(client, forceOcr, targetSet);
+    if (!skipCollection && !dryRun) await runStage4CollectionBackfill(client, grantFullUsername);
 
     const { rows: summary } = await client.query<{
       set_code: string;
       total: number;
       missing_art: number;
+      dirty_text: number;
     }>(`
       SELECT
         COALESCE(set_code, 'UNKNOWN') AS set_code,
         COUNT(*)::int AS total,
-        COUNT(*) FILTER (WHERE image_url IS NULL OR TRIM(image_url) = '')::int AS missing_art
+        COUNT(*) FILTER (WHERE image_url IS NULL OR TRIM(image_url) = '')::int AS missing_art,
+        COUNT(*) FILTER (WHERE effect_text ~ '(\{\{|\}\}|\[\[|\]\])')::int AS dirty_text
       FROM game.cards
       GROUP BY 1
       ORDER BY 1;
@@ -1322,7 +1250,9 @@ async function runMasterSync() {
     console.log('\n====================================================');
     console.log(`[MASTER SYNC SUMMARY BY SET] (Total time: ${formatElapsed(totalStart)})`);
     for (const row of summary) {
-      console.log(`  • ${row.set_code.padEnd(8)} : ${row.total} cards (missing art: ${row.missing_art})`);
+      console.log(
+        `  • ${row.set_code.padEnd(8)} : ${row.total} cards (missing art: ${row.missing_art}, dirty text: ${row.dirty_text})`
+      );
     }
     console.log('====================================================\n');
   } finally {

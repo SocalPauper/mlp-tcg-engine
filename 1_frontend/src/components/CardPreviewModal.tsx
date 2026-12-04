@@ -111,6 +111,10 @@ export default function CardPreviewModal({
   const imgSrc = card.image_url || card.imageUrl || '';
   const rulesText = card.effect_text || card.effectText || 'No special effect text.';
   const cardType = card.card_type || card.type || 'Card';
+  const traitParts = String(card.traits || '')
+    .split(/\s*[•,|]\s*/)
+    .map((t) => t.trim())
+    .filter(Boolean);
   const maxCopies =
     cardType.toLowerCase().includes('mane') || cardType.toLowerCase().includes('main') ? 1 : 4;
   const resolvedOwned = ownedCount !== undefined ? ownedCount : fetchedQty;
@@ -252,7 +256,10 @@ export default function CardPreviewModal({
           <h3 style={{ margin: 0, color: '#ffd700', fontSize: '1.4rem' }}>{card.name}</h3>
 
           <div style={{ fontSize: '13px', color: '#fbcfe8', fontWeight: 800 }}>
-            {cardType} • {card.element || 'Everyday'} • Rarity: {card.rarity || 'C'}
+            {cardType}
+            {traitParts.length > 0 ? ` • ${traitParts.join(' • ')}` : ''}
+            {' • '}
+            {card.element || 'Everyday'} • Rarity: {card.rarity || 'C'}
             {card.cost !== undefined ? ` • Cost: ${card.cost}` : ''}
             {card.power ? ` • Inspiration: ${card.power}` : ''}
           </div>
