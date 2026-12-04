@@ -35,6 +35,25 @@ interface DeckBuilderProps {
 
 const API_BASE = 'https://mlp-tcg-engine.onrender.com';
 
+const RARITY_DISPLAY_NAMES: Record<string, string> = {
+  C: 'Common (C)',
+  U: 'Uncommon (U)',
+  R: 'Rare (R)',
+  RR: 'Ruby Rare (RR)',
+  SR: 'Super Rare (SR)',
+  SSR: 'Super Secret Rare (SSR)',
+  UR: 'Ultra Rare (UR)',
+  GR: 'Gold Rare (GR)',
+  CR: 'Crystal Rare (CR)',
+  SPR: 'Special Parallel Rare (SPR)',
+  ER: 'Element Rare (ER)',
+};
+
+function formatRarityLabel(rarity: string): string {
+  const code = String(rarity || 'C').toUpperCase();
+  return RARITY_DISPLAY_NAMES[code] || code;
+}
+
 function isValidManeCharacter(c: Card): boolean {
   if (c.card_type !== 'Mane Character') return false;
   const name = String(c.name || '');
@@ -104,6 +123,7 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedRarity, setSelectedRarity] = useState<string | 'ALL'>('ALL');
   const [selectedMainType, setSelectedMainType] = useState<string | 'ALL'>('ALL');
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const [isStarter, setIsStarter] = useState(mode === 'VIEW');
@@ -118,7 +138,12 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
   const [hoveredCard, setHoveredCard] = useState<Card | null>(null);
   const [inspectorGroup, setInspectorGroup] = useState<Card[]>([]);
   const [inspectorIndex, setInspectorIndex] = useState<number>(0);
+
+  // Touch scroll vs. tap disambiguation refs (prevents accidental card adds when scrolling on mobile)
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const touchStartPos = useRef<{ x: number; y: number } | null>(null);
+  const touchMovedRef = useRef<boolean>(false);
+  const suppressNextClickRef = useRef<boolean>(false);
 
   const activatePhase = (phase: BuildPhase) => {
     setShowDeckContents(false);
@@ -429,20 +454,59 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
     openInspector(card, group);
   };
 
-  const handleTouchStart = (card: Card, group: Card[] = []) => {
-    longPressTimer.current = setTimeout(() => {
-      openInspector(card, group);
-    }, 500);
-  };
-
-  const handleTouchEnd = () => {
+  const clearLongPressTimer = () => {
     if (longPressTimer.current) {
       clearTimeout(longPressTimer.current);
       longPressTimer.current = null;
     }
   };
 
+  const handleTouchStart = (e: React.TouchEvent, card: Card, group: Card[] = []) => {
+    const touch = e.touches[0];
+    touchStartPos.current = touch ? { x: touch.clientX, y: touch.clientY } : null;
+    touchMovedRef.current = false;
+    suppressNextClickRef.current = false;
+
+    clearLongPressTimer();
+    longPressTimer.current = setTimeout(() => {
+      if (!touchMovedRef.current) {
+        suppressNextClickRef.current = true;
+        openInspector(card, group);
+      }
+    }, 520);
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (!touchStartPos.current || touchMovedRef.current) return;
+    const touch = e.touches[0];
+    if (!touch) return;
+    const dx = Math.abs(touch.clientX - touchStartPos.current.x);
+    const dy = Math.abs(touch.clientY - touchStartPos.current.y);
+    if (dx > 10 || dy > 10) {
+      touchMovedRef.current = true;
+      clearLongPressTimer();
+    }
+  };
+
+  const handleTouchEnd = () => {
+    clearLongPressTimer();
+    if (touchMovedRef.current) {
+      suppressNextClickRef.current = true;
+    }
+    touchStartPos.current = null;
+  };
+
+  const shouldIgnoreTapFromScroll = (): boolean => {
+    if (suppressNextClickRef.current || touchMovedRef.current) {
+      suppressNextClickRef.current = false;
+      touchMovedRef.current = false;
+      return true;
+    }
+    return false;
+  };
+
   const addCardToDeck = (card: Card) => {
+    if (shouldIgnoreTapFromScroll()) return;
     if (isStarter) return;
 
     const canonicalId = card.id.replace(/^※/, '').replace(/-S$/i, '');
@@ -493,6 +557,7 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
   };
 
   const addStoryGroup = (group: Card[]) => {
+    if (shouldIgnoreTapFromScroll()) return;
     if (isStarter) return;
     if (storyDeck.length + group.length > 4) return alert('Story Deck can only hold 4 cards.');
 
@@ -655,24 +720,45 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
     alert('Decklist copied to clipboard in standard Kayou format!');
   };
 
+  const resolveImportedCard = (rawId: string): Card | undefined => {
+    const cleaned = rawId.trim().toLowerCase();
+    const isShiningPrefix = cleaned.includes('※');
+    const baseId = cleaned.replace(/※/g, '').replace(/-s$/i, '');
+
+    if (isShiningPrefix) {
+      return (
+        cards.find((c) => c.id.toLowerCase() === `${baseId}-s`) ||
+        cards.find((c) => c.id.toLowerCase() === cleaned) ||
+        cards.find((c) => c.id.toLowerCase() === baseId)
+      );
+    }
+
+    return (
+      cards.find((c) => c.id.toLowerCase() === cleaned) ||
+      cards.find((c) => c.id.toLowerCase() === `${baseId}-s`) ||
+      cards.find((c) => c.id.toLowerCase().replace(/※/g, '').replace(/-s$/i, '') === baseId)
+    );
+  };
+
   const handleImportDeck = () => {
     const lines = importText.split('\n');
     let foundMane: Card | null = null;
     const foundStories: Card[] = [];
     const foundScenes: Card[] = [];
     const foundMains: Card[] = [];
+    const unmatchedIds: string[] = [];
 
     for (const line of lines) {
       const trimmed = line.trim();
       if (!trimmed || trimmed.startsWith('//') || trimmed.startsWith('---')) continue;
 
       const match =
-        trimmed.match(/^(?:(\d+)x?\s+)?([A-Z0-9-※]+)\s+(.*)$/i) ||
-        trimmed.match(/^([A-Z0-9-※]+)\s+(.*)$/i);
+        trimmed.match(/^(?:(\d+)x?\s+)?([A-Z0-9-※]+)(?:\s+(.*))?$/i) ||
+        trimmed.match(/^([A-Z0-9-※]+)(?:\s+(.*))?$/i);
       if (match) {
-        const cardId = match[2] || match[1];
+        const cardId = (match[2] || match[1]).trim();
         const qty = match[1] && !isNaN(Number(match[1])) ? parseInt(match[1], 10) : 1;
-        const cardObj = cards.find((c) => c.id.toLowerCase() === cardId.toLowerCase());
+        const cardObj = resolveImportedCard(cardId);
         if (cardObj) {
           if (isValidManeCharacter(cardObj)) foundMane = cardObj;
           else if (isStoryCard(cardObj)) foundStories.push(cardObj);
@@ -681,6 +767,8 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
           } else {
             for (let i = 0; i < qty; i++) foundMains.push(cardObj);
           }
+        } else {
+          unmatchedIds.push(cardId);
         }
       }
     }
@@ -697,7 +785,14 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
     setImportText('');
     activatePhase('MAIN');
     setHasUnsavedChanges(true);
-    alert('Deck successfully imported!');
+
+    if (unmatchedIds.length > 0) {
+      alert(
+        `Deck imported! Note: These card IDs were not found in the catalog yet: ${unmatchedIds.join(', ')}`
+      );
+    } else {
+      alert('Deck successfully imported!');
+    }
   };
 
   const groupCardsById = (cardList: Card[], isStoryGroup: boolean = false): StackedCardGroup[] => {
@@ -723,7 +818,8 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
     const matchesSearch =
       card.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       card.id.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesRarity = selectedRarity === 'ALL' || card.rarity === selectedRarity;
+    const matchesRarity =
+      selectedRarity === 'ALL' || String(card.rarity || '').toUpperCase() === selectedRarity;
     const matchesUnlockVisibility = showLockedCards || !isCardLocked(card);
     return matchesSearch && matchesRarity && matchesUnlockVisibility;
   });
@@ -803,6 +899,12 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
 
   const groupedScenes = groupCardsById(sceneDeck, false);
   const groupedMain = groupCardsById(mainDeck, false);
+
+  const activeFilterCount =
+    (searchQuery.trim() ? 1 : 0) +
+    (selectedRarity !== 'ALL' ? 1 : 0) +
+    (buildPhase === 'MAIN' && selectedMainType !== 'ALL' ? 1 : 0) +
+    (!showLockedCards ? 1 : 0);
 
   return (
     <div className="deck-builder-container">
@@ -902,7 +1004,7 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
                       color: '#fde047',
                     }}
                   >
-                    🔍 {c.name} ({c.rarity})
+                    🔍 {c.name} ({formatRarityLabel(c.rarity)})
                   </div>
                 </div>
               ))}
@@ -918,14 +1020,14 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
         <div className="inspector-overlay" style={{ pointerEvents: 'auto' }}>
           <div
             className="inspector-modal"
-            style={{ flexDirection: 'column', padding: '30px', height: 'auto', width: '500px' }}
+            style={{ flexDirection: 'column', padding: '24px', height: 'auto', width: '500px' }}
           >
             <h2 style={{ color: '#fff', marginBottom: '15px' }}>Import Decklist</h2>
             <textarea
               rows={10}
               value={importText}
               onChange={(e) => setImportText(e.target.value)}
-              placeholder="Paste deck list here..."
+              placeholder="Paste deck list here (supports PonyRec ※ prefixes and standard IDs)..."
               style={{
                 width: '100%',
                 padding: '12px',
@@ -934,6 +1036,7 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
                 color: '#fff',
                 border: '1px solid #444',
                 marginBottom: '15px',
+                boxSizing: 'border-box',
               }}
             />
             <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
@@ -958,7 +1061,7 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
             className="inspector-modal"
             style={{
               flexDirection: 'column',
-              padding: '24px',
+              padding: '22px',
               width: '480px',
               maxWidth: '94vw',
               height: 'auto',
@@ -1000,8 +1103,36 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
               onMouseLeave={() => {
                 isDraggingCrop.current = false;
               }}
+              onTouchStart={(e) => {
+                const t = e.touches[0];
+                if (!t) return;
+                isDraggingCrop.current = true;
+                dragStartPos.current = {
+                  x: t.clientX,
+                  y: t.clientY,
+                  startCropX: cropX,
+                  startCropY: cropY,
+                };
+              }}
+              onTouchMove={(e) => {
+                if (!isDraggingCrop.current) return;
+                const t = e.touches[0];
+                if (!t) return;
+                const dx = t.clientX - dragStartPos.current.x;
+                const dy = t.clientY - dragStartPos.current.y;
+                setCropX(
+                  Math.max(0, Math.min(100, Math.round(dragStartPos.current.startCropX - dx * 0.35)))
+                );
+                setCropY(
+                  Math.max(0, Math.min(100, Math.round(dragStartPos.current.startCropY - dy * 0.35)))
+                );
+              }}
+              onTouchEnd={() => {
+                isDraggingCrop.current = false;
+              }}
               style={{
-                width: '320px',
+                width: '100%',
+                maxWidth: '320px',
                 height: '160px',
                 margin: '0 auto 14px auto',
                 borderRadius: '20px',
@@ -1013,6 +1144,7 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
                 boxShadow: '0 8px 25px rgba(0,0,0,0.6)',
                 cursor: 'grab',
                 userSelect: 'none',
+                touchAction: 'none',
                 position: 'relative',
               }}
             >
@@ -1221,7 +1353,8 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
                     className="meta-value"
                     style={{ fontSize: '14px', fontWeight: 600, color: '#fff' }}
                   >
-                    {hoveredCard.rarity} {hoveredCard.id.endsWith('-S') ? '(Shining Foil)' : ''}
+                    {formatRarityLabel(hoveredCard.rarity)}{' '}
+                    {hoveredCard.id.endsWith('-S') ? '(Shining Foil)' : ''}
                   </span>
                 </div>
               </div>
@@ -1346,65 +1479,82 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
               className={`phase-btn ${!showDeckContents && buildPhase === 'MAIN' ? 'active' : ''}`}
               onClick={() => activatePhase('MAIN')}
             >
-              4. Main Deck
+              4. Main
             </button>
             <button
               className={`phase-btn showcase-tab-btn ${showDeckContents ? 'active' : ''}`}
               onClick={() => setShowDeckContents((prev) => !prev)}
             >
-              {showDeckContents ? '📖 Browse Library' : `✦ Show Deck Contents (${totalCards}/70)`}
+              {showDeckContents ? '📖 Library' : `✦ Deck (${totalCards}/70)`}
             </button>
           </div>
 
           {!showDeckContents && (
-            <div className="filters-bar">
-              <input
-                type="text"
-                placeholder="Search ponies, items, IDs..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="search-input input-bubble"
-              />
-              {buildPhase === 'MAIN' && (
+            <>
+              <div className="mobile-filter-toggle-row">
+                <span className="mobile-tip-pill">
+                  Tap to add • Long-press to inspect
+                </span>
+                <button
+                  type="button"
+                  className="phase-btn mobile-filters-toggle-btn"
+                  onClick={() => setMobileFiltersOpen((prev) => !prev)}
+                >
+                  {mobileFiltersOpen
+                    ? '✕ Hide Filters'
+                    : `🔍 Filters${activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}`}
+                </button>
+              </div>
+
+              <div className={`filters-bar ${mobileFiltersOpen ? 'mobile-expanded' : ''}`}>
+                <input
+                  type="text"
+                  placeholder="Search ponies, items, IDs..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="search-input input-bubble"
+                />
+                {buildPhase === 'MAIN' && (
+                  <select
+                    value={selectedMainType}
+                    onChange={(e) => setSelectedMainType(e.target.value)}
+                    className="rarity-select input-bubble"
+                  >
+                    <option value="ALL">All Types</option>
+                    <option value="Character">Character</option>
+                    <option value="Friend Character">Friend Character</option>
+                    <option value="Event">Event</option>
+                    <option value="Item">Item</option>
+                  </select>
+                )}
                 <select
-                  value={selectedMainType}
-                  onChange={(e) => setSelectedMainType(e.target.value)}
+                  value={selectedRarity}
+                  onChange={(e) => setSelectedRarity(e.target.value)}
                   className="rarity-select input-bubble"
                 >
-                  <option value="ALL">All Types</option>
-                  <option value="Character">Character</option>
-                  <option value="Friend Character">Friend Character</option>
-                  <option value="Event">Event</option>
-                  <option value="Item">Item</option>
+                  <option value="ALL">All Rarities</option>
+                  <option value="C">Common (C)</option>
+                  <option value="U">Uncommon (U)</option>
+                  <option value="R">Rare (R)</option>
+                  <option value="RR">Ruby Rare (RR)</option>
+                  <option value="SR">Super Rare (SR)</option>
+                  <option value="SSR">Super Secret Rare (SSR)</option>
+                  <option value="UR">Ultra Rare (UR)</option>
+                  <option value="GR">Gold Rare (GR)</option>
+                  <option value="CR">Crystal Rare (CR)</option>
+                  <option value="SPR">Special Parallel Rare (SPR)</option>
                 </select>
-              )}
-              <select
-                value={selectedRarity}
-                onChange={(e) => setSelectedRarity(e.target.value)}
-                className="rarity-select input-bubble"
-              >
-                <option value="ALL">All Rarities</option>
-                <option value="C">Common (C)</option>
-                <option value="U">Uncommon (U)</option>
-                <option value="R">Rare (R)</option>
-                <option value="SR">Super Rare (SR)</option>
-                <option value="SSR">Super Secret Rare (SSR)</option>
-                <option value="UR">Ultra Rare (UR)</option>
-                <option value="GR">Gold Rare (GR)</option>
-                <option value="CR">Crystal Rare (CR)</option>
-                <option value="DR">Diamond Rare (DR)</option>
-                <option value="SPR">Special Parallel (SPR)</option>
-              </select>
 
-              <label className="locked-toggle-pill">
-                <input
-                  type="checkbox"
-                  checked={showLockedCards}
-                  onChange={(e) => setShowLockedCards(e.target.checked)}
-                />
-                <span>Show Wishlist / Locked 🔒</span>
-              </label>
-            </div>
+                <label className="locked-toggle-pill">
+                  <input
+                    type="checkbox"
+                    checked={showLockedCards}
+                    onChange={(e) => setShowLockedCards(e.target.checked)}
+                  />
+                  <span>Show Wishlist / Locked 🔒</span>
+                </label>
+              </div>
+            </>
           )}
         </div>
 
@@ -1623,8 +1773,10 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
                       className={`story-stack ${isLocked ? 'locked' : ''}`}
                       onClick={() => addStoryGroup(group)}
                       onContextMenu={(e) => handleContextMenu(e, group[0], group)}
-                      onTouchStart={() => handleTouchStart(group[0], group)}
+                      onTouchStart={(e) => handleTouchStart(e, group[0], group)}
+                      onTouchMove={handleTouchMove}
                       onTouchEnd={handleTouchEnd}
+                      onTouchCancel={handleTouchEnd}
                     >
                       {group.map((card) => (
                         <img
@@ -1649,8 +1801,10 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
                       className={`card-item ${isLocked ? 'locked' : getCardFoilClass(card)}`}
                       onClick={() => addCardToDeck(card)}
                       onContextMenu={(e) => handleContextMenu(e, card)}
-                      onTouchStart={() => handleTouchStart(card)}
+                      onTouchStart={(e) => handleTouchStart(e, card)}
+                      onTouchMove={handleTouchMove}
                       onTouchEnd={handleTouchEnd}
+                      onTouchCancel={handleTouchEnd}
                     >
                       <img src={card.image_url} alt={card.name} loading="lazy" />
                       {isLocked && <div className="lock-icon">🔒</div>}
@@ -1748,7 +1902,7 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
             {!isStarter && (
               <button
                 className="phase-btn"
-                style={{ padding: '10px 14px' }}
+                style={{ padding: '10px 14px', flex: '0 0 auto' }}
                 onClick={() => {
                   setCropCandidateUrl(
                     deckBannerUrl || maneCharacter?.image_url || storyDeck[0]?.image_url || ''

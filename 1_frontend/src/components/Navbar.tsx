@@ -42,6 +42,8 @@ const CONTRAST_MODE_OPTIONS: { id: ContrastModeId; label: string }[] = [
   { id: 'dark', label: '🌙 Dark' },
 ];
 
+const DISCORD_INVITE_URL = 'https://discord.gg/7r3ZnU9N39';
+
 export default function Navbar({
   currentTab,
   setCurrentTab,
@@ -61,6 +63,7 @@ export default function Navbar({
   const statusLabel = user?.isVerified ? 'Verified ✓' : user?.isSafeMode ? 'Safe Mode 🔒' : 'Member';
   const statusColor = user?.isVerified ? '#34d399' : user?.isSafeMode ? '#fbbf24' : '#c084fc';
 
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showBugModal, setShowBugModal] = useState(false);
   const [bugCategory, setBugCategory] = useState('UI_UX');
   const [bugSummary, setBugSummary] = useState('');
@@ -76,6 +79,11 @@ export default function Navbar({
     { id: 'fanPage', label: '🎨 Fan Page' },
     { id: 'rules', label: '📜 Rules' },
   ];
+
+  const handleSelectTab = (tabId: string) => {
+    setCurrentTab(tabId);
+    setMobileMenuOpen(false);
+  };
 
   const handleSubmitGlobalBug = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -134,116 +142,184 @@ export default function Navbar({
 
   return (
     <>
-      <nav className="mlp-navbar">
-        <div className="nav-brand" onClick={() => setCurrentTab('hub')}>
-          <span className="nav-brand-crest">🦄✨</span>
-          <span className="nav-brand-title">Equestria Clash</span>
+      <nav className={`mlp-navbar ${mobileMenuOpen ? 'mobile-open' : ''}`}>
+        <div className="nav-top-row">
+          <div className="nav-brand" onClick={() => handleSelectTab('hub')}>
+            <span className="nav-brand-crest">🦄✨</span>
+            <span className="nav-brand-title">Equestria Clash</span>
+          </div>
+
+          {/* Compact Mobile Quick Strip & Drawer Toggle */}
+          <div className="nav-mobile-quick-actions">
+            {user ? (
+              <div className="points-badge mobile-compact-points" title="Pony Points">
+                <span>🪙</span> {displayPoints}
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onOpenAuth();
+                }}
+                className="auth-action-btn mobile-compact-login"
+              >
+                Login
+              </button>
+            )}
+
+            <button
+              type="button"
+              className="nav-mobile-hamburger"
+              aria-expanded={mobileMenuOpen}
+              aria-label="Toggle navigation menu"
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+            >
+              {mobileMenuOpen ? '✕ Close' : '☰ Menu'}
+            </button>
+          </div>
         </div>
 
-        <div className="nav-tabs-centered-beam">
-          {navItems.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={`nav-tab-btn ${currentTab === item.id ? 'active' : ''}`}
-              onClick={() => setCurrentTab(item.id)}
-            >
-              {item.label}
-            </button>
-          ))}
-
-          {isAdmin && (
-            <button
-              type="button"
-              className={`nav-tab-btn tab-admin ${currentTab === 'admin' ? 'active' : ''}`}
-              onClick={() => setCurrentTab('admin')}
-            >
-              🛡️ Admin
-            </button>
-          )}
-        </div>
-
-        <div className="nav-auth-container">
-          <select
-            aria-label="Favorite Character Color Scheme"
-            className="nav-theme-select"
-            value={ponyTheme}
-            onChange={(e) => setPonyTheme(e.target.value as PonyThemeId)}
-            title="Choose your favorite character color scheme"
-          >
-            {PONY_THEME_OPTIONS.map((opt) => (
-              <option key={opt.id} value={opt.id}>
-                {opt.label}
-              </option>
+        <div className={`nav-collapsible-body ${mobileMenuOpen ? 'is-open' : ''}`}>
+          <div className="nav-tabs-centered-beam">
+            {navItems.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={`nav-tab-btn ${currentTab === item.id ? 'active' : ''}`}
+                onClick={() => handleSelectTab(item.id)}
+              >
+                {item.label}
+              </button>
             ))}
-          </select>
 
-          <select
-            aria-label="Accessibility and Contrast Mode"
-            className="nav-theme-select"
-            value={contrastMode}
-            onChange={(e) => setContrastMode(e.target.value as ContrastModeId)}
-            title="Choose accessibility and contrast mode"
-          >
-            {CONTRAST_MODE_OPTIONS.map((opt) => (
-              <option key={opt.id} value={opt.id}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
+            {isAdmin && (
+              <button
+                type="button"
+                className={`nav-tab-btn tab-admin ${currentTab === 'admin' ? 'active' : ''}`}
+                onClick={() => handleSelectTab('admin')}
+              >
+                🛡️ Admin
+              </button>
+            )}
+          </div>
 
-          <button
-            type="button"
-            className="nav-bug-report-btn"
-            style={{
-              background: 'rgba(147, 51, 234, 0.28)',
-              borderColor: '#c084fc',
-              color: '#f3e8ff',
-            }}
-            onClick={onOpenTutorial}
-            title="New Player Guide & Rules Walkthrough"
-          >
-            📘 Tutorial
-          </button>
+          <div className="nav-auth-container">
+            <div className="nav-theme-select-group">
+              <select
+                aria-label="Favorite Character Color Scheme"
+                className="nav-theme-select"
+                value={ponyTheme}
+                onChange={(e) => setPonyTheme(e.target.value as PonyThemeId)}
+                title="Choose your favorite character color scheme"
+              >
+                {PONY_THEME_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
 
-          <button
-            type="button"
-            className="nav-bug-report-btn"
-            onClick={() => setShowBugModal(true)}
-            title="Report a bug or UI issue"
-          >
-            🐞 Report Bug
-          </button>
-
-          {user ? (
-            <div className="user-profile-group">
-              <div className="points-badge" title="Pony Points">
-                <span>🪙</span> {displayPoints} Pts
-              </div>
-              <div className="user-profile-widget">
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
-                  <span className="user-welcome">Hi, {user.displayName || user.username}</span>
-                  <span
-                    style={{
-                      fontSize: '10px',
-                      fontWeight: 800,
-                      color: statusColor,
-                      marginTop: '1px',
-                    }}
-                  >
-                    {statusLabel}
-                  </span>
-                </div>
-                <button type="button" onClick={logout} className="auth-action-btn logout-btn">
-                  Logout
-                </button>
-              </div>
+              <select
+                aria-label="Accessibility and Contrast Mode"
+                className="nav-theme-select"
+                value={contrastMode}
+                onChange={(e) => setContrastMode(e.target.value as ContrastModeId)}
+                title="Choose accessibility and contrast mode"
+              >
+                {CONTRAST_MODE_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
             </div>
-          ) : (
-            <button type="button" onClick={onOpenAuth} className="auth-action-btn login-cta">
-              Login / Register
-            </button>
-          )}
+
+            <div className="nav-utility-pill-row">
+              <a
+                href={DISCORD_INVITE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="nav-discord-btn"
+                title="Join the Equestria Clash Discord Server"
+                aria-label="Join Discord"
+              >
+                <svg
+                  className="nav-discord-icon"
+                  viewBox="0 0 127.14 96.36"
+                  xmlns="http://www.w3.org/2000/svg"
+                  aria-hidden="true"
+                >
+                  <path
+                    fill="currentColor"
+                    d="M107.7,8.07A105.15,105.15,0,0,0,77.26,0a77.19,77.19,0,0,0-3.3,6.83A96.67,96.67,0,0,0,53.22,6.83,77.19,77.19,0,0,0,49.88,0,105.15,105.15,0,0,0,19.44,8.07C3.66,31.58-1.86,54.65,1,77.53a105.17,105.17,0,0,0,32,16.09,79.35,79.35,0,0,0,6.77-11,68.29,68.29,0,0,1-10.65-5.11c.91-.66,1.8-1.34,2.65-2a75.58,75.58,0,0,0,51.52,0c.85.71,1.74,1.39,2.65,2a68.29,68.29,0,0,1-10.65,5.11,79.35,79.35,0,0,0,6.77,11,105.17,105.17,0,0,0,32-16.09C129.54,48.24,123.18,25.41,107.7,8.07ZM42.45,65.69C36.18,65.69,31,60,31,53S36.18,40.36,42.45,40.36,53.9,46,53.77,53,48.72,65.69,42.45,65.69Zm42.24,0C78.41,65.69,73.24,60,73.24,53S78.41,40.36,84.69,40.36,96.14,46,96,53,91,65.69,84.69,65.69Z"
+                  />
+                </svg>
+                <span>Discord</span>
+              </a>
+
+              <button
+                type="button"
+                className="nav-bug-report-btn nav-tutorial-btn"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onOpenTutorial();
+                }}
+                title="New Player Guide & Rules Walkthrough"
+              >
+                📘 Tutorial
+              </button>
+
+              <button
+                type="button"
+                className="nav-bug-report-btn"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setShowBugModal(true);
+                }}
+                title="Report a bug or UI issue"
+              >
+                🐞 Report Bug
+              </button>
+            </div>
+
+            {user ? (
+              <div className="user-profile-group">
+                <div className="points-badge desktop-only-points" title="Pony Points">
+                  <span>🪙</span> {displayPoints} Pts
+                </div>
+                <div className="user-profile-widget">
+                  <div className="user-profile-text">
+                    <span className="user-welcome">Hi, {user.displayName || user.username}</span>
+                    <span className="user-status-tag" style={{ color: statusColor }}>
+                      {statusLabel}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      logout();
+                    }}
+                    className="auth-action-btn logout-btn"
+                  >
+                    Logout
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onOpenAuth();
+                }}
+                className="auth-action-btn login-cta"
+              >
+                Login / Register
+              </button>
+            )}
+          </div>
         </div>
       </nav>
 

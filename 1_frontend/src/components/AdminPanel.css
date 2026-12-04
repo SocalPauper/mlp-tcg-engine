@@ -11,6 +11,8 @@
   background-position: center;
   font-family: 'Nunito', sans-serif;
   color: var(--ui-text);
+  box-sizing: border-box;
+  overflow-x: hidden;
 }
 
 .admin-header-row {
@@ -101,6 +103,8 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 .admin-two-col-grid {
@@ -392,6 +396,11 @@
   cursor: pointer;
 }
 
+.admin-ghost-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 .admin-action-btn {
   border: none;
   border-radius: 8px;
@@ -511,6 +520,7 @@
   align-items: center;
   justify-content: center;
   padding: 20px;
+  box-sizing: border-box;
 }
 
 .admin-modal-box {
@@ -525,4 +535,51 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
+  box-sizing: border-box;
+}
+
+@media (max-width: 768px) {
+  .admin-container {
+    padding: 14px 12px 48px;
+  }
+
+  .admin-container h1 {
+    font-size: 1.35rem;
+  }
+
+  .admin-tab-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding: 6px;
+    gap: 6px;
+  }
+
+  .admin-tab-btn {
+    flex-shrink: 0;
+    padding: 7px 12px;
+    font-size: 12px;
+  }
+
+  .admin-container .panel-box {
+    padding: 16px 14px;
+  }
+
+  .admin-two-col-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .announcement-composer-row {
+    flex-direction: column;
+  }
+
+  .admin-list-card-body {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .admin-container textarea,
+  .admin-container input,
+  .admin-container select {
+    font-size: 16px;
+  }
 }

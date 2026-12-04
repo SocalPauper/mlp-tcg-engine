@@ -815,11 +815,31 @@
 
 @media (max-width: 640px) {
   .binder-viewport {
-    padding: 16px 10px 48px;
+    padding: 14px 10px 48px;
+  }
+  .binder-header {
+    padding: 14px 16px;
+    border-radius: 24px;
+  }
+  .binder-header h2 {
+    font-size: 1.25rem;
+  }
+  .binder-progress-wrapper {
+    min-width: 100%;
+  }
+  .binder-controls-bar {
+    padding: 12px 14px;
+    border-radius: 20px;
+  }
+  .binder-input,
+  .binder-select {
+    font-size: 16px;
+    min-width: 100%;
   }
   .open-binder-case {
     padding: 10px;
     border-width: 3px;
+    border-radius: 20px;
   }
   .binder-leaf {
     padding: 10px;
@@ -829,8 +849,20 @@
     gap: 8px;
   }
   .binder-closed-cover {
-    padding: 28px 20px;
-    border-left-width: 16px;
-    min-height: 520px;
+    padding: 24px 16px;
+    border-left-width: 14px;
+    min-height: 460px;
+  }
+  .binder-cover-title {
+    font-size: 1.45rem;
+  }
+  .binder-pagination-bar {
+    padding: 12px 14px;
+    border-radius: 20px;
+    justify-content: center;
+  }
+  .binder-page-btn {
+    width: 100%;
+    text-align: center;
   }
 }

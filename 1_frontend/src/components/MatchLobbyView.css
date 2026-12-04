@@ -384,11 +384,40 @@
 }
 
 @media (max-width: 780px) {
+  .lobby-viewport {
+    padding: 16px 12px 48px;
+    align-items: flex-start;
+  }
+  .lobby-viewport::before {
+    letter-spacing: 14px;
+    font-size: 12px;
+    top: 6px;
+  }
+  .lobby-cloud-card {
+    padding: 20px 16px;
+    border-radius: 26px;
+    gap: 16px;
+  }
+  .lobby-title {
+    font-size: 1.3rem;
+  }
   .lobby-seats-stage {
     flex-direction: column;
+    gap: 12px;
+  }
+  .lobby-seat-card {
+    padding: 18px 14px;
+    border-radius: 22px;
+  }
+  .lobby-leader-frame {
+    width: 90px;
+    height: 124px;
+  }
+  .lobby-deck-select {
+    font-size: 16px;
   }
   .lobby-vs-divider {
-    padding: 4px 0;
+    padding: 2px 0;
   }
   .lobby-footer-bar {
     flex-direction: column;
