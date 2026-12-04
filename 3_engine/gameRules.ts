@@ -1774,7 +1774,10 @@ function resolveSingleTriggeredClause(
     resumeEndTurn
   );
   if (handChoice) {
-    if (handChoice.choiceType === 'PICK_REVEALED_TO_HAND' && (!handChoice.validIndices || handChoice.validIndices.length === 0)) {
+    if (
+      handChoice.choiceType === 'PICK_REVEALED_TO_HAND' &&
+      (!handChoice.validIndices || handChoice.validIndices.length === 0)
+    ) {
       const revealedCount = handChoice.candidateCards.length;
       const p = workingState.players[playerId];
       const remainingDeck = p.mainDeck.slice(revealedCount);
@@ -1823,7 +1826,9 @@ function resolveSingleTriggeredClause(
       card,
       triggerType,
       parsedKind: parsed.kind,
-      targetsOrChoice: `ChoiceType: ${handChoice.choiceType} (${handChoice.validIndices?.length || 0} valid options)`,
+      targetsOrChoice: `ChoiceType: ${handChoice.choiceType} (${
+        handChoice.validIndices?.length || 0
+      } valid options)`,
       status: 'AWAITING_INPUT',
       notes: handChoice.promptText,
     });
@@ -2248,7 +2253,6 @@ export function playCardFromHand(
     );
   }
 
-  // Event card
   let nextState: KayouGameState = {
     ...state,
     players: {
@@ -2385,7 +2389,14 @@ export function resolveHandChoice(
       'EFFECT',
       choice.sourceCard.name
     );
-    workingState = executeAppearOrFarewellEffect(workingState, actingPlayerId, chosenCard, emptyLane, 'Appear', true);
+    workingState = executeAppearOrFarewellEffect(
+      workingState,
+      actingPlayerId,
+      chosenCard,
+      emptyLane,
+      'Appear',
+      true
+    );
   } else if (choice.choiceType === 'CHOOSE_SCENE_TO_FLIP_UP') {
     const selectedSet = new Set(uniqueIndices);
     const updatedScenes = player.sceneArea.map((sc, idx) =>
@@ -3291,10 +3302,15 @@ export function canSceneInspireCharacter(
   }
 
   const text = sanitizeCardText(scene.card.effectText);
-  const id = String(scene.card.id || '').toUpperCase();
+  if (!text) {
+    return {
+      eligible: false,
+      boostAmount: 0,
+      reason: 'This Scene has no effect text granting an Inspiration Boost.',
+    };
+  }
 
-  const hasInspoKeyword =
-    /Inspo Boost|Inspiration Boost|\+\d+\s*Inspiration/i.test(text) || id.includes('-ER');
+  const hasInspoKeyword = /Inspo Boost|Inspiration Boost|\+\d+\s*Inspiration/i.test(text);
   if (!hasInspoKeyword) {
     return {
       eligible: false,
