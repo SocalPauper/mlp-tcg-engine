@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { API_BASE_URL } from '../config';
 import { useAuth } from '../App';
-import { fetchWithSWR } from '../utils/tabCache';
+import { fetchWithSWR, invalidateTabCache } from '../utils/tabCache';
 import BackgroundUploader from './BackgroundUploader';
+import { SiteUpdateEntry } from './MainHub';
 import './AdminPanel.css';
 
 interface UserEntity {
@@ -81,6 +82,7 @@ interface ChatMessageItem {
 
 type AdminTabKey =
   | 'STATS'
+  | 'SITE_UPDATES'
   | 'ANNOUNCEMENTS'
   | 'CHAT_MOD'
   | 'BUGS'
@@ -103,6 +105,7 @@ const STATUS_COLORS: Record<string, string> = {
 
 const ADMIN_TABS: { key: AdminTabKey; label: string }[] = [
   { key: 'STATS', label: '📊 Website Stats' },
+  { key: 'SITE_UPDATES', label: '✨ Site Updates' },
   { key: 'ANNOUNCEMENTS', label: '📢 Announcements' },
   { key: 'CHAT_MOD', label: '💬 Chat Moderation' },
   { key: 'BUGS', label: '🐞 Bug Tracker' },
@@ -110,6 +113,53 @@ const ADMIN_TABS: { key: AdminTabKey; label: string }[] = [
   { key: 'THEME_BINDER', label: '🎨 Theme & Binder' },
   { key: 'AUDIT', label: '🏆 Meta & Audit' },
 ];
+
+const INITIAL_FALLBACK_UPDATES: SiteUpdateEntry[] = [
+  {
+    id: 'default-1',
+    title: 'Mobile Navigation & Hub Layout Overhaul',
+    date: 'Dec 2026 • UI Update',
+    snippet:
+      'Added a collapsible mobile drawer menu, improved phone spacing across the Main Hub, and added a direct Discord community invite button in the top bar.',
+  },
+  {
+    id: 'default-2',
+    title: 'Mane 6 Color Schemes & Contrast Modes',
+    date: 'Dec 2026 • Accessibility',
+    snippet:
+      'Customize your interface with 7 character color schemes (Royal, Twilight, Rainbow, Applejack, Rarity, Fluttershy, Pinkie) plus Standard, Uniform, Light, and Dark modes.',
+  },
+  {
+    id: 'default-3',
+    title: 'Official Equestria Clash Discord Server Live',
+    date: 'Dec 2026 • Community',
+    snippet:
+      'Join our new Discord hub via the top navigation bar to find casual or ranked matches, share deck lists, and submit live feedback.',
+  },
+  {
+    id: 'default-4',
+    title: 'Season 1 Ranked Ladder & Placement Seeding',
+    date: 'Alpha Season 1',
+    snippet:
+      'Queue in Ranked Mode to complete your 5 placement matches, earn Pony Points for booster packs, and climb the Equestrian standings.',
+  },
+];
+
+function parseSiteUpdatesFromSettings(raw: unknown): SiteUpdateEntry[] {
+  if (!raw) return INITIAL_FALLBACK_UPDATES;
+  try {
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (!Array.isArray(parsed) || parsed.length === 0) return INITIAL_FALLBACK_UPDATES;
+    return parsed.map((item: any, idx: number) => ({
+      id: item.id ?? `update-${idx}-${Date.now()}`,
+      title: String(item.title || '').trim(),
+      date: String(item.date || 'Patch Note').trim(),
+      snippet: String(item.snippet || '').trim(),
+    }));
+  } catch {
+    return INITIAL_FALLBACK_UPDATES;
+  }
+}
 
 export default function AdminPanel() {
   const { user } = useAuth();
@@ -129,6 +179,17 @@ export default function AdminPanel() {
     refreshIntervalLabel: 'Live PostgreSQL telemetry',
   });
   const [loadingStats, setLoadingStats] = useState(false);
+
+  // Site Updates & Patch Notes State (persisted in media/settings -> site_updates)
+  const [siteUpdatesList, setSiteUpdatesList] = useState<SiteUpdateEntry[]>(INITIAL_FALLBACK_UPDATES);
+  const [newUpdateTitle, setNewUpdateTitle] = useState('');
+  const [newUpdateDate, setNewUpdateDate] = useState('Dec 2026 • Patch Note');
+  const [newUpdateSnippet, setNewUpdateSnippet] = useState('');
+  const [editingUpdateId, setEditingUpdateId] = useState<string | number | null>(null);
+  const [editUpdateTitle, setEditUpdateTitle] = useState('');
+  const [editUpdateDate, setEditUpdateDate] = useState('');
+  const [editUpdateSnippet, setEditUpdateSnippet] = useState('');
+  const [savingSiteUpdates, setSavingSiteUpdates] = useState(false);
 
   // Global Announcements State
   const [announcement, setAnnouncement] = useState('');
@@ -210,6 +271,9 @@ export default function AdminPanel() {
           if (data.settings.binder_cover_artist) {
             setBinderArtist(data.settings.binder_cover_artist);
           }
+          if (data.settings.site_updates) {
+            setSiteUpdatesList(parseSiteUpdatesFromSettings(data.settings.site_updates));
+          }
           if (data.settings.site_announcement && announcementsList.length === 0) {
             setAnnouncementsList([
               {
@@ -234,6 +298,93 @@ export default function AdminPanel() {
   const authHeaders = (): Record<string, string> => {
     const token = localStorage.getItem('token');
     return token ? { Authorization: `Bearer ${token}` } : {};
+  };
+
+  const persistSiteUpdates = async (nextList: SiteUpdateEntry[]): Promise<boolean> => {
+    setSavingSiteUpdates(true);
+    try {
+      const serialized = JSON.stringify(nextList);
+      const res = await fetch(`${API_BASE_URL}/api/media/settings`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...authHeaders(),
+        },
+        body: JSON.stringify({
+          key: 'site_updates',
+          value: serialized,
+          updatedBy: user?.username || 'admin',
+        }),
+      });
+      if (!res.ok) {
+        alert(`Failed to save site updates (HTTP ${res.status}).`);
+        return false;
+      }
+      setSiteUpdatesList(nextList);
+      setSettings((prev) => ({ ...prev, site_updates: serialized }));
+      invalidateTabCache('media:settings');
+      return true;
+    } catch (err: any) {
+      console.error('Failed to save site updates:', err);
+      alert(`Network error saving site updates: ${err?.message || 'Unknown error'}`);
+      return false;
+    } finally {
+      setSavingSiteUpdates(false);
+    }
+  };
+
+  const handlePublishSiteUpdate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const title = newUpdateTitle.trim();
+    const date = newUpdateDate.trim() || 'Patch Note';
+    const snippet = newUpdateSnippet.trim();
+    if (!title || !snippet) return;
+
+    const entry: SiteUpdateEntry = {
+      id: `upd-${Date.now()}`,
+      title,
+      date,
+      snippet,
+    };
+    const ok = await persistSiteUpdates([entry, ...siteUpdatesList]);
+    if (ok) {
+      setNewUpdateTitle('');
+      setNewUpdateSnippet('');
+      alert(`✨ Published "${title}" to the Main Hub Site Updates feed!`);
+    }
+  };
+
+  const handleSaveEditedSiteUpdate = async (id: string | number) => {
+    const title = editUpdateTitle.trim();
+    const date = editUpdateDate.trim() || 'Patch Note';
+    const snippet = editUpdateSnippet.trim();
+    if (!title || !snippet) return;
+
+    const nextList = siteUpdatesList.map((item) =>
+      item.id === id ? { ...item, title, date, snippet } : item
+    );
+    const ok = await persistSiteUpdates(nextList);
+    if (ok) {
+      setEditingUpdateId(null);
+    }
+  };
+
+  const handleMoveSiteUpdate = async (index: number, direction: -1 | 1) => {
+    const targetIdx = index + direction;
+    if (targetIdx < 0 || targetIdx >= siteUpdatesList.length) return;
+    const nextList = [...siteUpdatesList];
+    const [moved] = nextList.splice(index, 1);
+    nextList.splice(targetIdx, 0, moved);
+    await persistSiteUpdates(nextList);
+  };
+
+  const handleDeleteSiteUpdate = async (id: string | number) => {
+    if (!window.confirm('Remove this update from the Main Hub Site Updates feed?')) return;
+    const nextList = siteUpdatesList.filter((item) => item.id !== id);
+    await persistSiteUpdates(nextList);
+    if (editingUpdateId === id) {
+      setEditingUpdateId(null);
+    }
   };
 
   const fetchSiteStats = async (forceRefresh = false) => {
@@ -941,7 +1092,170 @@ export default function AdminPanel() {
         </div>
       )}
 
-      {/* TAB 2: GLOBAL ANNOUNCEMENTS */}
+      {/* TAB 2: SITE UPDATES & PATCH NOTES */}
+      {activeTab === 'SITE_UPDATES' && (
+        <div className="panel-box">
+          <div className="admin-panel-topbar">
+            <div>
+              <h3>✨ Site Updates &amp; Patch Notes Feed ({siteUpdatesList.length})</h3>
+              <p className="admin-subtext">
+                Publish changelog entries displayed live in the Main Hub&apos;s Site Updates &amp; Patch Notes box.
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handlePublishSiteUpdate} className="admin-subform-box">
+            <strong style={{ color: 'var(--ui-highlight)', fontSize: '14px' }}>
+              ➕ Publish New Site Update
+            </strong>
+            <div className="admin-filter-row">
+              <input
+                type="text"
+                required
+                placeholder="Update Title (e.g., Card Effect & Mobile Polish Patch)"
+                value={newUpdateTitle}
+                onChange={(e) => setNewUpdateTitle(e.target.value)}
+                style={{ flex: 2, minWidth: '220px' }}
+              />
+              <input
+                type="text"
+                placeholder="Tag / Date (e.g., Dec 2026 • Gameplay Fix)"
+                value={newUpdateDate}
+                onChange={(e) => setNewUpdateDate(e.target.value)}
+                style={{ flex: 1, minWidth: '180px' }}
+              />
+            </div>
+            <textarea
+              rows={2}
+              required
+              placeholder="Write a concise summary of what changed, what bugs were fixed, or what features went live..."
+              value={newUpdateSnippet}
+              onChange={(e) => setNewUpdateSnippet(e.target.value)}
+            />
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <button
+                type="submit"
+                className="admin-action-btn save"
+                disabled={savingSiteUpdates}
+              >
+                {savingSiteUpdates ? 'Saving...' : '✨ Publish Update Live'}
+              </button>
+            </div>
+          </form>
+
+          <div className="admin-list-stack">
+            {siteUpdatesList.length === 0 ? (
+              <div className="admin-empty-state">No site updates posted yet.</div>
+            ) : (
+              siteUpdatesList.map((item, idx) => {
+                const itemId = item.id ?? idx;
+                const isEditing = editingUpdateId === itemId;
+                return (
+                  <div key={itemId} className="admin-list-card">
+                    {isEditing ? (
+                      <div className="announcement-edit-box">
+                        <div className="admin-filter-row">
+                          <input
+                            type="text"
+                            value={editUpdateTitle}
+                            onChange={(e) => setEditUpdateTitle(e.target.value)}
+                            placeholder="Update Title"
+                            style={{ flex: 2, minWidth: '200px' }}
+                          />
+                          <input
+                            type="text"
+                            value={editUpdateDate}
+                            onChange={(e) => setEditUpdateDate(e.target.value)}
+                            placeholder="Tag / Date"
+                            style={{ flex: 1, minWidth: '160px' }}
+                          />
+                        </div>
+                        <textarea
+                          rows={2}
+                          value={editUpdateSnippet}
+                          onChange={(e) => setEditUpdateSnippet(e.target.value)}
+                        />
+                        <div className="mod-buttons">
+                          <button
+                            type="button"
+                            className="admin-action-btn save"
+                            disabled={savingSiteUpdates}
+                            onClick={() => handleSaveEditedSiteUpdate(itemId)}
+                          >
+                            💾 Save Changes
+                          </button>
+                          <button
+                            type="button"
+                            className="admin-action-btn cancel"
+                            onClick={() => setEditingUpdateId(null)}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="admin-list-card-row">
+                        <div className="admin-list-card-body">
+                          <div className="chat-msg-header">
+                            <strong style={{ color: 'var(--ui-highlight)', fontSize: '14.5px' }}>
+                              {item.title}
+                            </strong>
+                            <span className="chat-channel-tag ch-HUB">{item.date}</span>
+                          </div>
+                          <div className="admin-list-message">{item.snippet}</div>
+                        </div>
+
+                        <div className="mod-buttons">
+                          <button
+                            type="button"
+                            className="admin-ghost-btn"
+                            disabled={idx === 0 || savingSiteUpdates}
+                            onClick={() => handleMoveSiteUpdate(idx, -1)}
+                            title="Move Up"
+                          >
+                            ↑
+                          </button>
+                          <button
+                            type="button"
+                            className="admin-ghost-btn"
+                            disabled={idx === siteUpdatesList.length - 1 || savingSiteUpdates}
+                            onClick={() => handleMoveSiteUpdate(idx, 1)}
+                            title="Move Down"
+                          >
+                            ↓
+                          </button>
+                          <button
+                            type="button"
+                            className="admin-action-btn edit"
+                            onClick={() => {
+                              setEditingUpdateId(itemId);
+                              setEditUpdateTitle(item.title);
+                              setEditUpdateDate(item.date);
+                              setEditUpdateSnippet(item.snippet);
+                            }}
+                          >
+                            ✏️ Edit
+                          </button>
+                          <button
+                            type="button"
+                            className="admin-action-btn danger"
+                            disabled={savingSiteUpdates}
+                            onClick={() => handleDeleteSiteUpdate(itemId)}
+                          >
+                            🗑️ Delete
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: GLOBAL ANNOUNCEMENTS */}
       {activeTab === 'ANNOUNCEMENTS' && (
         <div className="panel-box">
           <div className="admin-panel-topbar">
@@ -1050,7 +1364,7 @@ export default function AdminPanel() {
         </div>
       )}
 
-      {/* TAB 3: CHAT MODERATION */}
+      {/* TAB 4: CHAT MODERATION */}
       {activeTab === 'CHAT_MOD' && (
         <div className="panel-box">
           <div className="admin-panel-topbar">
@@ -1144,7 +1458,7 @@ export default function AdminPanel() {
         </div>
       )}
 
-      {/* TAB 4: ALPHA BUG REPORTS */}
+      {/* TAB 5: ALPHA BUG REPORTS */}
       {activeTab === 'BUGS' && (
         <div className="panel-box">
           <div className="admin-panel-topbar">
@@ -1412,7 +1726,7 @@ export default function AdminPanel() {
         </div>
       )}
 
-      {/* TAB 5: USER MANAGEMENT */}
+      {/* TAB 6: USER MANAGEMENT */}
       {activeTab === 'USERS' && (
         <div className="panel-box">
           <h3>👥 User Management, Points, Gifting &amp; Moderation</h3>
@@ -1540,7 +1854,7 @@ export default function AdminPanel() {
         </div>
       )}
 
-      {/* TAB 6: GLOBAL THEME, TAB BACKGROUNDS & BINDER COVER + ARTIST CREDIT */}
+      {/* TAB 7: GLOBAL THEME, TAB BACKGROUNDS & BINDER COVER + ARTIST CREDIT */}
       {activeTab === 'THEME_BINDER' && (
         <div className="admin-two-col-grid">
           <div className="panel-box">
@@ -1661,7 +1975,7 @@ export default function AdminPanel() {
         </div>
       )}
 
-      {/* TAB 7: META DECK IMPORTER & CONTENT AUDIT */}
+      {/* TAB 8: META DECK IMPORTER & CONTENT AUDIT */}
       {activeTab === 'AUDIT' && (
         <div className="admin-two-col-grid">
           <form onSubmit={handleImportMetaDeck} className="panel-box">

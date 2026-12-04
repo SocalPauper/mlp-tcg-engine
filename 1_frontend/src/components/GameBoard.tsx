@@ -697,6 +697,13 @@ export default function GameBoard({
   const opp = gameState.players[oppSeat];
   const isMyTurn = !isSpectator && gameState.turnPlayerId === mySeat;
 
+  // Pertinent center-field counters (open/ready scenes out of total scenes in play)
+  const myOpenScenes = me.sceneArea.filter((s) => !s.isExhausted).length;
+  const myTotalScenes = me.sceneArea.length;
+  const oppOpenScenes = opp.sceneArea.filter((s) => !s.isExhausted).length;
+  const oppTotalScenes = opp.sceneArea.length;
+  const activeTurnOwnerName = gameState.players[gameState.turnPlayerId]?.displayName || 'Duelist';
+
   useEffect(() => {
     const handleResize = () => {
       setIsOneHandMobile(detectMobilePhoneViewport());
@@ -2581,6 +2588,7 @@ export default function GameBoard({
                 color: '#fff',
                 border: '2px solid #f472b6',
                 fontFamily: 'Nunito, sans-serif',
+                boxSizing: 'border-box',
               }}
             />
             <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
@@ -2618,7 +2626,7 @@ export default function GameBoard({
                   <strong>👑 {opp.displayName}</strong>
                   <span className="mobile-mini-stat">📖 {opp.storyProgress}/4</span>
                   <span className="mobile-mini-stat">
-                    🌈 {opp.sceneArea.filter((s) => !s.isExhausted).length}/{opp.sceneArea.length}
+                    🌈 {oppOpenScenes}/{oppTotalScenes}
                   </span>
                 </div>
                 <div className={`mane-inline-bubble mobile-bubble tone-${opp.speechBubble?.tone || 'INFO'}`}>
@@ -2692,17 +2700,33 @@ export default function GameBoard({
 
           {renderLaneStrip(opp, true)}
 
+          {/* CENTER FIELD HUD (MOBILE) */}
           <div className={`center-timeline-strip mobile-timeline ${isMyTurn ? 'my-turn' : 'opp-turn'}`}>
             <div className="timeline-left-info">
               <div className="timeline-turn-row">
                 <span className="turn-badge">T{gameState.turnNumber}</span>
                 <span className="timeline-turn-owner">
-                  {isMyTurn ? 'YOUR TURN' : opp.displayName.toUpperCase()}
+                  {isMyTurn
+                    ? '🔵 YOUR TURN'
+                    : `🔴 ${activeTurnOwnerName.toUpperCase()}'S TURN`}
                 </span>
                 <span style={{ fontSize: '11px', color: secondsLeft <= 30 ? '#fca5a5' : '#fde047' }}>
                   ⏱️ {formatTimer(secondsLeft)}
                 </span>
               </div>
+
+              <div className="center-harmony-hud-row">
+                <span className="center-hud-pill self">
+                  🌈 You: <strong>{myOpenScenes}/{myTotalScenes}</strong> Open
+                </span>
+                <span className="center-hud-pill opp">
+                  👑 Rival: <strong>{oppOpenScenes}/{oppTotalScenes}</strong> Open
+                </span>
+                <span className="center-hud-pill story">
+                  📖 {me.storyProgress}/4 vs {opp.storyProgress}/4
+                </span>
+              </div>
+
               <div className="phase-stepper-bar compact">
                 <span className={`phase-step-pill ${activeStepIndex === 0 ? 'active' : ''}`}>1. Start</span>
                 <span className={`phase-step-pill ${activeStepIndex === 1 ? 'active' : ''}`}>2. Main</span>
@@ -2729,7 +2753,7 @@ export default function GameBoard({
                   <strong>✨ {me.displayName}</strong>
                   <span className="mobile-mini-stat">📖 {me.storyProgress}/4</span>
                   <span className="mobile-mini-stat">
-                    🌈 {me.sceneArea.filter((s) => !s.isExhausted).length}/{me.sceneArea.length}
+                    🌈 {myOpenScenes}/{myTotalScenes}
                   </span>
                   {canActivateMyMane && (
                     <button
@@ -2971,12 +2995,37 @@ export default function GameBoard({
               {renderLaneStrip(opp, true)}
             </div>
 
+            {/* CENTER FIELD HUD (DESKTOP) */}
             <div className={`center-timeline-strip ${isMyTurn ? 'my-turn' : 'opp-turn'}`}>
               <div className="timeline-left-info">
                 <span className="turn-badge">TURN {gameState.turnNumber}</span>
                 <span className="timeline-turn-owner">
-                  {isMyTurn ? '🔵 YOUR TURN' : `🔴 ${opp.displayName.toUpperCase()}'S TURN`}
+                  {isMyTurn
+                    ? `🔵 YOUR TURN (${me.displayName.toUpperCase()})`
+                    : `🔴 ${activeTurnOwnerName.toUpperCase()}'S TURN`}
                 </span>
+
+                <div className="center-harmony-hud-row">
+                  <span
+                    className="center-hud-pill self"
+                    title="Your untapped (open) Force of Harmony scenes out of total scenes in your Scene Area"
+                  >
+                    🌈 Your Open Scenes: <strong>{myOpenScenes}/{myTotalScenes}</strong>
+                  </span>
+                  <span
+                    className="center-hud-pill opp"
+                    title="Opponent's untapped (open) Force of Harmony scenes out of total scenes in their Scene Area"
+                  >
+                    👑 Rival Open Scenes: <strong>{oppOpenScenes}/{oppTotalScenes}</strong>
+                  </span>
+                  <span
+                    className="center-hud-pill story"
+                    title="Story Stage Progress (First to 4/4 wins)"
+                  >
+                    📖 Story: <strong>{me.storyProgress}/4</strong> vs <strong>{opp.storyProgress}/4</strong>
+                  </span>
+                </div>
+
                 <div className="phase-stepper-bar" title="Rules v1.3.0 Turn Phases">
                   <span className={`phase-step-pill ${activeStepIndex === 0 ? 'active' : ''}`}>
                     1. Start

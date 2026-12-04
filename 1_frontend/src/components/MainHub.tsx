@@ -32,6 +32,13 @@ interface HubChatEntry {
   isCensored?: boolean;
 }
 
+export interface SiteUpdateEntry {
+  id?: string | number;
+  title: string;
+  date: string;
+  snippet: string;
+}
+
 interface MainHubProps {
   onMatchJoined: (
     ws: WebSocket,
@@ -87,32 +94,55 @@ const DEFAULT_STARTER_DECKS: SelectableDeck[] = [
   },
 ];
 
-const KAYOU_MLP_NEWS = [
+const DEFAULT_SITE_UPDATES: SiteUpdateEntry[] = [
   {
-    title: "Kayou × Hasbro U.S. Set 4: Hearth's Warming Eve",
-    date: '2026 Release',
+    id: 'default-1',
+    title: 'Mobile Navigation & Hub Layout Overhaul',
+    date: 'Dec 2026 • UI Update',
     snippet:
-      'Featuring 197 holiday-themed cards including Special Parallel Rare (SPR) and Crystal Rare (CR) Mane 6 chases.',
+      'Added a collapsible mobile drawer menu, improved phone spacing across the Main Hub, and added a direct Discord community invite button in the top bar.',
   },
   {
-    title: 'Kayou MLP TCG: Nightmare Night Expansion',
-    date: '2026 Release',
+    id: 'default-2',
+    title: 'Mane 6 Color Schemes & Contrast Modes',
+    date: 'Dec 2026 • Accessibility',
     snippet:
-      '190 spooky cards bringing Princess Luna, Nightmare Moon, and seasonal Story stages to North American play.',
+      'Customize your interface with 7 character color schemes (Royal, Twilight, Rainbow, Applejack, Rarity, Fluttershy, Pinkie) plus Standard, Uniform, Light, and Dark modes.',
   },
   {
-    title: 'KAYOU × BOOM! Studios Exclusive Comic Promo',
-    date: 'Collector News',
+    id: 'default-3',
+    title: 'Official Equestria Clash Discord Server Live',
+    date: 'Dec 2026 • Community',
     snippet:
-      'Special commemorative promo cards bundled with My Little Pony comic issues across participating hobby shops.',
+      'Join our new Discord hub via the top navigation bar to find casual or ranked matches, share deck lists, and submit live feedback.',
   },
   {
-    title: 'Moon Edition 2 & Friendship Eternal Wave',
-    date: 'Official Catalog',
+    id: 'default-4',
+    title: 'Season 1 Ranked Ladder & Placement Seeding',
+    date: 'Alpha Season 1',
     snippet:
-      'Expanded English-language card pool with gold-foil UR/GR variants—check kayouofficial.com for product checklists.',
+      'Queue in Ranked Mode to complete your 5 placement matches, earn Pony Points for booster packs, and climb the Equestrian standings.',
   },
 ];
+
+function parseSiteUpdatesSetting(raw: unknown): SiteUpdateEntry[] {
+  if (!raw) return DEFAULT_SITE_UPDATES;
+  try {
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (!Array.isArray(parsed)) return DEFAULT_SITE_UPDATES;
+    const valid = parsed
+      .filter((item) => item && typeof item.title === 'string' && item.title.trim())
+      .map((item, idx) => ({
+        id: item.id ?? `update-${idx}`,
+        title: String(item.title).trim(),
+        date: String(item.date || 'Patch Note').trim(),
+        snippet: String(item.snippet || '').trim(),
+      }));
+    return valid.length > 0 ? valid : DEFAULT_SITE_UPDATES;
+  } catch {
+    return DEFAULT_SITE_UPDATES;
+  }
+}
 
 const WELCOME_CHAT_MSG: HubChatEntry = {
   id: 'welcome-celestia',
@@ -161,6 +191,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
   const [joinPasswordInput, setJoinPasswordInput] = useState('');
 
   const [siteAnnouncement, setSiteAnnouncement] = useState<string>('');
+  const [siteUpdates, setSiteUpdates] = useState<SiteUpdateEntry[]>(DEFAULT_SITE_UPDATES);
   const [dbChatMessages, setDbChatMessages] = useState<HubChatEntry[]>([]);
   const [inputMsg, setInputMsg] = useState('');
 
@@ -194,6 +225,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
           setBgOpacity(parseFloat(data.settings.bg_hub_opacity));
         }
         setSiteAnnouncement(String(data.settings.site_announcement || '').trim());
+        setSiteUpdates(parseSiteUpdatesSetting(data.settings.site_updates));
       }
     } catch (err) {
       console.error('Error loading global hub theme:', err);
@@ -953,10 +985,10 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
             </div>
 
             <div className="cloud-panel">
-              <h3>📜 Kayou MLP TCG News Feed</h3>
+              <h3>✨ Site Updates &amp; Patch Notes</h3>
               <div className="news-feed-scroll">
-                {KAYOU_MLP_NEWS.map((item, idx) => (
-                  <div key={idx} className="news-item">
+                {siteUpdates.map((item, idx) => (
+                  <div key={item.id ?? idx} className="news-item">
                     <div className="news-header-line">
                       <span className="news-title">{item.title}</span>
                       <span className="news-date-tag">{item.date}</span>
