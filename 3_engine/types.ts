@@ -54,14 +54,14 @@ export interface AdventureSlot {
 }
 
 export interface PowerModifierLine {
-  label: string;
-  bonus: number;
-  color: string;
+  sourceName: string;
+  sourceType: 'MANE_PASSIVE' | 'ITEM' | 'SCENE_PASSIVE' | 'STORY_PASSIVE' | 'INSPO_BOOST';
+  amount: number;
 }
 
 export interface LanePowerBreakdown {
   basePower: number;
-  lines: PowerModifierLine[];
+  modifiers: PowerModifierLine[];
   totalPower: number;
 }
 

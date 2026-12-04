@@ -11,6 +11,11 @@ import {
 
 const NON_CHARACTER_TYPES = new Set(['event', 'scene', 'item', 'story', 'plan']);
 
+export function isCharacterExhaustedForIntervention(slot?: AdventureSlot | null): boolean {
+  if (!slot || !slot.character) return true;
+  return Boolean(slot.isExhausted);
+}
+
 export function isReactiveAdventureClause(clauseText?: string): boolean {
   const text = sanitizeCardText(clauseText).replace(/^(?<!un)\btap\s*:\s*/i, '').trim();
   if (!text) return false;
@@ -22,9 +27,13 @@ export function isReactiveAdventureClause(clauseText?: string): boolean {
 export function sanitizeCardText(raw?: string): string {
   if (!raw) return '';
   return raw
+    .replace(/<ref\b[^>]*>[\s\S]*?<\/ref>/gi, ' ')
+    .replace(/<ref\b[^>]*\/?>/gi, ' ')
     .replace(/\{\{[^}]*$/g, '')
     .replace(/\{\{|\}\}/g, '')
     .replace(/\bonly\s+only\b/gi, 'Only')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\s*\n\s*/g, '\n')
     .trim();
 }
 

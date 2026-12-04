@@ -162,10 +162,7 @@ export class GameManager {
     const metaByUpperId = new Map<string, { rarity: string; element: string }>();
 
     for (const row of res.rows) {
-      const combinedTraits = [row.traits, row.sub_type, row.race]
-        .filter(Boolean)
-        .join(' ')
-        .trim();
+      const normalizedTraits = String(row.traits || '').trim();
       const def: CardDefinition = {
         id: row.id,
         cardNumber: row.id,
@@ -175,7 +172,7 @@ export class GameManager {
         cost: Number(row.cost) || 0,
         power: Number(row.power) || 0,
         defense: Number(row.defense) || 0,
-        traits: combinedTraits,
+        traits: normalizedTraits,
         effectText: row.effect_text || '',
         imageUrl: row.image_url || '',
         rarity: row.rarity || 'C',

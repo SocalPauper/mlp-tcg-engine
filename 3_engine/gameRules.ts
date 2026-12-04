@@ -1212,15 +1212,19 @@ function buildPendingHandChoiceFromParsed(
       )
       .filter((idx) => idx !== -1);
 
-    if (validIndices.length === 0) return null;
     return {
       sourceCard,
       playerId,
       choiceType: 'PICK_REVEALED_TO_HAND',
-      count: 1,
-      promptText: `${sourceCard.name}: Revealed top ${revealed.length} cards — choose 1 matching ${
-        parsed.requiredNameFilter || parsed.requiredTypeFilter || 'card'
-      } to add to your Hand:`,
+      count: validIndices.length > 0 ? 1 : 0,
+      promptText:
+        validIndices.length > 0
+          ? `${sourceCard.name}: Revealed top ${revealed.length} cards — choose 1 matching ${
+              parsed.requiredNameFilter || parsed.requiredTypeFilter || 'card'
+            } to add to your Hand:`
+          : `${sourceCard.name}: Revealed top ${revealed.length} cards — no matching ${
+              parsed.requiredNameFilter || parsed.requiredTypeFilter || 'card'
+            } found (move rest to Retirement Area).`,
       candidateCards: revealed,
       validIndices,
       filterLabel: parsed.requiredNameFilter || parsed.requiredTypeFilter,
@@ -1770,6 +1774,40 @@ function resolveSingleTriggeredClause(
     resumeEndTurn
   );
   if (handChoice) {
+    if (handChoice.choiceType === 'PICK_REVEALED_TO_HAND' && (!handChoice.validIndices || handChoice.validIndices.length === 0)) {
+      const revealedCount = handChoice.candidateCards.length;
+      const p = workingState.players[playerId];
+      const remainingDeck = p.mainDeck.slice(revealedCount);
+      const movedToRetirement = [...p.retirement, ...handChoice.candidateCards];
+      workingState = {
+        ...workingState,
+        players: {
+          ...workingState.players,
+          [playerId]: {
+            ...p,
+            mainDeck: remainingDeck,
+            retirement: movedToRetirement,
+          },
+        },
+      };
+      workingState = appendActionLog(
+        workingState,
+        actorName,
+        `revealed top ${revealedCount} cards via ${card.name} (${card.id}) — no matching card found; moved revealed cards to Retirement Area.`,
+        'EFFECT',
+        card.name
+      );
+      return appendDebugTrace(workingState, {
+        actor: actorName,
+        card,
+        triggerType,
+        parsedKind: parsed.kind,
+        targetsOrChoice: `Revealed ${revealedCount} (0 matches -> Retirement)`,
+        status: 'RESOLVED',
+        notes: handChoice.promptText,
+      });
+    }
+
     const bubbleText =
       handChoice.choiceType === 'TOP_OR_BOTTOM_DECK'
         ? `${card.name}: Looking at top card of my Deck...`
@@ -2558,6 +2596,9 @@ export function resolveHandChoice(
     const revealedCount = choice.candidateCards.length;
     const remainingDeck = player.mainDeck.slice(revealedCount);
     const unpicked = choice.candidateCards.filter((_, idx) => idx !== uniqueIndices[0]);
+    const moveRestToRetirement = /move\s+the\s+rest\s+to\s+retirement/i.test(
+      sanitizeCardText(choice.sourceCard.effectText)
+    );
 
     workingState = appendActionLog(
       {
@@ -2568,13 +2609,16 @@ export function resolveHandChoice(
           ...workingState.players,
           [actingPlayerId]: {
             ...player,
-            mainDeck: [...remainingDeck, ...unpicked],
+            mainDeck: moveRestToRetirement ? remainingDeck : [...remainingDeck, ...unpicked],
+            retirement: moveRestToRetirement ? [...player.retirement, ...unpicked] : player.retirement,
             hand: [...player.hand, chosenCard],
           },
         },
       },
       player.displayName,
-      `revealed top ${revealedCount} cards and added ${chosenCard.name} (${chosenCard.id}) to Hand.`,
+      `revealed top ${revealedCount} cards and added ${chosenCard.name} (${chosenCard.id}) to Hand${
+        moveRestToRetirement && unpicked.length > 0 ? '; moved rest to Retirement Area' : ''
+      }.`,
       'EFFECT',
       choice.sourceCard.name
     );
@@ -3876,8 +3920,9 @@ export function resolveBreakthroughChoice(
       revealedCard.name
     );
 
-    const interveningChar = attacker.adventureArea[activeLane]?.character;
-    if (interveningChar) {
+    const interveningSlot = attacker.adventureArea[activeLane];
+    const interveningChar = interveningSlot?.character;
+    if (interveningChar && !interveningSlot?.isExhausted) {
       const interveneAdvClause = extractTriggerClause(interveningChar.effectText, 'Adventure');
       const interveneMatch = interveneAdvClause?.match(
         /^when\s+(?:this\s+character|it)\s+intervenes\s+(?:the\s+)?plan[,:\s]+([\s\S]+)$/i
