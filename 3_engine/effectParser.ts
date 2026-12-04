@@ -9,18 +9,6 @@ import {
   SceneCardInPlay,
 } from './types.js';
 
-const KNOWN_PET_NAMES = new Set([
-  'angel',
-  'winona',
-  'philomena',
-  'turtle',
-  'tank',
-  'owlowiscious',
-  'opal',
-  'opalescence',
-  'gummy',
-]);
-
 const NON_CHARACTER_TYPES = new Set(['event', 'scene', 'item', 'story', 'plan']);
 
 export function isReactiveAdventureClause(clauseText?: string): boolean {
@@ -90,30 +78,24 @@ export function matchesCardKeywordExact(
   if (requireCharacterType && isNonCharacter) return false;
 
   const cardName = String(card.name || '').trim().toLowerCase();
+  const extraTraits = String((card as any).traitsText || '').trim().toLowerCase();
+  const rawTraits = `${String(card.traits || '').trim().toLowerCase()} ${extraTraits}`.trim();
+
+  const traitEntries = rawTraits
+    .split(/\s*[•,|/·]+\s*/)
+    .map((t) => t.trim().toLowerCase())
+    .filter(Boolean);
 
   for (const target of alternatives) {
     if (!isNonCharacter && cardName === target) return true;
-    if (isNonCharacter) continue;
 
-    const extraText = String((card as any).traitsText || '').toLowerCase();
-    const combinedKeywords = `${card.traits || ''} ${card.type || ''} ${extraText}`.toLowerCase();
+    if (traitEntries.includes(target)) return true;
 
-    if (target === 'pet' && KNOWN_PET_NAMES.has(cardName)) {
-      return true;
-    }
-
-    const traitTokens = combinedKeywords
-      .split(/[,/|•·\s]+/)
-      .map((t) => t.trim())
-      .filter(Boolean);
-
-    if (!target.includes(' ') && traitTokens.includes(target)) {
-      return true;
-    }
+    if (!isNonCharacter && cardTypeLower === target) return true;
 
     const escaped = target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const wordBoundaryRegex = new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`, 'i');
-    if (wordBoundaryRegex.test(combinedKeywords)) return true;
+    if (wordBoundaryRegex.test(rawTraits)) return true;
   }
 
   return false;
@@ -893,7 +875,9 @@ export function evaluateBoardCondition(
     )
   ) {
     const mine = allLanes.filter((l) => player.adventureArea[l].character !== null).length;
-    const theirs = allLanes.filter((l) => rival.adventureArea[l].character !== null).length;
+    const theirs = rival.adventureArea
+      ? allLanes.filter((l) => rival.adventureArea[l].character !== null).length
+      : 0;
     return mine < theirs;
   }
 
@@ -972,7 +956,7 @@ export function evaluateBoardCondition(
   if (/there\s+is\s+(?:any|a|an)\s+event\s+in\s+your\s+retirement\s+area/i.test(cond)) {
     return player.retirement.some((c) => String(c.type || '').toLowerCase() === 'event');
   }
-  if (/there\s+is\s+(?:any|an)\s+item\s+in\s+your\s+retirement/i.test(cond)) {
+  if (/there\s+is\s+(?:any|a|an)\s+item\s+in\s+your\s+retirement/i.test(cond)) {
     return player.retirement.some((c) => String(c.type || '').toLowerCase() === 'item');
   }
 
