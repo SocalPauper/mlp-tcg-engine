@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { API_BASE_URL } from '../config';
 import './DeckBuilder.css';
 
 export interface Card {
@@ -47,7 +48,7 @@ interface DeckBuilderProps {
 
 const ELEMENTS = ['Magic', 'Honesty', 'Kindness', 'Laughter', 'Generosity', 'Loyalty'] as const;
 const MAX_MAIN_DECK_SIZE = 50;
-const MAX_COPIES_PER_CARD = 3;
+const MAX_COPIES_PER_CARD = 4;
 
 function normalizeCardType(card: Card): 'mane' | 'story' | 'scene' | 'main' {
   const type = String(card.card_type || '').toLowerCase();
@@ -113,12 +114,6 @@ function hydrateZoneFromIds(rawZone: unknown, cardMap: Map<string, Card>): DeckE
   return Array.from(grouped.values());
 }
 
-/**
- * Resolves external deck list card IDs against the master catalog, supporting:
- * - Standard IDs (e.g., BP04-C01)
- * - Shining prefixes and suffixes (e.g., ※BP04-RR06 -> BP04-RR06-S)
- * - Day/Night scene suffixes on ER cards (e.g., ※SD01-ER07N -> SD01-ER07-S, ※BP04-ER03D -> BP04-ER03-S)
- */
 export function resolveImportedCardId(rawId: string, cardMap: Map<string, Card>): Card | undefined {
   const cleaned = rawId.trim().toUpperCase();
   if (!cleaned) return undefined;
@@ -152,7 +147,7 @@ export function resolveImportedCardId(rawId: string, cardMap: Map<string, Card>)
 }
 
 export const DeckBuilder: React.FC<DeckBuilderProps> = ({
-  apiBaseUrl = import.meta.env.VITE_API_URL || '',
+  apiBaseUrl = API_BASE_URL,
   authToken = null,
   userId = null,
   deckId = null,
@@ -166,12 +161,11 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({
     authToken || (typeof window !== 'undefined' ? localStorage.getItem('token') : null);
 
   const [catalog, setCatalog] = useState<Card[]>([]);
-  const [ownedQuantities, setOwnedQuantities] = useState>(new Map());
+  const [ownedQuantities, setOwnedQuantities] = useState(() => new Map<string, number>());
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Deck state (strictly guarded against non-array payloads such as boolean `true`)
   const [activeDeckId, setActiveDeckId] = useState<string | number | undefined>(
     mode === 'COPY' ? undefined : initialDeck?.id ?? deckId ?? undefined
   );
@@ -197,7 +191,6 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({
     safeDeckEntries(initialDeck?.mainDeck)
   );
 
-  // Filters & UI state
   const [activeStep, setActiveStep] = useState<'mane' | 'story' | 'scene' | 'main'>(
     isViewOnly ? 'main' : 'mane'
   );
@@ -208,7 +201,6 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({
   const [ownedOnly, setOwnedOnly] = useState<boolean>(false);
   const [hoveredCard, setHoveredCard] = useState<Card | null>(null);
 
-  // Importer modal state
   const [showImportModal, setShowImportModal] = useState<boolean>(false);
   const [importText, setImportText] = useState<string>('');
 
@@ -250,7 +242,7 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({
         }
 
         if (effectiveToken || userId) {
-          const collectionRes = await fetch(`${apiBaseUrl}/api/collection`, { headers });
+          const collectionRes = await fetch(`${apiBaseUrl}/api/auth/me/collection`, { headers });
           if (collectionRes.ok) {
             const colPayload = await collectionRes.json();
             const entries: Array<{ card_id: string; quantity: number }> = Array.isArray(colPayload)
@@ -272,7 +264,6 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({
           }
         }
 
-        // Hydrate deck when opened by deckId (VIEW / EDIT / COPY)
         if (deckId && !initialDeck) {
           let rawDeck: any = null;
           const singleRes = await fetch(`${apiBaseUrl}/api/decks/${encodeURIComponent(deckId)}`, {
@@ -671,21 +662,24 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({
         ? `${apiBaseUrl}/api/decks/${payload.id}`
         : `${apiBaseUrl}/api/decks`;
 
+      const expandIds = (entries: DeckEntry[]) =>
+        entries.flatMap((e) => Array.from({ length: e.quantity }, () => e.card.id));
+
       const res = await fetch(endpoint, {
         method,
         headers,
         body: JSON.stringify({
           name: payload.name,
-          mane_character_id: maneCharacter.id,
-          story_cards: safeStoryCards.map((e) => ({ card_id: e.card.id, quantity: e.quantity })),
-          scene_cards: safeSceneCards.map((e) => ({ card_id: e.card.id, quantity: e.quantity })),
-          main_deck: safeMainDeck.map((e) => ({ card_id: e.card.id, quantity: e.quantity })),
+          mane_character: maneCharacter.id,
+          story_deck: expandIds(safeStoryCards),
+          scene_deck: expandIds(safeSceneCards),
+          main_deck: expandIds(safeMainDeck),
         }),
       });
 
       if (!res.ok) {
         const errBody = await res.json().catch(() => ({}));
-        throw new Error(errBody.error || `Save failed (${res.status})`);
+        throw new Error(errBody.message || errBody.error || `Save failed (${res.status})`);
       }
 
       const savedData = await res.json();
