@@ -1,7 +1,12 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { API_BASE_URL } from '../config';
 import { fetchWithSWR } from '../utils/tabCache';
-import { getCardFoilClass } from '../styles/cardFoil';
+import {
+  formatDisplayCardId,
+  formatRarityBadge,
+  getOfficialFoilClass,
+  isShiningCard,
+} from '../utils/cardTaxonomy';
 import CardPreviewModal, { PreviewableCard } from './CardPreviewModal';
 import './CollectionBinder.css';
 
@@ -29,28 +34,27 @@ const CARDS_PER_SPREAD = 18; // Left page (9) + Right page (9)
 const RARITY_TIERS: Record<string, { label: string; matches: (card: BinderCard) => boolean }> = {
   ALL: { label: 'All Rarities', matches: () => true },
   BASE: {
-    label: 'Base Pool (C / U / R / SPR)',
+    label: 'Common & Uncommon (C / U)',
     matches: (c) =>
-      ['C', 'U', 'R', 'SPR'].includes((c.rarity || 'C').toUpperCase()) &&
-      !c.id.toUpperCase().endsWith('-S'),
+      ['C', 'U'].includes((c.rarity || 'C').toUpperCase()) && !isShiningCard(c),
   },
-  SUPER: {
-    label: 'Super Rare (SR / SSR)',
+  SPECIAL: {
+    label: 'Main / Item / Event / Scene (RR / SPR / ER)',
     matches: (c) =>
-      ['SR', 'SSR'].includes((c.rarity || '').toUpperCase()) &&
-      !c.id.toUpperCase().endsWith('-S'),
+      ['RR', 'SPR', 'ER'].includes((c.rarity || '').toUpperCase()) && !isShiningCard(c),
   },
-  ULTRA: {
-    label: 'Ultra & Crystal (UR / CR)',
-    matches: (c) =>
-      ['UR', 'CR'].includes((c.rarity || '').toUpperCase()) &&
-      !c.id.toUpperCase().endsWith('-S'),
+  SILVER: {
+    label: 'Silver Rare (SR)',
+    matches: (c) => (c.rarity || '').toUpperCase() === 'SR' && !isShiningCard(c),
   },
-  CHASE: {
-    label: 'Chase Foils (GR / DR / Shining -S)',
+  GOLD_CROWN: {
+    label: 'Gold & Crown Rare (GR / CR)',
     matches: (c) =>
-      ['GR', 'DR', 'DIAMOND'].includes((c.rarity || '').toUpperCase()) ||
-      c.id.toUpperCase().endsWith('-S'),
+      ['GR', 'CR'].includes((c.rarity || '').toUpperCase()) && !isShiningCard(c),
+  },
+  SHINING: {
+    label: 'Shining Cards (※)',
+    matches: (c) => isShiningCard(c),
   },
 };
 
@@ -59,18 +63,15 @@ export default function CollectionBinder({ onBackToStable }: CollectionBinderPro
   const [ownedQuantities, setOwnedQuantities] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
 
-  // Binder Open / Flip State
   const [isBinderOpen, setIsBinderOpen] = useState<boolean>(false);
   const [flipDirection, setFlipDirection] = useState<'none' | 'next' | 'prev'>('none');
 
-  // Global wallpaper, opacity, cover art, title & artist credit loaded from auth.site_settings
   const [customBgUrl, setCustomBgUrl] = useState<string>('');
   const [bgOpacity, setBgOpacity] = useState<number>(1);
   const [coverArtUrl, setCoverArtUrl] = useState<string>('');
   const [coverTitle, setCoverTitle] = useState<string>('Equestria Royal Archive');
   const [coverArtist, setCoverArtist] = useState<string>('Equestria Clash Design Team');
 
-  // Filters & Spread Pagination
   const [selectedSet, setSelectedSet] = useState<string>('ALL');
   const [selectedRarity, setSelectedRarity] = useState<string>('ALL');
   const [ownershipFilter, setOwnershipFilter] = useState<'ALL' | 'COLLECTED' | 'MISSING'>('ALL');
@@ -161,13 +162,12 @@ export default function CollectionBinder({ onBackToStable }: CollectionBinderPro
     if (ownedQuantities[card.id] && ownedQuantities[card.id] > 0) {
       return ownedQuantities[card.id];
     }
-    const isAlt = card.id.toUpperCase().endsWith('-S');
-    if (isAlt) return 0;
+    if (isShiningCard(card)) return 0;
 
     const defaultQty = String(card.card_type || '').toLowerCase().includes('mane') ? 1 : 4;
     if (/^SD/i.test(card.id) || /^SD/i.test(card.set_code || '')) return defaultQty;
     const rarity = String(card.rarity || 'C').toUpperCase();
-    if (['C', 'U', 'R', 'SPR'].includes(rarity)) return defaultQty;
+    if (['C', 'U', 'SPR', 'ER'].includes(rarity)) return defaultQty;
 
     const isEverydayScene =
       card.card_type === 'Scene' &&
@@ -195,10 +195,12 @@ export default function CollectionBinder({ onBackToStable }: CollectionBinderPro
         const setMatch =
           selectedSet === 'ALL' || (card.set_code || '').toUpperCase() === selectedSet;
         const rarityMatch = tierSpec.matches(card);
+        const q = searchQuery.trim().toLowerCase();
         const searchMatch =
-          !searchQuery.trim() ||
-          card.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          card.id.toLowerCase().includes(searchQuery.toLowerCase());
+          !q ||
+          card.name.toLowerCase().includes(q) ||
+          card.id.toLowerCase().includes(q) ||
+          formatDisplayCardId(card.id).toLowerCase().includes(q);
 
         const count = getOwnedCount(card);
         const ownerMatch =
@@ -249,7 +251,6 @@ export default function CollectionBinder({ onBackToStable }: CollectionBinderPro
     [safeSpread, totalSpreads]
   );
 
-  // Keyboard Arrow Navigation when Binder is Open
   useEffect(() => {
     if (!isBinderOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -284,24 +285,25 @@ export default function CollectionBinder({ onBackToStable }: CollectionBinderPro
 
     const owned = getOwnedCount(card);
     const isCollected = owned > 0;
-    const foilCls = isCollected ? getCardFoilClass(card) : '';
+    const foilCls = isCollected ? getOfficialFoilClass(card) : '';
     const isStory =
       card.card_type === 'Story' ||
       /-(?:C2[5-9]|C[3-4]\d)/i.test(card.id || '') ||
       (card.name || '').includes(' - ') ||
       (card.name || '').includes(' – ');
+    const displayId = formatDisplayCardId(card.id);
 
     return (
       <div
         key={card.id}
         className={`binder-pocket ${isCollected ? 'collected' : 'uncollected'}`}
         onClick={() => setPreviewCard(card)}
-        title={`${card.id} — ${card.name} (${isCollected ? `Owned ×${owned}` : 'Not Collected'})`}
+        title={`${displayId} — ${card.name} (${isCollected ? `Owned ×${owned}` : 'Not Collected'})`}
       >
         <div className="binder-pocket-header">
-          <span className="pocket-id">{card.id}</span>
+          <span className="pocket-id">{displayId}</span>
           <span className={`pocket-rarity rarity-${card.rarity.toLowerCase()}`}>
-            {card.id.toUpperCase().endsWith('-S') ? `${card.rarity}-S` : card.rarity}
+            {formatRarityBadge(card.rarity, card.id)}
           </span>
         </div>
 
@@ -336,7 +338,6 @@ export default function CollectionBinder({ onBackToStable }: CollectionBinderPro
       className="binder-viewport"
       style={customBgUrl ? { backgroundImage: `url(${customBgUrl})` } : undefined}
     >
-      {/* Background Opacity Tint Layer Controlled by Admin Settings */}
       {customBgUrl && (
         <div
           style={{
@@ -357,7 +358,6 @@ export default function CollectionBinder({ onBackToStable }: CollectionBinderPro
           onClose={() => setPreviewCard(null)}
         />
 
-        {/* Top Header & Progress Bar */}
         <div className="binder-header">
           <div className="binder-title-group">
             {onBackToStable && (
@@ -395,7 +395,6 @@ export default function CollectionBinder({ onBackToStable }: CollectionBinderPro
           </div>
         </div>
 
-        {/* CLOSED 3-RING BINDER COVER VIEW */}
         {!isBinderOpen ? (
           <div className="binder-closed-stage">
             <div
@@ -432,7 +431,6 @@ export default function CollectionBinder({ onBackToStable }: CollectionBinderPro
           </div>
         ) : (
           <>
-            {/* Controls & Set Tabs */}
             <div className="binder-controls-bar">
               <div className="binder-set-pills">
                 <button
@@ -485,10 +483,8 @@ export default function CollectionBinder({ onBackToStable }: CollectionBinderPro
               </div>
             </div>
 
-            {/* OPEN TWO-PAGE 3-RING BINDER SPREAD */}
             <div className="open-binder-case">
               <div className="open-binder-spread">
-                {/* LEFT 9-POCKET SLEEVE SHEET */}
                 <div
                   className={`binder-leaf left-leaf ${
                     flipDirection === 'prev' ? 'flip-prev-out' : ''
@@ -505,7 +501,6 @@ export default function CollectionBinder({ onBackToStable }: CollectionBinderPro
                   </div>
                 </div>
 
-                {/* CENTER 3-RING STEEL SPINE */}
                 <div className="binder-center-spine" aria-hidden="true">
                   <div className="metal-d-ring">
                     <span className="ring-arch" />
@@ -518,7 +513,6 @@ export default function CollectionBinder({ onBackToStable }: CollectionBinderPro
                   </div>
                 </div>
 
-                {/* RIGHT 9-POCKET SLEEVE SHEET */}
                 <div
                   className={`binder-leaf right-leaf ${
                     flipDirection === 'next' ? 'flip-next-out' : ''
@@ -537,7 +531,6 @@ export default function CollectionBinder({ onBackToStable }: CollectionBinderPro
               </div>
             </div>
 
-            {/* Page-Turn Navigation Bar */}
             <div className="binder-pagination-bar">
               <button
                 type="button"

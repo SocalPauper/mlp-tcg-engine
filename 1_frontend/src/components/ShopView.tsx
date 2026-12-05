@@ -2,7 +2,12 @@ import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { API_BASE_URL } from '../config';
 import { useAuth } from '../App';
-import { getCardFoilClass } from '../styles/cardFoil';
+import {
+  formatDisplayCardType,
+  formatRarityBadge,
+  getOfficialFoilClass,
+  isShiningCard,
+} from '../utils/cardTaxonomy';
 import CardPreviewModal, {
   PreviewableCard,
   invalidatePreviewCollectionCache,
@@ -99,8 +104,8 @@ export default function ShopView() {
     }
     const id = String(card.id || '').toUpperCase();
     const rarity = String(card.rarity || 'C').toUpperCase();
-    if (id.endsWith('-S')) return 0;
-    if (/^SD/i.test(id) || ['C', 'U', 'R', 'SPR'].includes(rarity)) return maxPlayset;
+    if (isShiningCard(id)) return 0;
+    if (/^SD/i.test(id) || ['C', 'U', 'SPR', 'ER'].includes(rarity)) return maxPlayset;
     return 0;
   };
 
@@ -359,14 +364,14 @@ export default function ShopView() {
           <div>
             <h2>The Pony Point Shop</h2>
             <span className="shop-subtitle">
-              All C, U, R &amp; SPR cards are free! Spend Pony Points on high-rarity chase packs &amp; Shining foils
+              All C, U, SPR &amp; ER cards are free! Spend Pony Points on SR, GR, CR, RR &amp; Shining (※) chase packs
             </span>
           </div>
 
           <div className="shop-header-actions">
             <span
               className="week-tag"
-              title="Guaranteed CR, Shining (-S), or GR every 10th Standard chase slot"
+              title="Guaranteed CR, GR, or Shining (※) every 10th Standard chase slot"
             >
               CR+ Pity: {pityCounter}/10
             </span>
@@ -397,7 +402,7 @@ export default function ShopView() {
             {weekId && <span className="week-tag">Auto-Rotating • {weekId}</span>}
           </div>
           <p className="shop-section-desc">
-            Spotlighted single cards available up to a full playset (4x standard / 1x Mane Character). Click any card to inspect its rules &amp; artist credit!
+            Spotlighted single cards available up to a full playset (4x standard / 1x Main Character). Click any card to inspect its ability &amp; artist credit!
           </p>
 
           <div className="weekly-easels-grid">
@@ -429,13 +434,13 @@ export default function ShopView() {
                 <div key={deal.id} className="easel-stage">
                   <div className="easel-spotlight-beam" aria-hidden="true" />
                   <span className="easel-rarity-pill">
-                    {deal.card_id.endsWith('-S') ? `${deal.rarity}-S` : deal.rarity}
+                    {formatRarityBadge(deal.rarity, deal.card_id)}
                   </span>
 
                   <div className="mini-easel-assembly">
                     <div className="easel-top-finial" />
                     <div
-                      className={`easel-card-canvas ${getCardFoilClass({
+                      className={`easel-card-canvas ${getOfficialFoilClass({
                         id: deal.card_id,
                         rarity: deal.rarity,
                       })}`}
@@ -453,7 +458,7 @@ export default function ShopView() {
                   <div className="easel-info-plaque">
                     <h4>{deal.name}</h4>
                     <div className="easel-card-meta">
-                      {deal.card_type} • {deal.element || 'Unaligned'}
+                      {formatDisplayCardType(deal.card_type)} • {deal.element || 'Unaligned'}
                     </div>
                     <div
                       style={{
@@ -494,7 +499,7 @@ export default function ShopView() {
 
         <div className="shop-section">
           <div className="shop-section-header">
-            <h3>Shiny Foil Booster Packs (SR, UR, CR, GR, DR &amp; Shining -S)</h3>
+            <h3>Shiny Foil Booster Packs (SR, GR, CR, RR &amp; Shining ※)</h3>
           </div>
           <p className="shop-section-desc">
             Excess copies beyond a <strong>4-card playset</strong> automatically convert into Pony Points dust!
@@ -563,8 +568,8 @@ export default function ShopView() {
             </span>
           </div>
           <p className="shop-section-desc">
-            Convert any duplicate cards beyond a full <strong>4-card playset</strong> (or 1x for Mane Characters) back into Pony Points:{' '}
-            <strong>SR: 20 • SSR: 35 • UR: 50 • CR: 60 • DR: 80 • GR / Shining (-S): 100</strong>
+            Convert any duplicate cards beyond a full <strong>4-card playset</strong> (or 1x for Main Characters) back into Pony Points:{' '}
+            <strong>SR: 20 • CR: 60 • GR / Shining (※): 100</strong>
           </p>
           <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
             <button
@@ -588,7 +593,7 @@ export default function ShopView() {
             <span className="event-coming-soon-badge">Coming Soon</span>
             <h4>Grand Galloping Gala &amp; Seasonal Specials</h4>
             <p>
-              Limited-time holiday booster boxes, themed playmats, and discounted Mane Character collector bundles will appear here during Equestria Clash seasonal events!
+              Limited-time holiday booster boxes, themed playmats, and discounted Main Character collector bundles will appear here during Equestria Clash seasonal events!
             </p>
           </div>
         </div>
@@ -651,7 +656,7 @@ export default function ShopView() {
                   <div className="pulled-cards-row">
                     {pulledCards.map((card, idx) => {
                       const isFlipped = Boolean(flippedIndices[idx]);
-                      const foilCls = getCardFoilClass(card);
+                      const foilCls = getOfficialFoilClass(card);
                       const isUltra = Boolean(foilCls);
                       return (
                         <div
@@ -670,7 +675,7 @@ export default function ShopView() {
 
                             <div className={`flip-card-face flip-card-front ${foilCls}`}>
                               <span className={`pulled-rarity rarity-${card.rarity.toLowerCase()}`}>
-                                {card.id.endsWith('-S') ? `${card.rarity}-S` : card.rarity}
+                                {formatRarityBadge(card.rarity, card.id)}
                               </span>
                               <img src={card.image_url || CARD_BACK_URL} alt={card.name} />
                               <h5>{card.name}</h5>
