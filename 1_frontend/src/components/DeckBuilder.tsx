@@ -1084,7 +1084,1007 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({
                 Cancel
               </button>
               <button type="button" className="btn-primary" onClick={handleImportDecklist}>
-                Import Deck
+                Import Deckimport React, { useEffect, useMemo, useState } from 'react';
+import { API_BASE_URL } from '../config';
+import { invalidateTabCache } from '../utils/tabCache';
+import './DeckBuilder.css';
+
+export interface Card {
+  id: string;
+  card_number?: string;
+  name: string;
+  card_type: string;
+  set_code?: string;
+  cost: number;
+  power: number;
+  defense?: number;
+  traits?: string;
+  effect_text?: string;
+  flavor_text?: string | null;
+  element?: string | null;
+  rarity?: string;
+  image_url?: string | null;
+}
+
+export type BuilderMode = 'CREATE' | 'EDIT' | 'VIEW' | 'COPY';
+
+interface DeckBuilderProps {
+  deckId: string | null;
+  mode: BuilderMode;
+  onClose: () => void;
+}
+
+type BuilderStep = 'MANE' | 'STORY' | 'SCENE' | 'MAIN' | 'SHOWCASE';
+
+function toSafeStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => {
+      if (typeof item === 'string') return item;
+      if (item && typeof item === 'object') {
+        const obj = item as Record<string, unknown>;
+        if (typeof obj.card_id === 'string') return obj.card_id;
+        if (typeof obj.id === 'string') return obj.id;
+        if (obj.card && typeof (obj.card as Record<string, unknown>).id === 'string') {
+          return String((obj.card as Record<string, unknown>).id);
+        }
+      }
+      return '';
+    })
+    .filter((id) => id.length > 0);
+}
+
+function classifyCard(card: Card): 'MANE' | 'STORY' | 'SCENE' | 'MAIN' {
+  const type = String(card.card_type || '').toLowerCase();
+  const id = String(card.id || '').toUpperCase();
+  if (type.includes('mane') || type.includes('maincharacter')) return 'MANE';
+  if (type === 'story') return 'STORY';
+  if (type === 'scene' || id.includes('-ER')) return 'SCENE';
+  return 'MAIN';
+}
+
+function isAltArtCard(card: Card): boolean {
+  const id = String(card.id || '').toUpperCase();
+  const rarity = String(card.rarity || '').toUpperCase();
+  return id.endsWith('-S') || ['SPR', 'SSR', 'CR', 'GR'].includes(rarity);
+}
+
+function canonicalCardId(id: string): string {
+  return String(id || '')
+    .replace(/^※/, '')
+    .replace(/-S$/i, '')
+    .toUpperCase();
+}
+
+export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps) {
+  const isViewOnly = mode === 'VIEW';
+
+  const [catalog, setCatalog] = useState<Card[]>([]);
+  const [ownedCounts, setOwnedCounts] = useState(() => new Map<string, number>());
+  const [loading, setLoading] = useState<boolean>(true);
+  const [saving, setSaving] = useState<boolean>(false);
+
+  // Deck state
+  const [deckName, setDeckName] = useState<string>('My Sparkle Deck');
+  const [isPublic, setIsPublic] = useState<boolean>(true);
+  const [maneCard, setManeCard] = useState<Card | null>(null);
+  const [storyIds, setStoryIds] = useState<string[]>([]);
+  const [sceneIds, setSceneIds] = useState<string[]>([]);
+  const [mainIds, setMainIds] = useState<string[]>([]);
+  const [bannerUrl, setBannerUrl] = useState<string>('');
+  const [bannerCrop, setBannerCrop] = useState<string>('50% 25%');
+  const [bannerZoom, setBannerZoom] = useState<number>(100);
+
+  // Navigation & Filters
+  const [activeStep, setActiveStep] = useState<BuilderStep>(isViewOnly ? 'SHOWCASE' : 'MANE');
+  const [searchText, setSearchText] = useState<string>('');
+  const [setFilter, setSetFilter] = useState<string>('ALL');
+  const [rarityFilter, setRarityFilter] = useState<string>('ALL');
+  const [hideLocked, setHideLocked] = useState<boolean>(false);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState<boolean>(false);
+
+  // Collapsible deck zones
+  const [collapsedZones, setCollapsedZones] = useState<Record<string, boolean>>({});
+
+  // Inspector & Modals
+  const [inspectedCard, setInspectedCard] = useState<Card | null>(null);
+  const [showImportModal, setShowImportModal] = useState<boolean>(false);
+  const [importInput, setImportInput] = useState<string>('');
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadData() {
+      setLoading(true);
+      try {
+        const token = localStorage.getItem('token');
+        const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+
+        const [cardsRes, colRes, deckRes] = await Promise.all([
+          fetch(`${API_BASE_URL}/api/cards`, { headers }),
+          token ? fetch(`${API_BASE_URL}/api/auth/me/collection`, { headers }) : Promise.resolve(null),
+          deckId
+            ? fetch(`${API_BASE_URL}/api/decks/${encodeURIComponent(deckId)}`, { headers })
+            : Promise.resolve(null),
+        ]);
+
+        const rawCards = cardsRes.ok ? await cardsRes.json() : [];
+        const cardList: Card[] = Array.isArray(rawCards)
+          ? rawCards
+          : Array.isArray(rawCards?.cards)
+          ? rawCards.cards
+          : [];
+
+        const mapById = new Map<string, Card>();
+        for (const c of cardList) {
+          mapById.set(String(c.id).toUpperCase(), c);
+        }
+
+        const ownedMap = new Map<string, number>();
+        if (colRes && colRes.ok) {
+          const rawCol = await colRes.json();
+          const rows = Array.isArray(rawCol) ? rawCol : [];
+          for (const r of rows) {
+            if (r && typeof r === 'object' && r.card_id) {
+              ownedMap.set(String(r.card_id).toUpperCase(), Number(r.quantity) || 1);
+            }
+          }
+        }
+
+        if (!active) return;
+        setCatalog(cardList);
+        setOwnedCounts(ownedMap);
+
+        if (deckRes && deckRes.ok) {
+          const deckData = await deckRes.json();
+          if (deckData && typeof deckData === 'object') {
+            const rawManeId =
+              typeof deckData.mane_character === 'string'
+                ? deckData.mane_character
+                : deckData.mane_character?.id || '';
+            const resolvedMane = rawManeId
+              ? mapById.get(String(rawManeId).toUpperCase()) || null
+              : null;
+
+            setDeckName(
+              mode === 'COPY'
+                ? `${deckData.name || 'Deck'} (Copy)`
+                : deckData.name || 'Untitled Deck'
+            );
+            setIsPublic(deckData.is_public !== false);
+            setManeCard(resolvedMane);
+            setStoryIds(toSafeStringArray(deckData.story_deck));
+            setSceneIds(toSafeStringArray(deckData.scene_deck));
+            setMainIds(toSafeStringArray(deckData.main_deck));
+            setBannerUrl(
+              deckData.deck_banner_url ||
+                deckData.mane_image_url ||
+                resolvedMane?.image_url ||
+                ''
+            );
+            setBannerCrop(deckData.banner_crop_position || '50% 25%');
+            setBannerZoom(Number(deckData.banner_zoom || 100));
+            if (mode === 'VIEW') {
+              setActiveStep('SHOWCASE');
+            }
+          }
+        }
+      } catch (err) {
+        console.error('Error initializing DeckBuilder:', err);
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    loadData();
+    return () => {
+      active = false;
+    };
+  }, [deckId, mode]);
+
+  const cardMap = useMemo(() => {
+    const m = new Map<string, Card>();
+    for (const c of catalog) {
+      m.set(String(c.id).toUpperCase(), c);
+    }
+    return m;
+  }, [catalog]);
+
+  const safeStoryIds = Array.isArray(storyIds) ? storyIds : [];
+  const safeSceneIds = Array.isArray(sceneIds) ? sceneIds : [];
+  const safeMainIds = Array.isArray(mainIds) ? mainIds : [];
+
+  const availableSets = useMemo(() => {
+    const sets = new Set<string>();
+    for (const c of catalog) {
+      if (c.set_code) sets.add(String(c.set_code).toUpperCase());
+    }
+    return Array.from(sets).sort();
+  }, [catalog]);
+
+  const deckElement = (maneCard?.element || 'Unaligned').trim();
+  const elementClass = deckElement.toLowerCase();
+
+  const filteredCatalog = useMemo(() => {
+    if (activeStep === 'SHOWCASE') return [];
+    const q = searchText.trim().toLowerCase();
+
+    return catalog.filter((card) => {
+      if (classifyCard(card) !== activeStep) return false;
+      if (String(card.card_type || '').toLowerCase() === 'token') return false;
+
+      if (setFilter !== 'ALL' && String(card.set_code || '').toUpperCase() !== setFilter) {
+        return false;
+      }
+      if (rarityFilter !== 'ALL' && String(card.rarity || '').toUpperCase() !== rarityFilter) {
+        return false;
+      }
+
+      if (activeStep === 'MAIN' && maneCard?.element) {
+        const el = String(card.element || '').trim();
+        if (el && el.toLowerCase() !== 'everyday' && el !== maneCard.element) {
+          return false;
+        }
+      }
+
+      if (hideLocked && isAltArtCard(card)) {
+        const owned = ownedCounts.get(String(card.id).toUpperCase()) || 0;
+        if (owned <= 0) return false;
+      }
+
+      if (q) {
+        const hay = `${card.id} ${card.name} ${card.traits || ''} ${card.effect_text || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+
+      return true;
+    });
+  }, [
+    catalog,
+    activeStep,
+    searchText,
+    setFilter,
+    rarityFilter,
+    maneCard,
+    hideLocked,
+    ownedCounts,
+  ]);
+
+  function countCopiesInDeck(card: Card): number {
+    const isEveryday =
+      String(card.element || '').toLowerCase() === 'everyday' ||
+      /everyday/i.test(card.name || '') ||
+      /-EV/i.test(card.id || '');
+    const targetCanonical = canonicalCardId(card.id);
+    const allIds = [...safeStoryIds, ...safeSceneIds, ...safeMainIds];
+
+    return allIds.filter((id) => {
+      if (isEveryday) return String(id).toUpperCase() === String(card.id).toUpperCase();
+      return canonicalCardId(id) === targetCanonical;
+    }).length;
+  }
+
+  function handleAddCard(card: Card) {
+    if (isViewOnly) return;
+    const bucket = classifyCard(card);
+
+    if (bucket === 'MANE') {
+      setManeCard(card);
+      if (!bannerUrl && card.image_url) {
+        setBannerUrl(card.image_url);
+      }
+      setActiveStep('STORY');
+      return;
+    }
+
+    if (bucket === 'STORY') {
+      if (safeStoryIds.length >= 4) return;
+      if (safeStoryIds.some((id) => canonicalCardId(id) === canonicalCardId(card.id))) return;
+      setStoryIds((prev) => [...(Array.isArray(prev) ? prev : []), card.id]);
+      return;
+    }
+
+    if (bucket === 'SCENE') {
+      if (safeSceneIds.length >= 15) return;
+      if (countCopiesInDeck(card) >= 4) return;
+      setSceneIds((prev) => [...(Array.isArray(prev) ? prev : []), card.id]);
+      return;
+    }
+
+    if (safeMainIds.length >= 50) return;
+    if (countCopiesInDeck(card) >= 4) return;
+    setMainIds((prev) => [...(Array.isArray(prev) ? prev : []), card.id]);
+  }
+
+  function handleRemoveOneId(zone: 'STORY' | 'SCENE' | 'MAIN', targetId: string) {
+    if (isViewOnly) return;
+    const removeFirst = (list: string[]) => {
+      const safe = Array.isArray(list) ? [...list] : [];
+      const idx = safe.findIndex((id) => String(id).toUpperCase() === targetId.toUpperCase());
+      if (idx !== -1) safe.splice(idx, 1);
+      return safe;
+    };
+
+    if (zone === 'STORY') setStoryIds(removeFirst);
+    else if (zone === 'SCENE') setSceneIds(removeFirst);
+    else setMainIds(removeFirst);
+  }
+
+  function groupZoneIds(ids: string[]): Array<{ card: Card; count: number }> {
+    const grouped = new Map<string, { card: Card; count: number }>();
+    for (const rawId of Array.isArray(ids) ? ids : []) {
+      const key = String(rawId).toUpperCase();
+      const card = cardMap.get(key) || {
+        id: rawId,
+        name: rawId,
+        card_type: 'Unknown',
+        cost: 0,
+        power: 0,
+      };
+      const prev = grouped.get(key);
+      grouped.set(key, { card, count: (prev?.count || 0) + 1 });
+    }
+    return Array.from(grouped.values());
+  }
+
+  const groupedStories = useMemo(() => groupZoneIds(safeStoryIds), [safeStoryIds, cardMap]);
+  const groupedScenes = useMemo(() => groupZoneIds(safeSceneIds), [safeSceneIds, cardMap]);
+  const groupedMain = useMemo(() => groupZoneIds(safeMainIds), [safeMainIds, cardMap]);
+
+  function handleExport() {
+    const lines: string[] = [];
+    if (maneCard) lines.push(`1 ${maneCard.id}`);
+    for (const g of groupedStories) lines.push(`${g.count} ${g.card.id}`);
+    for (const g of groupedScenes) lines.push(`${g.count} ${g.card.id}`);
+    for (const g of groupedMain) lines.push(`${g.count} ${g.card.id}`);
+    navigator.clipboard?.writeText(lines.join('\n'));
+    alert('Deck list copied to clipboard!');
+  }
+
+  function handleImport() {
+    if (isViewOnly) return;
+    const lines = importInput
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l && !l.startsWith('#') && !l.startsWith('//'));
+
+    let nextMane: Card | null = maneCard;
+    const nextStories: string[] = [];
+    const nextScenes: string[] = [];
+    const nextMain: string[] = [];
+
+    for (const line of lines) {
+      const m = line.match(/^(\d+)\s*[xX]?\s+([※]?[A-Za-z0-9-]+)/);
+      const qty = m ? Math.max(1, parseInt(m[1], 10)) : 1;
+      const raw = (m ? m[2] : line.split(/\s+/)[0]).toUpperCase();
+      const normalized = raw.startsWith('※') ? `${raw.replace(/^※+/, '')}-S` : raw;
+      const found = cardMap.get(normalized) || cardMap.get(raw.replace(/^※+/, ''));
+      if (!found) continue;
+
+      const bucket = classifyCard(found);
+      if (bucket === 'MANE') {
+        nextMane = found;
+      } else if (bucket === 'STORY') {
+        if (nextStories.length < 4 && !nextStories.includes(found.id)) nextStories.push(found.id);
+      } else if (bucket === 'SCENE') {
+        for (let i = 0; i < Math.min(4, qty) && nextScenes.length < 15; i++) {
+          nextScenes.push(found.id);
+        }
+      } else {
+        for (let i = 0; i < Math.min(4, qty) && nextMain.length < 50; i++) {
+          nextMain.push(found.id);
+        }
+      }
+    }
+
+    setManeCard(nextMane);
+    setStoryIds(nextStories);
+    setSceneIds(nextScenes);
+    setMainIds(nextMain);
+    setShowImportModal(false);
+    setImportInput('');
+  }
+
+  async function handleSave() {
+    if (isViewOnly) return;
+    if (!maneCard) {
+      alert('Please select a Mane Character first.');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const token = localStorage.getItem('token');
+      const isUpdate = mode === 'EDIT' && deckId && !String(deckId).startsWith('starter-');
+      const url = isUpdate
+        ? `${API_BASE_URL}/api/decks/${encodeURIComponent(deckId)}`
+        : `${API_BASE_URL}/api/decks`;
+
+      const res = await fetch(url, {
+        method: isUpdate ? 'PUT' : 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          name: deckName.trim() || 'My Sparkle Deck',
+          is_public: isPublic,
+          mane_character: maneCard.id,
+          deck_banner_url: bannerUrl || maneCard.image_url || null,
+          banner_crop_position: bannerCrop,
+          banner_zoom: bannerZoom,
+          story_deck: safeStoryIds,
+          scene_deck: safeSceneIds,
+          main_deck: safeMainIds,
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.message || 'Failed to save deck.');
+      }
+
+      invalidateTabCache('decks:list');
+      alert('Deck saved!');
+      onClose();
+    } catch (err: any) {
+      alert(err?.message || 'Error saving deck.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const toggleZone = (zone: string) =>
+    setCollapsedZones((prev) => ({ ...prev, [zone]: !prev[zone] }));
+
+  return (
+    <div className="deck-builder-container">
+      {/* Left Section: Catalog or Full Deck Showcase */}
+      <div className="card-library-section">
+        <div className="library-sticky-header">
+          <div className="phase-tracker">
+            <button type="button" className="phase-btn" onClick={onClose}>
+              ← Stable
+            </button>
+            {!isViewOnly && (
+              <>
+                <button
+                  type="button"
+                  className={`phase-btn ${activeStep === 'MANE' ? 'active' : ''}`}
+                  onClick={() => setActiveStep('MANE')}
+                >
+                  1. Mane ({maneCard ? 1 : 0}/1)
+                </button>
+                <button
+                  type="button"
+                  className={`phase-btn ${activeStep === 'STORY' ? 'active' : ''}`}
+                  onClick={() => setActiveStep('STORY')}
+                >
+                  2. Story ({safeStoryIds.length}/4)
+                </button>
+                <button
+                  type="button"
+                  className={`phase-btn ${activeStep === 'SCENE' ? 'active' : ''}`}
+                  onClick={() => setActiveStep('SCENE')}
+                >
+                  3. Scene ({safeSceneIds.length}/15)
+                </button>
+                <button
+                  type="button"
+                  className={`phase-btn ${activeStep === 'MAIN' ? 'active' : ''}`}
+                  onClick={() => setActiveStep('MAIN')}
+                >
+                  4. Main ({safeMainIds.length}/50)
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              className={`phase-btn showcase-tab-btn ${activeStep === 'SHOWCASE' ? 'active' : ''}`}
+              onClick={() => setActiveStep('SHOWCASE')}
+            >
+              ✨ Deck Showcase ({(maneCard ? 1 : 0) + safeStoryIds.length + safeSceneIds.length + safeMainIds.length})
+            </button>
+          </div>
+
+          {!isViewOnly && activeStep !== 'SHOWCASE' && (
+            <>
+              <div className="mobile-filter-toggle-row">
+                <span className="mobile-tip-pill">Tap card to add • Right-click to inspect</span>
+                <button
+                  type="button"
+                  className="action-btn import-btn mobile-filters-toggle-btn"
+                  onClick={() => setMobileFiltersOpen((v) => !v)}
+                >
+                  {mobileFiltersOpen ? 'Hide Filters' : 'Filters'}
+                </button>
+              </div>
+
+              <div className={`filters-bar ${mobileFiltersOpen ? 'mobile-expanded' : ''}`}>
+                <input
+                  type="text"
+                  className="input-bubble search-input"
+                  placeholder="Search name, ID, trait, effect..."
+                  value={searchText}
+                  onChange={(e) => setSearchText(e.target.value)}
+                />
+                <select
+                  className="input-bubble rarity-select"
+                  value={setFilter}
+                  onChange={(e) => setSetFilter(e.target.value)}
+                >
+                  <option value="ALL">All Sets</option>
+                  {availableSets.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  className="input-bubble rarity-select"
+                  value={rarityFilter}
+                  onChange={(e) => setRarityFilter(e.target.value)}
+                >
+                  <option value="ALL">All Rarities</option>
+                  {['C', 'U', 'R', 'SR', 'GR', 'CR', 'RR', 'ER', 'SPR', 'SSR'].map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+                <label className="locked-toggle-pill">
+                  <input
+                    type="checkbox"
+                    checked={hideLocked}
+                    onChange={(e) => setHideLocked(e.target.checked)}
+                  />
+                  Owned Alt-Arts Only
+                </label>
+              </div>
+            </>
+          )}
+        </div>
+
+        {loading ? (
+          <div style={{ textAlign: 'center', padding: '48px', fontWeight: 800 }}>
+            Loading Deck &amp; Catalog...
+          </div>
+        ) : activeStep === 'SHOWCASE' ? (
+          <div className="completed-deck-showcase">
+            <div className="showcase-header-banner">
+              <div>
+                <h2 className="showcase-deck-title">{deckName}</h2>
+                <div className="showcase-deck-subtitle">
+                  {deckElement} • {(maneCard ? 1 : 0) + safeStoryIds.length + safeSceneIds.length + safeMainIds.length} Total Cards
+                </div>
+              </div>
+            </div>
+
+            {/* Mane & Story Row */}
+            <div className="showcase-section">
+              <h3 className="showcase-section-title">Mane Character &amp; Story Stages</h3>
+              <div className="showcase-top-row">
+                {maneCard && (
+                  <div
+                    className="stacked-deck-slot"
+                    onClick={() => setInspectedCard(maneCard)}
+                  >
+                    <div className="card-copy-stack">
+                      <img
+                        src={maneCard.image_url || ''}
+                        alt={maneCard.name}
+                        className="stacked-copy-img layer-0"
+                      />
+                    </div>
+                    <div className="diamond-count-wrapper">
+                      <div className="diamond-badge">
+                        <span>1</span>
+                      </div>
+                      <span className="diamond-copies-label">Mane</span>
+                    </div>
+                  </div>
+                )}
+
+                {groupedStories.map(({ card, count }) => (
+                  <div
+                    key={card.id}
+                    className="stacked-deck-slot story-showcase-slot"
+                    onClick={() => setInspectedCard(card)}
+                  >
+                    <div className="story-copy-stack">
+                      {Array.from({ length: Math.min(4, count) }).map((_, i) => (
+                        <img
+                          key={i}
+                          src={card.image_url || ''}
+                          alt={card.name}
+                          className={`stacked-story-img layer-${i}`}
+                        />
+                      ))}
+                    </div>
+                    <div className="diamond-count-wrapper">
+                      <div className="diamond-badge">
+                        <span>{count}</span>
+                      </div>
+                      <span className="diamond-copies-label">{card.name}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Scenes Section */}
+            <div className="showcase-section">
+              <h3 className="showcase-section-title">Scene Deck ({safeSceneIds.length})</h3>
+              <div className="showcase-cards-grid">
+                {groupedScenes.map(({ card, count }) => (
+                  <div
+                    key={card.id}
+                    className="stacked-deck-slot"
+                    onClick={() => setInspectedCard(card)}
+                  >
+                    <div className="card-copy-stack">
+                      {Array.from({ length: Math.min(5, count) }).map((_, i) => (
+                        <img
+                          key={i}
+                          src={card.image_url || ''}
+                          alt={card.name}
+                          className={`stacked-copy-img layer-${i}`}
+                        />
+                      ))}
+                    </div>
+                    <div className="diamond-count-wrapper">
+                      <div className="diamond-badge">
+                        <span>{count}</span>
+                      </div>
+                      <span className="diamond-copies-label">{card.name}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Main Deck Section */}
+            <div className="showcase-section">
+              <h3 className="showcase-section-title">Main Deck ({safeMainIds.length})</h3>
+              <div className="showcase-cards-grid">
+                {groupedMain.map(({ card, count }) => (
+                  <div
+                    key={card.id}
+                    className="stacked-deck-slot"
+                    onClick={() => setInspectedCard(card)}
+                  >
+                    <div className="card-copy-stack">
+                      {Array.from({ length: Math.min(5, count) }).map((_, i) => (
+                        <img
+                          key={i}
+                          src={card.image_url || ''}
+                          alt={card.name}
+                          className={`stacked-copy-img layer-${i}`}
+                        />
+                      ))}
+                    </div>
+                    <div className="diamond-count-wrapper">
+                      <div className="diamond-badge">
+                        <span>{count}</span>
+                      </div>
+                      <span className="diamond-copies-label">{card.name}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="card-grid">
+            {filteredCatalog.map((card) => {
+              const locked =
+                isAltArtCard(card) && (ownedCounts.get(String(card.id).toUpperCase()) || 0) <= 0;
+
+              return (
+                <div
+                  key={card.id}
+                  className={`card-item ${locked ? 'locked' : ''}`}
+                  onClick={() => {
+                    if (!locked) handleAddCard(card);
+                    else setInspectedCard(card);
+                  }}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    setInspectedCard(card);
+                  }}
+                >
+                  <img src={card.image_url || ''} alt={card.name} loading="lazy" />
+                  {locked && <span className="lock-icon">🔒</span>}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Right Panel: Deck Sidebar */}
+      <div className="deck-panel-section">
+        <div className={`decorated-element-banner ${elementClass}`}>
+          <span>✨ {deckElement} Deck</span>
+        </div>
+
+        <div className="deck-name-container">
+          <label className="deck-name-label">Deck Name</label>
+          <input
+            type="text"
+            className="input-bubble deck-name-input"
+            value={deckName}
+            readOnly={isViewOnly}
+            onChange={(e) => setDeckName(e.target.value)}
+          />
+        </div>
+
+        {!isViewOnly && (
+          <div className="deck-visibility-bar">
+            <label className="visibility-switch">
+              <input
+                type="checkbox"
+                checked={isPublic}
+                onChange={(e) => setIsPublic(e.target.checked)}
+              />
+              <span className="slider" />
+            </label>
+            <span className="visibility-label">
+              {isPublic ? 'Public (Visible in Community)' : 'Private (Only You)'}
+            </span>
+          </div>
+        )}
+
+        <div className="deck-zones-container">
+          {/* Mane Character */}
+          <div className="deck-zone">
+            <h4 className="collapsible-zone-header" onClick={() => toggleZone('MANE')}>
+              <span>Mane Character ({maneCard ? 1 : 0}/1)</span>
+              <span className="collapse-chevron">{collapsedZones.MANE ? '▶' : '▼'}</span>
+            </h4>
+            {!collapsedZones.MANE &&
+              (maneCard ? (
+                <div
+                  className="deck-row mane-row"
+                  onClick={() => (!isViewOnly ? setManeCard(null) : setInspectedCard(maneCard))}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    setInspectedCard(maneCard);
+                  }}
+                >
+                  <span>
+                    1x {maneCard.name} ({maneCard.id})
+                  </span>
+                  {!isViewOnly && <span className="remove-tag">✕</span>}
+                </div>
+              ) : (
+                <div className="empty-zone">Select a Mane Character</div>
+              ))}
+          </div>
+
+          {/* Story Deck */}
+          <div className="deck-zone">
+            <h4 className="collapsible-zone-header" onClick={() => toggleZone('STORY')}>
+              <span>Story Deck ({safeStoryIds.length}/4)</span>
+              <span className="collapse-chevron">{collapsedZones.STORY ? '▶' : '▼'}</span>
+            </h4>
+            {!collapsedZones.STORY &&
+              (groupedStories.length > 0 ? (
+                groupedStories.map(({ card, count }) => (
+                  <div
+                    key={card.id}
+                    className="deck-row"
+                    onClick={() =>
+                      !isViewOnly ? handleRemoveOneId('STORY', card.id) : setInspectedCard(card)
+                    }
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      setInspectedCard(card);
+                    }}
+                  >
+                    <span>
+                      {count}x {card.name} ({card.id})
+                    </span>
+                    {!isViewOnly && <span className="remove-tag">−</span>}
+                  </div>
+                ))
+              ) : (
+                <div className="empty-zone">No Story cards added</div>
+              ))}
+          </div>
+
+          {/* Scene Deck */}
+          <div className="deck-zone">
+            <h4 className="collapsible-zone-header" onClick={() => toggleZone('SCENE')}>
+              <span>Scene Deck ({safeSceneIds.length}/15)</span>
+              <span className="collapse-chevron">{collapsedZones.SCENE ? '▶' : '▼'}</span>
+            </h4>
+            {!collapsedZones.SCENE &&
+              (groupedScenes.length > 0 ? (
+                groupedScenes.map(({ card, count }) => (
+                  <div
+                    key={card.id}
+                    className="deck-row"
+                    onClick={() =>
+                      !isViewOnly ? handleRemoveOneId('SCENE', card.id) : setInspectedCard(card)
+                    }
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      setInspectedCard(card);
+                    }}
+                  >
+                    <span>
+                      {count}x {card.name} ({card.id})
+                    </span>
+                    {!isViewOnly && <span className="remove-tag">−</span>}
+                  </div>
+                ))
+              ) : (
+                <div className="empty-zone">No Scene cards added</div>
+              ))}
+          </div>
+
+          {/* Main Deck */}
+          <div className="deck-zone">
+            <h4 className="collapsible-zone-header" onClick={() => toggleZone('MAIN')}>
+              <span>Main Deck ({safeMainIds.length}/50)</span>
+              <span className="collapse-chevron">{collapsedZones.MAIN ? '▶' : '▼'}</span>
+            </h4>
+            {!collapsedZones.MAIN &&
+              (groupedMain.length > 0 ? (
+                groupedMain.map(({ card, count }) => (
+                  <div
+                    key={card.id}
+                    className="deck-row"
+                    onClick={() =>
+                      !isViewOnly ? handleRemoveOneId('MAIN', card.id) : setInspectedCard(card)
+                    }
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      setInspectedCard(card);
+                    }}
+                  >
+                    <span>
+                      {count}x {card.name} ({card.id})
+                    </span>
+                    {!isViewOnly && <span className="remove-tag">−</span>}
+                  </div>
+                ))
+              ) : (
+                <div className="empty-zone">No Main Deck cards added</div>
+              ))}
+          </div>
+        </div>
+
+        <div className="deck-actions-bar">
+          {!isViewOnly && (
+            <>
+              <button
+                type="button"
+                className="action-btn save-btn"
+                onClick={handleSave}
+                disabled={saving}
+              >
+                {saving ? 'Saving...' : 'Save'}
+              </button>
+              <button
+                type="button"
+                className="action-btn import-btn"
+                onClick={() => setShowImportModal(true)}
+              >
+                Import
+              </button>
+              <button
+                type="button"
+                className="action-btn clear-btn"
+                onClick={() => {
+                  setManeCard(null);
+                  setStoryIds([]);
+                  setSceneIds([]);
+                  setMainIds([]);
+                }}
+              >
+                Clear
+              </button>
+            </>
+          )}
+          <button type="button" className="action-btn export-btn" onClick={handleExport}>
+            Export
+          </button>
+        </div>
+      </div>
+
+      {/* Card Inspector Modal */}
+      {inspectedCard && (
+        <div
+          className="inspector-overlay"
+          style={{ pointerEvents: 'auto' }}
+          onClick={() => setInspectedCard(null)}
+        >
+          <div
+            className={`inspector-modal ${
+              classifyCard(inspectedCard) === 'STORY' ? 'story-landscape-modal' : ''
+            }`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              className="inspector-close-btn"
+              onClick={() => setInspectedCard(null)}
+            >
+              ✕
+            </button>
+            <div
+              className={`inspector-image-container ${
+                classifyCard(inspectedCard) === 'STORY' ? 'story-landscape-box' : ''
+              }`}
+            >
+              <img src={inspectedCard.image_url || ''} alt={inspectedCard.name} />
+            </div>
+            <div className="inspector-data-panel">
+              <div className="inspector-header">
+                <h2>{inspectedCard.name}</h2>
+                <span className="cost-badge">Cost {inspectedCard.cost ?? 0}</span>
+              </div>
+              <p>
+                <strong>ID:</strong> {inspectedCard.id} • <strong>Type:</strong>{' '}
+                {inspectedCard.card_type}
+              </p>
+              {inspectedCard.element && (
+                <p>
+                  <strong>Element:</strong> {inspectedCard.element}
+                </p>
+              )}
+              {inspectedCard.traits && (
+                <p>
+                  <strong>Traits:</strong> {inspectedCard.traits}
+                </p>
+              )}
+              {inspectedCard.effect_text && (
+                <p style={{ whiteSpace: 'pre-wrap', lineHeight: 1.5 }}>
+                  {inspectedCard.effect_text}
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Import Modal */}
+      {showImportModal && !isViewOnly && (
+        <div
+          className="inspector-overlay"
+          style={{ pointerEvents: 'auto' }}
+          onClick={() => setShowImportModal(false)}
+        >
+          <div className="crop-modal-container" onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ marginTop: 0 }}>Import Deck List</h3>
+            <textarea
+              className="input-bubble"
+              rows={10}
+              value={importInput}
+              onChange={(e) => setImportInput(e.target.value)}
+              placeholder={`1 BP01-RR01\n3 BP01-C01`}
+              style={{ width: '100%', marginBottom: '14px' }}
+            />
+            <div className="deck-actions-bar">
+              <button type="button" className="action-btn save-btn" onClick={handleImport}>
+                Import
+              </button>
+              <button
+                type="button"
+                className="action-btn clear-btn"
+                onClick={() => setShowImportModal(false)}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
               </button>
             </div>
           </div>
