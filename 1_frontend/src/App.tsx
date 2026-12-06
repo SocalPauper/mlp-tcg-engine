@@ -104,7 +104,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             },
           }
         );
-        if (data?.user) setUser(data.user);
+        if (data?.user) {
+          setUser(data.user);
+        } else {
+          setUser(null);
+        }
       } catch {
         setUser(null);
       } finally {
@@ -265,13 +269,10 @@ function AppContent() {
   const isAdmin = Boolean(user?.isAdmin === true || user?.is_admin === true);
 
   useEffect(() => {
-    if (!loading && !isAdmin && devModeEnabled) {
+    if (loading) return;
+    if (!isAdmin && devModeEnabled) {
       setDevMode(false);
       setDevModeEnabled(false);
-      clearTabCache();
-      localStorage.removeItem('token');
-      localStorage.removeItem(MATCH_SESSION_KEY);
-      window.location.reload();
     }
   }, [loading, isAdmin, devModeEnabled]);
 
@@ -521,7 +522,6 @@ function AppContent() {
       handleLeaveMatch();
     }
     clearTabCache();
-    localStorage.removeItem('token');
     localStorage.removeItem(MATCH_SESSION_KEY);
     window.location.reload();
   };
