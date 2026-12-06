@@ -88,7 +88,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const apiBase = getApiBaseUrl();
       try {
         const data = await fetchWithSWR<{ user?: User }>(
-          `${AUTH_ME_TAB_CACHE_KEY}:${token || 'guest'}`,
+          `${AUTH_ME_TAB_CACHE_KEY}:${apiBase}:${token || 'guest'}`,
           async () => {
             const res = await axios.get(`${apiBase}/api/auth/me`, {
               headers: token ? { Authorization: `Bearer ${token}` } : {},
@@ -263,6 +263,17 @@ function AppContent() {
   const { user, loading, updateUserPoints } = useAuth();
 
   const isAdmin = Boolean(user?.isAdmin === true || user?.is_admin === true);
+
+  useEffect(() => {
+    if (!loading && !isAdmin && devModeEnabled) {
+      setDevMode(false);
+      setDevModeEnabled(false);
+      clearTabCache();
+      localStorage.removeItem('token');
+      localStorage.removeItem(MATCH_SESSION_KEY);
+      window.location.reload();
+    }
+  }, [loading, isAdmin, devModeEnabled]);
 
   useEffect(() => {
     document.documentElement.dataset.ponyTheme = ponyTheme;
@@ -502,6 +513,7 @@ function AppContent() {
   };
 
   const handleToggleDevMode = () => {
+    if (!isAdmin) return;
     const nextDev = !devModeEnabled;
     setDevMode(nextDev);
     setDevModeEnabled(nextDev);
@@ -588,7 +600,7 @@ function AppContent() {
           setPonyTheme={setPonyTheme}
           contrastMode={contrastMode}
           setContrastMode={setContrastMode}
-          devMode={devModeEnabled}
+          devMode={isAdmin && devModeEnabled}
           onToggleDevMode={handleToggleDevMode}
         />
       )}

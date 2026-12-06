@@ -19,7 +19,7 @@ export function isDevMode(): boolean {
       if (stored === 'true') return true;
       if (stored === 'false') return false;
     } catch {
-      // Ignore storage access errors in restricted contexts
+      // Ignore storage access errors
     }
   }
   return String(import.meta.env.VITE_DEFAULT_DEV_MODE || '').toLowerCase() === 'true';
@@ -68,8 +68,12 @@ export const API_BASE_URL = getApiBaseUrl();
 export const WS_BASE_URL = getWsBaseUrl();
 
 const config = {
-  API_BASE_URL,
-  WS_BASE_URL,
+  get API_BASE_URL() {
+    return getApiBaseUrl();
+  },
+  get WS_BASE_URL() {
+    return getWsBaseUrl();
+  },
   DEV_MODE_STORAGE_KEY,
   isDevMode,
   setDevMode,

@@ -241,17 +241,19 @@ export default function Navbar({
             </div>
 
             <div className="nav-utility-pill-row">
-              <button
-                type="button"
-                className={`nav-bug-report-btn nav-dev-toggle-btn ${devMode ? 'is-dev-active' : ''}`}
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  onToggleDevMode();
-                }}
-                title="Switch between Production and Development backend/database"
-              >
-                {devMode ? '🧪 DEV: ON' : '🧪 DEV: OFF'}
-              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  className={`nav-bug-report-btn nav-dev-toggle-btn ${devMode ? 'is-dev-active' : ''}`}
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onToggleDevMode();
+                  }}
+                  title="Switch between Production and Development backend/database"
+                >
+                  {devMode ? '🧪 DEV: ON' : '🧪 DEV: OFF'}
+                </button>
+              )}
 
               <a
                 href={DISCORD_INVITE_URL}
