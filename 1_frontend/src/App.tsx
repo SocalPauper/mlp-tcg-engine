@@ -244,6 +244,14 @@ function VerifyEmailRoute() {
 const MATCH_SESSION_KEY = 'mlp_active_match_session';
 const SITE_TOUR_SEEN_KEY = 'mlp_site_tour_seen';
 
+function isSeriesFinished(state: any): boolean {
+  const series = state?.seriesState;
+  if (!series) return state?.phase === 'GAME_OVER';
+  const w0 = Number(series.wins?.['0'] || 0);
+  const w1 = Number(series.wins?.['1'] || 0);
+  return state?.phase === 'GAME_OVER' && (w0 >= 2 || w1 >= 2);
+}
+
 function AppContent() {
   const [currentTab, setCurrentTab] = useState<string>(() => readInitialTabFromHash());
   const [ponyTheme, setPonyTheme] = useState<PonyThemeId>(() => readSavedPonyTheme());
@@ -340,7 +348,7 @@ function AppContent() {
       try {
         const data = JSON.parse(event.data);
         if (data.type === 'STATE_UPDATE' && data.state) {
-          if (data.state.phase === 'GAME_OVER') {
+          if (isSeriesFinished(data.state)) {
             localStorage.removeItem(MATCH_SESSION_KEY);
             const activeSeat = data.seat || seat;
             if (
@@ -523,6 +531,7 @@ function AppContent() {
         roomCode: activeMatch.state.roomId || 'LOBBY',
         roomName: `${activeMatch.state.players['0']?.displayName || 'Host'}'s Lobby`,
         mode: 'Casual',
+        matchFormat: (activeMatch.state as any).seriesState?.format || 'BO1',
         isPrivate: false,
         isRandomMatch: false,
         allowSpectators: true,

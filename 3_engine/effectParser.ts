@@ -31,6 +31,7 @@ export function sanitizeCardText(raw?: string): string {
     .replace(/<ref\b[^>]*\/?>/gi, ' ')
     .replace(/\{\{[^}]*$/g, '')
     .replace(/\{\{|\}\}/g, '')
+    .replace(/\s*\[(?!Game Win\])[^\]]+\]\s*(?=$|\n)/gi, '')
     .replace(/\bonly\s+only\b/gi, 'Only')
     .replace(/[ \t]+/g, ' ')
     .replace(/\s*\n\s*/g, '\n')
@@ -154,7 +155,9 @@ export function canPlayCardRestrictions(
     }
   }
 
-  const onlyMatch = text.match(/only\s+(?:use|play|activate)\s+when\s+([^.!]+)(?:[.!]|$)/i);
+  const onlyMatch = text.match(
+    /only\s+(?:(?:use|play|activate)\s+)?when\s+([\s\S]*?)(?=\.\s|\.$|\n|$)/i
+  );
   if (onlyMatch) {
     const cond = onlyMatch[1].trim();
     if (!evaluateBoardCondition(state, playerId, cond)) {
@@ -435,7 +438,6 @@ function doesPassiveTextApplyToCharacter(
     return 0;
   }
 
-  // Ticket #18 Fix: "While there is any Character adorned with Item in your Adventure Area"
   if (
     /while\s+there\s+(?:is|are)\s+(?:any|a|an)\s+character\s+adorned\s+with\s+(?:an\s+)?item\s+in\s+your\s+adventure\s+area/i.test(
       text
@@ -792,7 +794,6 @@ export function evaluateBoardCondition(
   conditionText?: string
 ): boolean {
   if (!conditionText) return true;
-  // Ticket #13 Fix: strip leading "if " so delayed trigger conditions evaluate properly
   const cond = sanitizeCardText(conditionText).replace(/^if\s+/i, '').trim();
   const oppId: '0' | '1' = ownerId === '0' ? '1' : '0';
   const player = state.players[ownerId];
@@ -800,17 +801,17 @@ export function evaluateBoardCondition(
   const allLanes: LaneKey[] = ['left', 'center', 'right'];
 
   const sceneMinMatch = cond.match(
-    /(?:there\s+are|you\s+have)\s+(\d+)\s+or\s+more\s+scenes?\s+in\s+your\s+scene\s+area/i
+    /(?:there\s+are|you\s+have)\s+(?:at\s+least\s+)?(\d+)(?:\s+or\s+more|\+)?\s+scenes?\s+in\s+(?:your\s+)?scene\s+area/i
   );
   if (sceneMinMatch) return player.sceneArea.length >= (parseInt(sceneMinMatch[1], 10) || 1);
 
   const sceneMaxMatch = cond.match(
-    /(?:there\s+are|you\s+have)\s+(\d+)\s+or\s+(?:fewer|less)\s+scenes?\s+in\s+your\s+scene\s+area/i
+    /(?:there\s+are|you\s+have)\s+(\d+)\s+or\s+(?:fewer|less)\s+scenes?\s+in\s+(?:your\s+)?scene\s+area/i
   );
   if (sceneMaxMatch) return player.sceneArea.length <= (parseInt(sceneMaxMatch[1], 10) || 0);
 
   const faceUpMinMatch = cond.match(
-    /(?:there\s+are|you\s+have)\s+(\d+)\s+or\s+more\s+face-up\s+scenes?\s+in\s+your\s+scene\s+area/i
+    /(?:there\s+are|you\s+have)\s+(?:at\s+least\s+)?(\d+)(?:\s+or\s+more|\+)?\s+face-up\s+scenes?\s+in\s+(?:your\s+)?scene\s+area/i
   );
   if (faceUpMinMatch) {
     return player.sceneArea.filter((s) => s.isFaceUp).length >= (parseInt(faceUpMinMatch[1], 10) || 1);
@@ -1061,7 +1062,7 @@ export function extractTriggerClause(
 export function splitCompoundClauses(rawText?: string): string[] {
   let text = sanitizeCardText(rawText);
   if (!text) return [];
-  text = text.replace(/^only\s+(?:use|play|activate)\s+when\s+[^.]+\.\s*/i, '').trim();
+  text = text.replace(/^only\s+(?:(?:use|play|activate)\s+)?when\s+[^.]+\.\s*/i, '').trim();
   if (!text) return [];
 
   if (/reveal\s+the\s+top\s+\d+|draw\s+\d+.*discard\s+\d+|discard\s+.*draw\s+\d+/i.test(text)) {
@@ -1084,7 +1085,7 @@ export function parseEffectClause(clauseText?: string): ParsedActivatedEffect | 
     return { kind: 'NONE_PASSIVE', amount: 0 };
   }
 
-  text = text.replace(/^only\s+(?:use|play|activate)\s+when\s+[^.]+\.\s*/i, '').trim();
+  text = text.replace(/^only\s+(?:(?:use|play|activate)\s+)?when\s+[^.]+\.\s*/i, '').trim();
   const leadingIf = text.match(/^if\s+[^,]+,\s*([\s\S]+)$/i);
   if (leadingIf) {
     text = leadingIf[1].trim();
@@ -1357,7 +1358,6 @@ export function parseEffectClause(clauseText?: string): ParsedActivatedEffect | 
     return { kind: 'TARGET_READY_FRIENDLY', amount: 1, requiresChoice: true };
   }
 
-  // Ticket #14 Fix: Require Character type when bracketed name filter is used without explicit Item/Event/Scene type
   if (/retirement\s+(?:area|pile)/i.test(text) && /add\s+(?:it|them)\s+to\s+(?:your\s+)?hand/i.test(text)) {
     const typeMatch = text.match(/(?:choose|select)\s+(?:1|any)\s+(Item|Event|Character|Scene)/i);
     const inferredType = typeMatch ? typeMatch[1] : nameFilter ? 'Character' : undefined;

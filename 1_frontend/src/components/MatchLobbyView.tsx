@@ -7,6 +7,7 @@ export interface LobbySeatInfo {
   displayName: string;
   deckId?: string;
   deckName?: string;
+  deckboxIds?: string[];
   leader?: {
     id: string;
     name: string;
@@ -22,6 +23,7 @@ export interface LobbySnapshot {
   roomCode: string;
   roomName: string;
   mode: string;
+  matchFormat?: 'BO1' | 'BO3';
   isPrivate: boolean;
   isRandomMatch: boolean;
   allowSpectators: boolean;
@@ -49,6 +51,7 @@ interface MatchLobbyViewProps {
 }
 
 const CARD_BACK_URL = 'https://pub-7c3c4a1adbf240ddbb5c65941361f846.r2.dev/cards/CardBack.webp';
+const MAX_DECKBOX_SLOTS = 3;
 
 export default function MatchLobbyView({
   ws,
@@ -57,8 +60,10 @@ export default function MatchLobbyView({
   onLeaveLobby,
 }: MatchLobbyViewProps) {
   const normalizedSeat = String(seat) as '0' | '1' | 'spectator';
+  const isBo3 = lobby.matchFormat === 'BO3';
   const [copiedCode, setCopiedCode] = useState(false);
   const [decks, setDecks] = useState<SelectableDeck[]>([]);
+  const [deckboxSlots, setDeckboxSlots] = useState<string[]>(['starter-sd01']);
   const [pendingReady, setPendingReady] = useState<boolean | null>(null);
   const [secondsLeft, setSecondsLeft] = useState<number>(() =>
     Math.max(0, Math.floor((lobby.expiresAt - Date.now()) / 1000))
@@ -70,7 +75,14 @@ export default function MatchLobbyView({
 
   useEffect(() => {
     setPendingReady(null);
-  }, [lobby]);
+    if (mySeatInfo) {
+      const fromLobby =
+        Array.isArray(mySeatInfo.deckboxIds) && mySeatInfo.deckboxIds.length > 0
+          ? mySeatInfo.deckboxIds
+          : [mySeatInfo.deckId || 'starter-sd01'];
+      setDeckboxSlots(fromLobby.slice(0, MAX_DECKBOX_SLOTS));
+    }
+  }, [lobby, mySeatInfo?.deckId, mySeatInfo?.deckboxIds]);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -130,6 +142,7 @@ export default function MatchLobbyView({
       pendingReady !== null ? pendingReady : Boolean(mySeatInfo.ready);
     const nextReady = !currentEffectiveReady;
     const token = localStorage.getItem('token') || undefined;
+    const activeDeckId = deckboxSlots[0] || mySeatInfo.deckId || 'starter-sd01';
     setPendingReady(nextReady);
     ws.send(
       JSON.stringify({
@@ -137,15 +150,19 @@ export default function MatchLobbyView({
         token,
         roomCode: lobby.roomCode,
         seat: normalizedSeat,
+        deckId: activeDeckId,
+        deckboxIds: isBo3 ? deckboxSlots : [activeDeckId],
         ready: nextReady,
       })
     );
   };
 
-  const handleDeckChange = (newDeckId: string) => {
+  const syncDeckSelection = (nextSlots: string[]) => {
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    const primaryDeckId = nextSlots[0] || 'starter-sd01';
     const token = localStorage.getItem('token') || undefined;
-    localStorage.setItem('mlp_last_deck_id', newDeckId);
+    localStorage.setItem('mlp_last_deck_id', primaryDeckId);
+    setDeckboxSlots(nextSlots);
     setPendingReady(false);
     ws.send(
       JSON.stringify({
@@ -153,9 +170,36 @@ export default function MatchLobbyView({
         token,
         roomCode: lobby.roomCode,
         seat: normalizedSeat,
-        deckId: newDeckId,
+        deckId: primaryDeckId,
+        deckboxIds: isBo3 ? nextSlots : [primaryDeckId],
       })
     );
+  };
+
+  const handleDeckChange = (newDeckId: string) => {
+    const updated = [newDeckId, ...deckboxSlots.slice(1)];
+    syncDeckSelection(updated);
+  };
+
+  const handleDeckboxSlotChange = (slotIdx: number, newDeckId: string) => {
+    const updated = [...deckboxSlots];
+    updated[slotIdx] = newDeckId;
+    syncDeckSelection(updated);
+  };
+
+  const handleAddDeckboxSlot = () => {
+    if (deckboxSlots.length >= MAX_DECKBOX_SLOTS) return;
+    const fallbackDeck =
+      decks.find((d) => !deckboxSlots.includes(d.id))?.id ||
+      decks[0]?.id ||
+      'starter-sd01';
+    syncDeckSelection([...deckboxSlots, fallbackDeck]);
+  };
+
+  const handleRemoveDeckboxSlot = (slotIdx: number) => {
+    if (slotIdx === 0 || deckboxSlots.length <= 1) return;
+    const updated = deckboxSlots.filter((_, idx) => idx !== slotIdx);
+    syncDeckSelection(updated);
   };
 
   const handleKickChallenger = () => {
@@ -213,20 +257,68 @@ export default function MatchLobbyView({
 
             <div className="lobby-deck-badge">
               🃏 {info.deckName || 'Starter Deck'}
+              {isBo3 && (
+                <span>
+                  {' '}
+                  • Deckbox ({(isMe ? deckboxSlots.length : info.deckboxIds?.length) || 1}/
+                  {MAX_DECKBOX_SLOTS})
+                </span>
+              )}
             </div>
 
             {isMe && decks.length > 0 && (
-              <select
-                className="lobby-deck-select"
-                value={info.deckId || 'starter-sd01'}
-                onChange={(e) => handleDeckChange(e.target.value)}
-              >
-                {decks.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name} ({d.element})
-                  </option>
-                ))}
-              </select>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', width: '100%' }}>
+                <select
+                  className="lobby-deck-select"
+                  value={deckboxSlots[0] || info.deckId || 'starter-sd01'}
+                  onChange={(e) => handleDeckChange(e.target.value)}
+                >
+                  {decks.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {isBo3 ? `Game 1 Deck: ${d.name} (${d.element})` : `${d.name} (${d.element})`}
+                    </option>
+                  ))}
+                </select>
+
+                {isBo3 &&
+                  deckboxSlots.slice(1).map((extraDeckId, idx) => {
+                    const slotNum = idx + 2;
+                    return (
+                      <div key={`box-slot-${slotNum}`} style={{ display: 'flex', gap: '4px' }}>
+                        <select
+                          className="lobby-deck-select"
+                          value={extraDeckId}
+                          onChange={(e) => handleDeckboxSlotChange(slotNum - 1, e.target.value)}
+                        >
+                          {decks.map((d) => (
+                            <option key={d.id} value={d.id}>
+                              Swap #{slotNum}: {d.name} ({d.element})
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          className="lobby-kick-btn"
+                          style={{ padding: '0 8px' }}
+                          onClick={() => handleRemoveDeckboxSlot(slotNum - 1)}
+                          title="Remove swap deck"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    );
+                  })}
+
+                {isBo3 && deckboxSlots.length < MAX_DECKBOX_SLOTS && (
+                  <button
+                    type="button"
+                    className="lobby-kick-btn"
+                    onClick={handleAddDeckboxSlot}
+                  >
+                    + Add Swap Deck ({deckboxSlots.length}/{MAX_DECKBOX_SLOTS})
+                  </button>
+                )}
+              </div>
             )}
 
             <div className={`lobby-status-pill ${effectiveReady ? 'ready' : ''}`}>
@@ -265,7 +357,8 @@ export default function MatchLobbyView({
         <div className="lobby-header">
           <div>
             <div className="lobby-mode-kicker">
-              {lobby.isPrivate ? '🔒 Private Match Lobby' : '🌐 Open Match Lobby'} • {lobby.mode}
+              {lobby.isPrivate ? '🔒 Private Match Lobby' : '🌐 Open Match Lobby'} • {lobby.mode} •{' '}
+              {isBo3 ? '🏆 Best of 3 (Up to 3 Decks)' : '⚡ Best of 1'}
             </div>
             <h2 className="lobby-title">{lobby.roomName}</h2>
           </div>
@@ -304,6 +397,8 @@ export default function MatchLobbyView({
           <div className="lobby-hint-text" style={{ pointerEvents: 'none' }}>
             {!bothSeated
               ? '✨ Waiting for a challenger to join this room...'
+              : isBo3
+              ? '🏆 Best-of-3 ready! Pack up to 3 decks in your Deckbox to swap between games.'
               : '⚔️ Both players seated! Click Ready to launch the match.'}
           </div>
 

@@ -1840,6 +1840,25 @@ function resolveSingleTriggeredClause(
     };
   }
 
+  if (parsed.kind === 'REVEAL_TOP_PICK_HAND') {
+    workingState = appendActionLog(
+      workingState,
+      actorName,
+      `*EFFECT* ${triggerType} (${card.name} • ${card.id}): Main Deck is empty; no cards to reveal.`,
+      'EFFECT',
+      card.name
+    );
+    return appendDebugTrace(workingState, {
+      actor: actorName,
+      card,
+      triggerType,
+      parsedKind: parsed.kind,
+      targetsOrChoice: 'Main Deck empty',
+      status: 'SKIPPED',
+      notes: 'Main Deck had 0 cards available to reveal.',
+    });
+  }
+
   const originMap: Record<QueuedEffectItem['triggerType'], PendingTargetSelection['sourceOrigin']> = {
     Appear: 'APPEAR_EFFECT',
     Farewell: 'FAREWELL_EFFECT',
@@ -4228,7 +4247,7 @@ export function endTurn(state: KayouGameState, playerId: '0' | '1'): KayouGameSt
       return endTurn(workingState, playerId);
     }
 
-    return resolveSingleTriggeredClause(
+    const afterTrigger = resolveSingleTriggeredClause(
       workingState,
       trig.ownerId,
       trig.sourceCard,
@@ -4238,6 +4257,14 @@ export function endTurn(state: KayouGameState, playerId: '0' | '1'): KayouGameSt
       null,
       playerId
     );
+    if (
+      afterTrigger.phase === 'PENDING_HAND_CHOICE' ||
+      afterTrigger.phase === 'PENDING_TARGET' ||
+      afterTrigger.phase === 'GAME_OVER'
+    ) {
+      return afterTrigger;
+    }
+    return endTurn(afterTrigger, playerId);
   }
 
   const endingPlayerCheck = workingState.players[playerId];

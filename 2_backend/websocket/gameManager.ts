@@ -43,11 +43,13 @@ const startermaps: any[] = JSON.parse(
 
 const TURN_DURATION_MS = 180_000;
 const PREMATCH_PHASE_TIMEOUT_MS = 90_000;
+const BETWEEN_GAMES_TIMEOUT_MS = 90_000;
 const DISCONNECT_GRACE_MS = 180_000;
 const RANKED_REMATCH_COOLDOWN_MS = 10 * 60 * 1000;
 const WAITING_ROOM_TTL_MS = 10 * 60 * 1000;
 const FINISHED_ROOM_TTL_MS = 2 * 60 * 1000;
 const ABANDONED_ROOM_TTL_MS = 60 * 1000;
+const MAX_DECKBOX_SIZE = 3;
 
 const MAX_WS_PAYLOAD_BYTES = 64 * 1024;
 const MAX_MESSAGES_PER_SECOND = 20;
@@ -56,6 +58,15 @@ const MAX_QUEUE_SIZE = 1_000;
 const CARD_CACHE_TTL_MS = 60_000;
 const HEARTBEAT_INTERVAL_MS = 25_000;
 
+interface SeriesState {
+  format: 'BO1' | 'BO3';
+  gameNumber: number;
+  wins: Record<'0' | '1', number>;
+  selectedDeckIndex: Record<'0' | '1', number>;
+  nextGameReady: Record<'0' | '1', boolean>;
+  deckboxSummaries: Record<'0' | '1', { deckId: string; deckName: string; leader: CardDefinition | null }[]>;
+}
+
 interface SeatConnection {
   ws: WebSocket | null;
   userId?: string;
@@ -63,6 +74,8 @@ interface SeatConnection {
   deckId?: string;
   deckName?: string;
   hydratedDeck?: HydratedDeckPayload;
+  deckboxIds: string[];
+  deckbox: { deckId: string; deckName: string; payload: HydratedDeckPayload }[];
   ready: boolean;
   sessionToken: string;
   disconnectTimer?: ReturnType<typeof setTimeout>;
@@ -72,6 +85,7 @@ interface GameRoom {
   roomCode: string;
   roomName: string;
   mode: string;
+  matchFormat: 'BO1' | 'BO3';
   isRandomMatch: boolean;
   isRanked: boolean;
   isPrivate: boolean;
@@ -80,7 +94,9 @@ interface GameRoom {
   createdAt: number;
   lastActivityAt: number;
   finishedAt?: number;
-  state: KayouGameState;
+  state: KayouGameState & {
+    seriesState?: SeriesState;
+  };
   seats: Partial<Record<'0' | '1', SeatConnection>>;
   spectators: Set<WebSocket>;
   turnTimer?: ReturnType<typeof setTimeout>;
@@ -96,6 +112,8 @@ interface QueuedPlayer {
   userId?: string;
   displayName: string;
   deckId: string;
+  deckboxIds?: string[];
+  matchFormat: 'BO1' | 'BO3';
   mode: string;
   queuedAt: number;
 }
@@ -135,6 +153,51 @@ export class GameManager {
     this.setupListeners();
     this.startGarbageCollector();
     this.startHeartbeat();
+  }
+
+  private normalizeMatchFormat(raw: any): 'BO1' | 'BO3' {
+    return String(raw || '').toUpperCase() === 'BO3' ? 'BO3' : 'BO1';
+  }
+
+  private normalizeDeckboxIds(primaryDeckId: string, rawDeckbox: any): string[] {
+    const list: string[] = [];
+    if (Array.isArray(rawDeckbox)) {
+      for (const item of rawDeckbox) {
+        const id = typeof item === 'string' ? item : item?.deckId || item?.id;
+        if (id && !list.includes(String(id).trim())) {
+          list.push(String(id).trim());
+        }
+        if (list.length >= MAX_DECKBOX_SIZE) break;
+      }
+    }
+    const cleanPrimary = String(primaryDeckId || 'starter-sd01').trim();
+    if (!list.includes(cleanPrimary)) {
+      list.unshift(cleanPrimary);
+    }
+    return list.slice(0, MAX_DECKBOX_SIZE);
+  }
+
+  private syncSeriesState(room: GameRoom) {
+    if (room.matchFormat !== 'BO3') {
+      delete room.state.seriesState;
+      return;
+    }
+
+    const prev = room.state.seriesState;
+    const s0Box = room.seats['0']?.deckbox || [];
+    const s1Box = room.seats['1']?.deckbox || [];
+
+    room.state.seriesState = {
+      format: 'BO3',
+      gameNumber: prev?.gameNumber || 1,
+      wins: prev?.wins ? { ...prev.wins } : { '0': 0, '1': 0 },
+      selectedDeckIndex: prev?.selectedDeckIndex ? { ...prev.selectedDeckIndex } : { '0': 0, '1': 0 },
+      nextGameReady: prev?.nextGameReady ? { ...prev.nextGameReady } : { '0': false, '1': false },
+      deckboxSummaries: {
+        '0': s0Box.map((d) => ({ deckId: d.deckId, deckName: d.deckName, leader: d.payload.leader })),
+        '1': s1Box.map((d) => ({ deckId: d.deckId, deckName: d.deckName, leader: d.payload.leader })),
+      },
+    };
   }
 
   private recordGameCreatedMetric() {
@@ -248,6 +311,7 @@ export class GameManager {
 
         const isExpiredGameOver =
           room.state.phase === 'GAME_OVER' &&
+          !room.state.seriesState &&
           (noPlayersConnected || now - (room.finishedAt || room.lastActivityAt) > FINISHED_ROOM_TTL_MS);
 
         const isAbandonedActive =
@@ -518,6 +582,7 @@ export class GameManager {
       roomCode: room.roomCode,
       roomName: room.roomName,
       mode: room.mode,
+      matchFormat: room.matchFormat,
       isPrivate: room.isPrivate,
       isRandomMatch: room.isRandomMatch,
       allowSpectators: room.allowSpectators,
@@ -529,6 +594,7 @@ export class GameManager {
               displayName: room.seats['0'].displayName,
               deckId: room.seats['0'].deckId,
               deckName: room.seats['0'].deckName || 'Starter Deck',
+              deckboxIds: room.seats['0'].deckboxIds || [],
               leader: room.seats['0'].hydratedDeck?.leader || null,
               ready: room.seats['0'].ready,
               isConnected: room.seats['0'].ws?.readyState === WebSocket.OPEN,
@@ -540,6 +606,7 @@ export class GameManager {
               displayName: room.seats['1'].displayName,
               deckId: room.seats['1'].deckId,
               deckName: room.seats['1'].deckName || 'Starter Deck',
+              deckboxIds: room.seats['1'].deckboxIds || [],
               leader: room.seats['1'].hydratedDeck?.leader || null,
               ready: room.seats['1'].ready,
               isConnected: room.seats['1'].ws?.readyState === WebSocket.OPEN,
@@ -598,9 +665,11 @@ export class GameManager {
         }
 
         const mode = String(msg.mode || 'Casual').slice(0, 24);
+        const matchFormat = this.normalizeMatchFormat(msg.matchFormat);
         const verifiedUserId = this.resolveVerifiedUserId(msg);
         const displayName = String(msg.username || msg.displayName || 'Guest Pony').slice(0, 40);
         const deckId = String(msg.deckId || 'starter-sd01').trim();
+        const deckboxIds = this.normalizeDeckboxIds(deckId, msg.deckboxIds);
         const isRankedQueue = mode.toLowerCase() === 'ranked';
 
         if (isRankedQueue && !verifiedUserId) {
@@ -608,10 +677,12 @@ export class GameManager {
           return;
         }
 
-        const ownershipCheck = await this.verifyDeckOwnership(verifiedUserId, deckId);
-        if (!ownershipCheck.valid) {
-          this.safeSend(ws, JSON.stringify({ type: 'ERROR', message: ownershipCheck.reason }));
-          return;
+        for (const id of deckboxIds) {
+          const ownershipCheck = await this.verifyDeckOwnership(verifiedUserId, id);
+          if (!ownershipCheck.valid) {
+            this.safeSend(ws, JSON.stringify({ type: 'ERROR', message: ownershipCheck.reason }));
+            return;
+          }
         }
 
         this.purgeUserStaleWaitingRooms(verifiedUserId, displayName);
@@ -626,7 +697,7 @@ export class GameManager {
         let matchIdx = -1;
         for (let i = 0; i < this.quickPlayQueue.length; i++) {
           const candidate = this.quickPlayQueue[i];
-          if (candidate.mode !== mode) continue;
+          if (candidate.mode !== mode || candidate.matchFormat !== matchFormat) continue;
 
           const candidateKey =
             candidate.userId || `${candidate.displayName.toLowerCase()}:${this.getClientIp(candidate.ws)}`;
@@ -673,8 +744,9 @@ export class GameManager {
           const now = Date.now();
           const room: GameRoom = {
             roomCode,
-            roomName: `${mode} Match`,
+            roomName: `${mode} ${matchFormat} Match`,
             mode,
+            matchFormat,
             isRandomMatch: true,
             isRanked: isRankedQueue,
             isPrivate: false,
@@ -697,9 +769,19 @@ export class GameManager {
             opponent.userId,
             opponent.displayName,
             opponent.deckId,
+            opponent.deckboxIds || [opponent.deckId],
             true
           );
-          await this.seatPlayer(room, '1', ws, verifiedUserId, displayName, deckId, true);
+          await this.seatPlayer(
+            room,
+            '1',
+            ws,
+            verifiedUserId,
+            displayName,
+            deckId,
+            deckboxIds,
+            true
+          );
           this.broadcastRoomList();
         } else {
           if (this.quickPlayQueue.length >= MAX_QUEUE_SIZE) {
@@ -711,10 +793,20 @@ export class GameManager {
             userId: verifiedUserId,
             displayName,
             deckId,
+            deckboxIds,
+            matchFormat,
             mode,
             queuedAt: Date.now(),
           });
-          this.safeSend(ws, JSON.stringify({ type: 'QUEUED', mode, queueSize: this.quickPlayQueue.length }));
+          this.safeSend(
+            ws,
+            JSON.stringify({
+              type: 'QUEUED',
+              mode,
+              matchFormat,
+              queueSize: this.quickPlayQueue.length,
+            })
+          );
         }
         break;
       }
@@ -733,10 +825,15 @@ export class GameManager {
 
         const verifiedUserId = this.resolveVerifiedUserId(msg);
         const deckId = String(msg.deckId || 'starter-sd01').trim();
-        const ownershipCheck = await this.verifyDeckOwnership(verifiedUserId, deckId);
-        if (!ownershipCheck.valid) {
-          this.safeSend(ws, JSON.stringify({ type: 'ERROR', message: ownershipCheck.reason }));
-          return;
+        const matchFormat = this.normalizeMatchFormat(msg.matchFormat);
+        const deckboxIds = this.normalizeDeckboxIds(deckId, msg.deckboxIds);
+
+        for (const id of deckboxIds) {
+          const ownershipCheck = await this.verifyDeckOwnership(verifiedUserId, id);
+          if (!ownershipCheck.valid) {
+            this.safeSend(ws, JSON.stringify({ type: 'ERROR', message: ownershipCheck.reason }));
+            return;
+          }
         }
 
         const displayName = String(msg.username || msg.displayName || 'Host Pony').slice(0, 40);
@@ -751,6 +848,7 @@ export class GameManager {
           roomCode,
           roomName: String(msg.roomName || `${displayName}'s Lobby`).slice(0, 60),
           mode: String(msg.mode || 'Casual').slice(0, 24),
+          matchFormat,
           isRandomMatch: false,
           isRanked: false,
           isPrivate,
@@ -767,7 +865,7 @@ export class GameManager {
         this.rooms.set(roomCode, room);
         this.recordGameCreatedMetric();
 
-        await this.seatPlayer(room, '0', ws, verifiedUserId, displayName, deckId, false);
+        await this.seatPlayer(room, '0', ws, verifiedUserId, displayName, deckId, deckboxIds, false);
         this.broadcastRoomList();
         break;
       }
@@ -803,6 +901,7 @@ export class GameManager {
         const verifiedUserId = this.resolveVerifiedUserId(msg);
         const displayName = String(msg.username || msg.displayName || 'Duelist').slice(0, 40);
         const deckId = String(msg.deckId || 'starter-sd01').trim();
+        const deckboxIds = this.normalizeDeckboxIds(deckId, msg.deckboxIds);
 
         if (!asSpectator && room.seats['0']) {
           const host = room.seats['0'];
@@ -822,14 +921,25 @@ export class GameManager {
         }
 
         if (!asSpectator && room.state.phase === 'WAITING_FOR_PLAYERS' && (!room.seats['0'] || !room.seats['1'])) {
-          const ownershipCheck = await this.verifyDeckOwnership(verifiedUserId, deckId);
-          if (!ownershipCheck.valid) {
-            this.safeSend(ws, JSON.stringify({ type: 'ERROR', message: ownershipCheck.reason }));
-            return;
+          for (const id of deckboxIds) {
+            const ownershipCheck = await this.verifyDeckOwnership(verifiedUserId, id);
+            if (!ownershipCheck.valid) {
+              this.safeSend(ws, JSON.stringify({ type: 'ERROR', message: ownershipCheck.reason }));
+              return;
+            }
           }
           const targetSeat: '0' | '1' = !room.seats['0'] ? '0' : '1';
           room.lastActivityAt = Date.now();
-          await this.seatPlayer(room, targetSeat, ws, verifiedUserId, displayName, deckId, false);
+          await this.seatPlayer(
+            room,
+            targetSeat,
+            ws,
+            verifiedUserId,
+            displayName,
+            deckId,
+            deckboxIds,
+            false
+          );
         } else {
           if (!room.allowSpectators) {
             this.safeSend(ws, JSON.stringify({ type: 'ERROR', message: 'Spectators are disabled in this room.' }));
@@ -865,19 +975,11 @@ export class GameManager {
           room.lastActivityAt = Date.now();
           seatConn.ready = msg.ready !== undefined ? Boolean(msg.ready) : !seatConn.ready;
 
-          if (room.seats['0'] && !room.seats['0'].hydratedDeck) {
-            const { payload, deckName } = await this.hydrateDeckWithMeta(
-              room.seats['0'].deckId || 'starter-sd01'
-            );
-            room.seats['0'].hydratedDeck = payload;
-            room.seats['0'].deckName = deckName;
-          }
-          if (room.seats['1'] && !room.seats['1'].hydratedDeck) {
-            const { payload, deckName } = await this.hydrateDeckWithMeta(
-              room.seats['1'].deckId || 'starter-sd01'
-            );
-            room.seats['1'].hydratedDeck = payload;
-            room.seats['1'].deckName = deckName;
+          for (const s of ['0', '1'] as const) {
+            const sc = room.seats[s];
+            if (sc && (!sc.hydratedDeck || sc.deckbox.length === 0)) {
+              await this.ensureSeatDeckboxHydrated(sc);
+            }
           }
 
           if (
@@ -915,19 +1017,64 @@ export class GameManager {
         if (!seatConn) return;
 
         const newDeckId = String(msg.deckId || 'starter-sd01').trim();
-        const ownershipCheck = await this.verifyDeckOwnership(seatConn.userId, newDeckId);
-        if (!ownershipCheck.valid) {
-          this.safeSend(ws, JSON.stringify({ type: 'ERROR', message: ownershipCheck.reason }));
-          return;
+        const newDeckboxIds = msg.deckboxIds
+          ? this.normalizeDeckboxIds(newDeckId, msg.deckboxIds)
+          : this.normalizeDeckboxIds(newDeckId, seatConn.deckboxIds);
+
+        for (const id of newDeckboxIds) {
+          const ownershipCheck = await this.verifyDeckOwnership(seatConn.userId, id);
+          if (!ownershipCheck.valid) {
+            this.safeSend(ws, JSON.stringify({ type: 'ERROR', message: ownershipCheck.reason }));
+            return;
+          }
         }
 
-        const { payload: hydratedDeck, deckName } = await this.hydrateDeckWithMeta(newDeckId);
         seatConn.deckId = newDeckId;
-        seatConn.deckName = deckName;
-        seatConn.hydratedDeck = hydratedDeck;
+        seatConn.deckboxIds = newDeckboxIds;
+        await this.ensureSeatDeckboxHydrated(seatConn);
         seatConn.ready = false;
         room.lastActivityAt = Date.now();
-        room.state.players[seat].leader = hydratedDeck.leader;
+        room.state.players[seat].leader = seatConn.hydratedDeck?.leader || null;
+        this.broadcastState(room);
+        break;
+      }
+
+      case 'SELECT_SERIES_DECK': {
+        const found = this.resolveSeatedSocket(ws, msg);
+        if (!found) return;
+        const { room, seat } = found;
+        const series = room.state.seriesState;
+        if (!series || room.state.phase !== 'GAME_OVER' || series.nextGameReady[seat]) return;
+
+        const seatConn = room.seats[seat];
+        if (!seatConn || seatConn.deckbox.length === 0) return;
+
+        const idx = Number(msg.deckIndex);
+        if (!Number.isInteger(idx) || idx < 0 || idx >= seatConn.deckbox.length) return;
+
+        const chosen = seatConn.deckbox[idx];
+        seatConn.deckId = chosen.deckId;
+        seatConn.deckName = chosen.deckName;
+        seatConn.hydratedDeck = chosen.payload;
+        series.selectedDeckIndex[seat] = idx;
+        room.lastActivityAt = Date.now();
+        this.broadcastState(room);
+        break;
+      }
+
+      case 'READY_NEXT_GAME': {
+        const found = this.resolveSeatedSocket(ws, msg);
+        if (!found) return;
+        const { room, seat } = found;
+        const series = room.state.seriesState;
+        if (!series || room.state.phase !== 'GAME_OVER') return;
+
+        series.nextGameReady[seat] = true;
+        room.lastActivityAt = Date.now();
+
+        if (series.nextGameReady['0'] && series.nextGameReady['1']) {
+          this.startNextBo3Game(room);
+        }
         this.broadcastState(room);
         break;
       }
@@ -1105,6 +1252,10 @@ export class GameManager {
 
           if (room.state.phase !== 'GAME_OVER') {
             room.forfeitedBySeat = seat;
+            if (room.state.seriesState) {
+              const winnerSeat: '0' | '1' = seat === '0' ? '1' : '0';
+              room.state.seriesState.wins[winnerSeat] = 2;
+            }
             room.state = forfeitMatch(
               room.state,
               seat,
@@ -1154,9 +1305,32 @@ export class GameManager {
     }
   }
 
+  private async ensureSeatDeckboxHydrated(seatConn: SeatConnection) {
+    const ids = this.normalizeDeckboxIds(seatConn.deckId || 'starter-sd01', seatConn.deckboxIds);
+    const hydratedList: { deckId: string; deckName: string; payload: HydratedDeckPayload }[] = [];
+    for (const id of ids) {
+      const { payload, deckName } = await this.hydrateDeckWithMeta(id);
+      hydratedList.push({ deckId: id, deckName, payload });
+    }
+    seatConn.deckboxIds = ids;
+    seatConn.deckbox = hydratedList;
+    const primary = hydratedList[0];
+    if (primary) {
+      seatConn.deckId = primary.deckId;
+      seatConn.deckName = primary.deckName;
+      seatConn.hydratedDeck = primary.payload;
+    }
+  }
+
   private launchSeatedRoomMatch(room: GameRoom) {
     if (!room.seats['0']?.hydratedDeck || !room.seats['1']?.hydratedDeck) return;
     room.lastActivityAt = Date.now();
+    room.rewardsGranted = false;
+    room.rankedRecorded = false;
+    room.matchArchived = false;
+    room.forfeitedBySeat = undefined;
+    room.finishedAt = undefined;
+
     room.state = startSeatedMatch(
       room.seats['0'].hydratedDeck,
       room.seats['1'].hydratedDeck,
@@ -1164,6 +1338,40 @@ export class GameManager {
       room.seats['1'].displayName
     );
     room.state.roomId = room.roomCode;
+    this.syncSeriesState(room);
+    this.resetTurnTimer(room);
+  }
+
+  private startNextBo3Game(room: GameRoom) {
+    const series = room.state.seriesState;
+    if (!series || !room.seats['0']?.hydratedDeck || !room.seats['1']?.hydratedDeck) return;
+    if (room.turnTimer) {
+      clearTimeout(room.turnTimer);
+      room.turnTimer = undefined;
+    }
+
+    series.gameNumber += 1;
+    series.nextGameReady = { '0': false, '1': false };
+
+    const nextState = startSeatedMatch(
+      room.seats['0'].hydratedDeck,
+      room.seats['1'].hydratedDeck,
+      room.seats['0'].displayName,
+      room.seats['1'].displayName
+    );
+
+    room.state = {
+      ...nextState,
+      roomId: room.roomCode,
+      seriesState: {
+        ...series,
+        wins: { ...series.wins },
+        selectedDeckIndex: { ...series.selectedDeckIndex },
+        nextGameReady: { '0': false, '1': false },
+        deckboxSummaries: series.deckboxSummaries,
+      },
+    };
+    room.lastActivityAt = Date.now();
     this.resetTurnTimer(room);
   }
 
@@ -1174,26 +1382,28 @@ export class GameManager {
     userId: string | undefined,
     displayName: string,
     deckId: string,
+    deckboxIds: string[],
     autoReady: boolean
   ) {
-    const { payload: hydratedDeck, deckName } = await this.hydrateDeckWithMeta(deckId);
     const sessionToken = crypto.randomBytes(24).toString('hex');
-
-    room.seats[seat] = {
+    const seatConn: SeatConnection = {
       ws,
       userId,
       displayName,
       deckId,
-      deckName,
-      hydratedDeck,
+      deckboxIds,
+      deckbox: [],
       ready: autoReady,
       sessionToken,
     };
+    await this.ensureSeatDeckboxHydrated(seatConn);
+    room.seats[seat] = seatConn;
 
     room.lastActivityAt = Date.now();
     room.state.players[seat].displayName = displayName;
-    room.state.players[seat].leader = hydratedDeck.leader;
+    room.state.players[seat].leader = seatConn.hydratedDeck?.leader || null;
     room.state.players[seat].isConnected = true;
+    this.syncSeriesState(room);
 
     if (
       room.seats['0']?.hydratedDeck &&
@@ -1209,7 +1419,38 @@ export class GameManager {
 
   private resetTurnTimer(room: GameRoom) {
     if (room.turnTimer) clearTimeout(room.turnTimer);
-    if (room.state.phase === 'GAME_OVER' || room.state.phase === 'WAITING_FOR_PLAYERS') return;
+    if (room.state.phase === 'WAITING_FOR_PLAYERS') return;
+
+    if (room.state.phase === 'GAME_OVER') {
+      const series = room.state.seriesState;
+      const seriesDecided = !series || series.wins['0'] >= 2 || series.wins['1'] >= 2;
+      if (seriesDecided || !series) return;
+
+      room.state.turnDeadlineMs = Date.now() + BETWEEN_GAMES_TIMEOUT_MS;
+      room.turnTimer = setTimeout(async () => {
+        if (room.state.phase !== 'GAME_OVER' || !room.state.seriesState) return;
+        const s = room.state.seriesState;
+        if (s.wins['0'] >= 2 || s.wins['1'] >= 2) return;
+
+        if (!s.nextGameReady['0'] && s.nextGameReady['1']) {
+          room.forfeitedBySeat = '0';
+          s.wins['1'] = 2;
+          room.state.winReason = `${room.state.players['0'].displayName} did not ready up for the next BO3 game in time.`;
+          await this.runMatchFinalization(room);
+          this.broadcastState(room);
+        } else if (!s.nextGameReady['1'] && s.nextGameReady['0']) {
+          room.forfeitedBySeat = '1';
+          s.wins['0'] = 2;
+          room.state.winReason = `${room.state.players['1'].displayName} did not ready up for the next BO3 game in time.`;
+          await this.runMatchFinalization(room);
+          this.broadcastState(room);
+        } else {
+          this.startNextBo3Game(room);
+          this.broadcastState(room);
+        }
+      }, BETWEEN_GAMES_TIMEOUT_MS);
+      return;
+    }
 
     const isPreMatchPhase =
       room.state.phase === 'VS_INTRO' || room.state.phase === 'MULLIGAN';
@@ -1226,6 +1467,10 @@ export class GameManager {
       }
 
       room.forfeitedBySeat = idleSeat;
+      if (room.state.seriesState) {
+        const winnerSeat: '0' | '1' = idleSeat === '0' ? '1' : '0';
+        room.state.seriesState.wins[winnerSeat] = 2;
+      }
       room.state = forfeitMatch(
         room.state,
         idleSeat,
@@ -1302,6 +1547,28 @@ export class GameManager {
   }
 
   private async runMatchFinalization(room: GameRoom) {
+    if (room.turnTimer) {
+      clearTimeout(room.turnTimer);
+      room.turnTimer = undefined;
+    }
+
+    const winnerSeat = room.state.winnerId!;
+    const series = room.state.seriesState;
+
+    if (series) {
+      series.wins[winnerSeat] = (series.wins[winnerSeat] || 0) + 1;
+      series.nextGameReady = { '0': false, '1': false };
+
+      if (series.wins['0'] < 2 && series.wins['1'] < 2) {
+        room.state.winReason = `${room.state.players[winnerSeat].displayName} won Game ${series.gameNumber}! Series: ${series.wins['0']}–${series.wins['1']}. Pick a Deckbox deck for Game ${series.gameNumber + 1}.`;
+        this.resetTurnTimer(room);
+        return;
+      }
+
+      room.state.winnerId = series.wins['0'] >= 2 ? '0' : '1';
+      room.state.winReason = `${room.state.players[room.state.winnerId].displayName} won the Best-of-3 series (${series.wins['0']}–${series.wins['1']})!`;
+    }
+
     if (!room.finishedAt) {
       room.finishedAt = Date.now();
     }
@@ -1312,9 +1579,9 @@ export class GameManager {
 
     if (room.isRanked && !room.rankedRecorded) {
       room.rankedRecorded = true;
-      const winnerSeat = room.state.winnerId!;
-      const loserSeat: '0' | '1' = winnerSeat === '0' ? '1' : '0';
-      const winnerUserId = room.seats[winnerSeat]?.userId;
+      const finalWinnerSeat = room.state.winnerId!;
+      const loserSeat: '0' | '1' = finalWinnerSeat === '0' ? '1' : '0';
+      const winnerUserId = room.seats[finalWinnerSeat]?.userId;
       const loserUserId = room.seats[loserSeat]?.userId;
 
       if (winnerUserId && loserUserId && winnerUserId !== loserUserId) {
@@ -1378,9 +1645,9 @@ export class GameManager {
     }
 
     const tierRates = QUEUE_REWARD_CONFIG[queueTier];
-    const winnerSeat = room.state.winnerId!;
-    const loserSeat: '0' | '1' = winnerSeat === '0' ? '1' : '0';
-    const reachedTurn4 = room.state.turnNumber >= 4;
+    const finalWinnerSeat = room.state.winnerId!;
+    const loserSeat: '0' | '1' = finalWinnerSeat === '0' ? '1' : '0';
+    const reachedTurn4 = room.state.turnNumber >= 4 || Boolean(series);
     const isForfeitOrDisconnect =
       Boolean(room.forfeitedBySeat) ||
       /forfeit|disconnected|inactivity|setup/i.test(room.state.winReason || '');
@@ -1389,9 +1656,9 @@ export class GameManager {
     try {
       await client.query('BEGIN');
 
-      for (const seat of [winnerSeat, loserSeat] as ('0' | '1')[]) {
+      for (const seat of [finalWinnerSeat, loserSeat] as ('0' | '1')[]) {
         const userId = room.seats[seat]?.userId;
-        const isWinner = seat === winnerSeat;
+        const isWinner = seat === finalWinnerSeat;
         const didThisSeatForfeit = room.forfeitedBySeat === seat;
 
         if (!userId) {
@@ -1674,6 +1941,7 @@ export class GameManager {
           name: r.roomName,
           host: r.seats['0']?.displayName || 'Host',
           mode: r.mode,
+          matchFormat: r.matchFormat,
           hasPassword: Boolean(r.password),
           allowSpectators: r.allowSpectators,
           playerCount: activeCount,
@@ -1736,7 +2004,7 @@ export class GameManager {
       return;
     }
 
-    if (room.state.phase === 'GAME_OVER') {
+    if (room.state.phase === 'GAME_OVER' && !room.state.seriesState) {
       delete room.seats[seat];
       if (!room.seats['0'] && !room.seats['1']) {
         this.clearRoomTimers(room);
@@ -1757,6 +2025,10 @@ export class GameManager {
     seatConn.disconnectTimer = setTimeout(async () => {
       if (room.state.phase !== 'GAME_OVER') {
         room.forfeitedBySeat = seat;
+        if (room.state.seriesState) {
+          const winnerSeat: '0' | '1' = seat === '0' ? '1' : '0';
+          room.state.seriesState.wins[winnerSeat] = 2;
+        }
         room.state = forfeitMatch(
           room.state,
           seat,

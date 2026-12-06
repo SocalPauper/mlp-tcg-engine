@@ -200,6 +200,8 @@ export interface LiveGameState {
     | 'END_PHASE'
     | 'GAME_OVER';
   firstPlayerId: '0' | '1';
+  chooserId?: '0' | '1';
+  firstPlayerChosen?: boolean;
   wheelSpinDegrees?: number;
   turnPlayerId: '0' | '1';
   turnNumber: number;
@@ -251,6 +253,18 @@ export interface LiveGameState {
   lastActionBanner?: ActionSpotlightEvent | null;
   lastCardFlight?: CardFlightAnimation | null;
   rewardSummary?: Partial<Record<'0' | '1', MatchRewardSummary>>;
+  seriesState?: {
+    format: 'BO1' | 'BO3';
+    gameNumber: number;
+    wins: Record<'0' | '1', number>;
+    selectedDeckIndex: Record<'0' | '1', number>;
+    nextGameReady: Record<'0' | '1', boolean>;
+    lastGameLoserSeat?: '0' | '1';
+    deckboxSummaries: Record<
+      '0' | '1',
+      { deckId: string; deckName: string; leader: CardDefinition | null }[]
+    >;
+  };
   announcements: { type: string; message: string; timestamp: number }[];
   actionLog?: ActionLogEntry[];
   debugTrace?: any[];
@@ -316,8 +330,11 @@ function isStoryCard(card: CardDefinition | null): boolean {
 function cleanCardText(text?: string): string {
   if (!text) return '';
   return text
+    .replace(/<ref\b[^>]*>[\s\S]*?<\/ref>/gi, ' ')
+    .replace(/<ref\b[^>]*\/?>/gi, ' ')
     .replace(/\{\{[^}]*$/g, '')
     .replace(/\{\{|\}\}/g, '')
+    .replace(/\s*\[(?!Game Win\])[^\]]+\]\s*(?=$|\n)/gi, '')
     .replace(/\bonly\s+only\b/gi, 'Only')
     .trim();
 }
@@ -430,7 +447,7 @@ function canAffordCardWithHarmony(
 ): boolean {
   const text = cleanCardText(card.effectText);
   const sceneReq = text.match(
-    /only\s+(?:use|play|activate)\s+when\s+(?:there\s+are|you\s+have)\s+(\d+)\s+or\s+more\s+scenes?\s+in\s+your\s+scene\s+area/i
+    /only\s+(?:(?:use|play|activate)\s+)?when\s+(?:there\s+are|you\s+have)\s+(?:at\s+least\s+)?(\d+)(?:\s+or\s+more|\+)?\s+scenes?\s+in\s+(?:your\s+)?scene\s+area/i
   );
   if (sceneReq && player.sceneArea.length < (parseInt(sceneReq[1], 10) || 1)) {
     return false;
@@ -662,8 +679,7 @@ export default function GameBoard({
   const [isOneHandMobile, setIsOneHandMobile] = useState<boolean>(() =>
     detectMobilePhoneViewport()
   );
-  const [isBoardsDrawerOpen, setIsBoardsDrawerOpen] = useState<boolean>(false);
-  const [drawerBoardOwner, setDrawerBoardOwner] = useState<'ME' | 'OPPONENT'>('ME');
+  const [openMobileDrawer, setOpenMobileDrawer] = useState<'NONE' | 'TOP_OPP' | 'BOTTOM_SELF'>('NONE');
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
 
   const [wheelAngle, setWheelAngle] = useState<number>(0);
@@ -819,9 +835,10 @@ export default function GameBoard({
         gameState.wheelSpinDegrees || (gameState.firstPlayerId === '0' ? 2070 : 1890);
       const kickTimer = setTimeout(() => setWheelAngle(targetAngle), 80);
       const settleTimer = setTimeout(() => setWheelSettled(true), 3200);
-      const ackTimer = !isSpectator
-        ? setTimeout(() => sendAction('ACK_VS_INTRO'), 4300)
-        : undefined;
+      const ackTimer =
+        !isSpectator && gameState.firstPlayerChosen
+          ? setTimeout(() => sendAction('ACK_VS_INTRO'), 4300)
+          : undefined;
 
       return () => {
         clearTimeout(kickTimer);
@@ -829,7 +846,13 @@ export default function GameBoard({
         if (ackTimer) clearTimeout(ackTimer);
       };
     }
-  }, [gameState.phase, gameState.wheelSpinDegrees, gameState.firstPlayerId, isSpectator]);
+  }, [
+    gameState.phase,
+    gameState.wheelSpinDegrees,
+    gameState.firstPlayerId,
+    gameState.firstPlayerChosen,
+    isSpectator,
+  ]);
 
   useEffect(() => {
     if (gameState.phase === 'CLASH_HOLD' && gameState.lastClashEvent && !isSpectator) {
@@ -1102,6 +1125,13 @@ export default function GameBoard({
     }
   };
 
+  const openRetirementModal = (player: PlayerState) => {
+    setViewedRetirement({
+      ownerName: player.displayName,
+      cards: [...player.retirement].reverse(),
+    });
+  };
+
   const showInspireModalForMe =
     !isSpectator &&
     gameState.phase === 'CONTACT_INSPIRE' &&
@@ -1298,16 +1328,6 @@ export default function GameBoard({
           }
         }}
       >
-        <div className="lane-band-header">
-          <span className={`lane-band-tag ${isOpponent ? 'opponent-tag' : 'self-tag'}`}>
-            {isOpponent ? `👑 ${player.displayName}'s Lanes` : `✨ ${player.displayName}'s Lanes`}
-          </span>
-          <span className="lane-band-story-pill">
-            📖 Story: {player.storyProgress}/4 • 🌈 Harmony:{' '}
-            {player.sceneArea.filter((s) => !s.isExhausted).length}/{player.sceneArea.length}
-          </span>
-        </div>
-
         <div className="adventure-area-row">
           {(['left', 'center', 'right'] as const).map((laneKey) => {
             const slot = player.adventureArea[laneKey];
@@ -1491,12 +1511,22 @@ export default function GameBoard({
     );
   };
 
-  const renderMiddleKayouZones = (player: PlayerState, isOpponent: boolean, inDrawer = false) => {
-    const readyHarmony = player.sceneArea.filter((s) => !s.isExhausted).length;
-    const isPlayersTurn = gameState.turnPlayerId === player.id;
-
-    const storyAndRetireRow = (
+  const renderStoryAndRetireBand = (player: PlayerState, isOpponent: boolean, inDrawer = false) => {
+    return (
       <div className="mid-story-retire-row">
+        <div
+          className="side-portrait-zone"
+          title={`${player.displayName}'s Main Character`}
+          onClick={() => inDrawer && player.leader && setInspectedCard(player.leader)}
+          onContextMenu={(e) => handleContextMenu(e, player.leader)}
+        >
+          <img
+            src={player.leader?.imageUrl || CARD_BACK_URL}
+            alt={player.leader?.name || 'Main Character'}
+          />
+          <span className="zone-caption">Mane</span>
+        </div>
+
         <div className="story-four-strip">
           {player.storyStages.map((st) => {
             const isNextSequentialPlan =
@@ -1559,18 +1589,10 @@ export default function GameBoard({
         <div
           className="side-portrait-zone retirement-pile-zone"
           title="Click or Right-Click to view Retirement Area"
-          onClick={() =>
-            setViewedRetirement({
-              ownerName: player.displayName,
-              cards: [...player.retirement].reverse(),
-            })
-          }
+          onClick={() => openRetirementModal(player)}
           onContextMenu={(e) => {
             e.preventDefault();
-            setViewedRetirement({
-              ownerName: player.displayName,
-              cards: [...player.retirement].reverse(),
-            });
+            openRetirementModal(player);
           }}
         >
           {player.retirement.length > 0 ? (
@@ -1588,16 +1610,26 @@ export default function GameBoard({
         </div>
       </div>
     );
+  };
 
-    const sceneAndDecksRow = (
+  const renderSceneAndDecksBand = (
+    player: PlayerState,
+    inDrawer = false,
+    compactDecks = false
+  ) => {
+    return (
       <div className="resource-deck-row">
-        <div className="side-portrait-zone">
-          <div className="deck-pile-wrapper">
-            <img src={CARD_BACK_URL} alt="Scene Deck" className="kayou-card-back-img" />
-            <span className="deck-count-pill">{player.sceneDeck.length}</span>
+        {compactDecks ? (
+          <span className="mobile-deck-count-chip">🌈 {player.sceneDeck.length}</span>
+        ) : (
+          <div className="side-portrait-zone">
+            <div className="deck-pile-wrapper">
+              <img src={CARD_BACK_URL} alt="Scene Deck" className="kayou-card-back-img" />
+              <span className="deck-count-pill">{player.sceneDeck.length}</span>
+            </div>
+            <span className="zone-caption">Scenes</span>
           </div>
-          <span className="zone-caption">Scenes</span>
-        </div>
+        )}
 
         <div className="scene-area-tray">
           {player.sceneArea.length === 0 ? (
@@ -1634,56 +1666,124 @@ export default function GameBoard({
           )}
         </div>
 
-        <div className="side-portrait-zone">
-          <div className="deck-pile-wrapper">
-            <img src={CARD_BACK_URL} alt="Main Deck" className="kayou-card-back-img" />
-            <span className="deck-count-pill">{player.mainDeck.length}</span>
+        {compactDecks ? (
+          <span className="mobile-deck-count-chip">🃏 {player.mainDeck.length}</span>
+        ) : (
+          <div className="side-portrait-zone">
+            <div className="deck-pile-wrapper">
+              <img src={CARD_BACK_URL} alt="Main Deck" className="kayou-card-back-img" />
+              <span className="deck-count-pill">{player.mainDeck.length}</span>
+            </div>
+            <span className="zone-caption">Deck</span>
           </div>
-          <span className="zone-caption">Deck</span>
+        )}
+      </div>
+    );
+  };
+
+  const renderDesktopPlaymatHalf = (player: PlayerState, isOpponent: boolean) => {
+    const readyHarmony = player.sceneArea.filter((s) => !s.isExhausted).length;
+    const isPlayersTurn = gameState.turnPlayerId === player.id;
+
+    const hudHeader = (
+      <div className="player-hud-bar">
+        <div>
+          <strong>{isOpponent ? `👑 ${player.displayName}` : `✨ ${player.displayName}`}</strong>
+          {isPlayersTurn && <span className="active-turn-mat-badge">Active</span>}
+        </div>
+        <div className="hud-pills">
+          {player.nextCardCostDiscount && (
+            <span
+              className="hud-pill"
+              style={{ background: '#fef08a', borderColor: '#f59e0b', color: '#78350f' }}
+            >
+              🏷️ -{player.nextCardCostDiscount.amount}
+            </span>
+          )}
+          <span className="hud-pill story-pill">📖 {player.storyProgress}/4</span>
+          <span className="hud-pill">
+            🌈 {readyHarmony}/{player.sceneArea.length}
+          </span>
+          <span className="hud-pill">🃏 {player.hand.length}</span>
         </div>
       </div>
     );
 
+    if (isOpponent) {
+      return (
+        <div
+          className={`playmat-player-board opponent-board ${
+            isPlayersTurn ? 'is-active-turn' : ''
+          }`}
+        >
+          {hudHeader}
+          <div className="playmat-zone-band lanes-band">{renderLaneStrip(player, true)}</div>
+          <div className="playmat-zone-band middle-band">
+            {renderStoryAndRetireBand(player, true, false)}
+          </div>
+          <div className="playmat-zone-band scenes-band">
+            {renderSceneAndDecksBand(player, false, false)}
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div
-        className={`playmat-half ${isOpponent ? 'opponent-mat' : 'self-mat'} ${
-          isPlayersTurn ? 'is-active-turn' : ''
-        }`}
+        className={`playmat-player-board self-board ${isPlayersTurn ? 'is-active-turn' : ''}`}
       >
-        <div className="player-hud-bar">
-          <div>
-            <strong>{isOpponent ? `👑 ${player.displayName}` : `✨ ${player.displayName}`}</strong>
-            {isPlayersTurn && <span className="active-turn-mat-badge">Active</span>}
-          </div>
-          <div className="hud-pills">
-            {player.nextCardCostDiscount && (
-              <span
-                className="hud-pill"
-                style={{ background: '#fef08a', borderColor: '#f59e0b', color: '#78350f' }}
-              >
-                🏷️ -{player.nextCardCostDiscount.amount}
-              </span>
-            )}
-            <span className="hud-pill story-pill">📖 {player.storyProgress}/4</span>
-            <span className="hud-pill">
+        <div className="playmat-zone-band scenes-band">
+          {renderSceneAndDecksBand(player, false, false)}
+        </div>
+        <div className="playmat-zone-band middle-band">
+          {renderStoryAndRetireBand(player, false, false)}
+        </div>
+        <div className="playmat-zone-band lanes-band">{renderLaneStrip(player, false)}</div>
+        {hudHeader}
+      </div>
+    );
+  };
+
+  const renderMobileDrawerContents = (player: PlayerState, isOpponent: boolean) => {
+    const readyHarmony = player.sceneArea.filter((s) => !s.isExhausted).length;
+    return (
+      <>
+        <div className="mobile-drawer-focus-row">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+            <strong style={{ fontSize: '12px' }}>
+              {isOpponent ? `👑 ${player.displayName}` : `✨ ${player.displayName}`}
+            </strong>
+            <span className="mobile-mini-stat">📖 {player.storyProgress}/4</span>
+            <span className="mobile-mini-stat">
               🌈 {readyHarmony}/{player.sceneArea.length}
             </span>
-            <span className="hud-pill">🃏 {player.hand.length}</span>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <button
+              type="button"
+              className="mobile-retire-pill-btn"
+              onClick={() => openRetirementModal(player)}
+            >
+              🪦 Retire ({player.retirement.length})
+            </button>
+            <button
+              type="button"
+              className="action-bar-btn secondary"
+              style={{ padding: '3px 9px', fontSize: '11px' }}
+              onClick={() => setOpenMobileDrawer('NONE')}
+            >
+              ✕
+            </button>
           </div>
         </div>
 
-        {isOpponent ? (
-          <>
-            {storyAndRetireRow}
-            {sceneAndDecksRow}
-          </>
-        ) : (
-          <>
-            {sceneAndDecksRow}
-            {storyAndRetireRow}
-          </>
-        )}
-      </div>
+        <div style={{ flex: 1, minHeight: 74 }}>
+          {renderStoryAndRetireBand(player, isOpponent, true)}
+        </div>
+        <div style={{ flex: 1, minHeight: 74 }}>
+          {renderSceneAndDecksBand(player, true, true)}
+        </div>
+      </>
     );
   };
 
@@ -1836,70 +1936,113 @@ export default function GameBoard({
         </div>
       )}
 
-      {gameState.phase === 'VS_INTRO' && (
-        <div className="vs-intro-overlay">
-          <div className="vs-fighters-stage" style={{ gap: '28px', flexWrap: 'wrap' }}>
-            <div className="vs-fighter-card">
-              {wheelSettled && gameState.firstPlayerId === '0' ? (
-                <div className="vs-first-crown">👑 Goes First!</div>
-              ) : (
-                <div className="vs-first-crown-placeholder" />
-              )}
-              <div className="vs-player-name" style={{ color: '#7dd3fc' }}>
-                {gameState.players['0'].displayName}
-              </div>
-              <img
-                src={gameState.players['0'].leader?.imageUrl}
-                alt={gameState.players['0'].leader?.name}
-              />
-              <div className="vs-leader-name">{gameState.players['0'].leader?.name}</div>
-            </div>
+      {gameState.phase === 'VS_INTRO' && (() => {
+        const chooserId: '0' | '1' = gameState.chooserId || gameState.firstPlayerId;
+        const chooserName = gameState.players[chooserId]?.displayName || 'Duelist';
+        const isMyChoice =
+          !isSpectator && chooserId === mySeat && !gameState.firstPlayerChosen;
 
-            <div className="spin-wheel-arena">
-              <div className="spin-wheel-pointer" />
-              <div className="spin-wheel-disc" style={{ transform: `rotate(${wheelAngle}deg)` }}>
-                <span className="wheel-slice-label slice-p0">
+        return (
+          <div className="vs-intro-overlay">
+            <div className="vs-fighters-stage" style={{ gap: '28px', flexWrap: 'wrap' }}>
+              <div className="vs-fighter-card">
+                {wheelSettled && chooserId === '0' ? (
+                  <div className="vs-first-crown">👑 Chooses Play/Draw!</div>
+                ) : (
+                  <div className="vs-first-crown-placeholder" />
+                )}
+                <div className="vs-player-name" style={{ color: '#7dd3fc' }}>
                   {gameState.players['0'].displayName}
-                </span>
-                <span className="wheel-slice-label slice-p1">
+                </div>
+                <img
+                  src={gameState.players['0'].leader?.imageUrl}
+                  alt={gameState.players['0'].leader?.name}
+                />
+                <div className="vs-leader-name">{gameState.players['0'].leader?.name}</div>
+              </div>
+
+              <div className="spin-wheel-arena">
+                <div className="spin-wheel-pointer" />
+                <div className="spin-wheel-disc" style={{ transform: `rotate(${wheelAngle}deg)` }}>
+                  <span className="wheel-slice-label slice-p0">
+                    {gameState.players['0'].displayName}
+                  </span>
+                  <span className="wheel-slice-label slice-p1">
+                    {gameState.players['1'].displayName}
+                  </span>
+                  <div className="spin-wheel-hub">VS</div>
+                </div>
+              </div>
+
+              <div className="vs-fighter-card">
+                {wheelSettled && chooserId === '1' ? (
+                  <div className="vs-first-crown">👑 Chooses Play/Draw!</div>
+                ) : (
+                  <div className="vs-first-crown-placeholder" />
+                )}
+                <div className="vs-player-name" style={{ color: '#f9a8d4' }}>
                   {gameState.players['1'].displayName}
-                </span>
-                <div className="spin-wheel-hub">VS</div>
+                </div>
+                <img
+                  src={gameState.players['1'].leader?.imageUrl}
+                  alt={gameState.players['1'].leader?.name}
+                />
+                <div className="vs-leader-name">{gameState.players['1'].leader?.name}</div>
               </div>
             </div>
 
-            <div className="vs-fighter-card">
-              {wheelSettled && gameState.firstPlayerId === '1' ? (
-                <div className="vs-first-crown">👑 Goes First!</div>
-              ) : (
-                <div className="vs-first-crown-placeholder" />
-              )}
-              <div className="vs-player-name" style={{ color: '#f9a8d4' }}>
-                {gameState.players['1'].displayName}
-              </div>
-              <img
-                src={gameState.players['1'].leader?.imageUrl}
-                alt={gameState.players['1'].leader?.name}
-              />
-              <div className="vs-leader-name">{gameState.players['1'].leader?.name}</div>
-            </div>
-          </div>
-
-          <div className="vs-first-banner">
             {wheelSettled ? (
-              <>
-                👑{' '}
-                {gameState.firstPlayerId === '0'
-                  ? gameState.players['0'].displayName
-                  : gameState.players['1'].displayName}{' '}
-                Won the Spin &amp; Plays First!
-              </>
+              isMyChoice ? (
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: '12px',
+                  }}
+                >
+                  <div className="vs-first-banner">
+                    👑 You won the choice! Play First or Go Second? ({secondsLeft}s)
+                  </div>
+                  <div
+                    style={{
+                      display: 'flex',
+                      gap: '14px',
+                      flexWrap: 'wrap',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className="action-bar-btn gold"
+                      style={{ fontSize: '15px', padding: '12px 26px' }}
+                      onClick={() => sendAction('CHOOSE_FIRST_PLAYER', { goFirst: true })}
+                    >
+                      🚀 Go First (Skip T1 Draw/Attack)
+                    </button>
+                    <button
+                      type="button"
+                      className="action-bar-btn primary"
+                      style={{ fontSize: '15px', padding: '12px 26px' }}
+                      onClick={() => sendAction('CHOOSE_FIRST_PLAYER', { goFirst: false })}
+                    >
+                      🃏 Go Second (Draw &amp; Attack T1)
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="vs-first-banner">
+                  ⏳ Waiting for <strong>{chooserName}</strong> to choose Play First or Go Second...
+                </div>
+              )
             ) : (
-              '🎡 Spinning 50/50 Wheel to Select First Player...'
+              <div className="vs-first-banner">
+                🎡 Spinning 50/50 Wheel to Select Play/Draw Chooser...
+              </div>
             )}
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {gameState.phase === 'MULLIGAN' && !isSpectator && (
         <div className="mulligan-overlay">
@@ -2327,103 +2470,260 @@ export default function GameBoard({
         </div>
       )}
 
-      {gameState.phase === 'GAME_OVER' && winnerPlayer && (
-        <div className="victory-fanfare-overlay">
-          <div className="confetti-container">
-            {Array.from({ length: 45 }).map((_, i) => (
-              <div
-                key={i}
-                className="confetti-piece"
+      {gameState.phase === 'GAME_OVER' && winnerPlayer && (() => {
+        const series = gameState.seriesState;
+        const isBo3Intermission =
+          Boolean(series) &&
+          Number(series!.wins?.['0'] || 0) < 2 &&
+          Number(series!.wins?.['1'] || 0) < 2;
+
+        if (isBo3Intermission && series) {
+          const myWins = Number(series.wins?.[mySeat] || 0);
+          const oppWins = Number(series.wins?.[oppSeat] || 0);
+          const myBox = series.deckboxSummaries?.[mySeat] || [];
+          const selectedIdx = Number(series.selectedDeckIndex?.[mySeat] || 0);
+          const amIReady = Boolean(series.nextGameReady?.[mySeat]);
+          const isOppReady = Boolean(series.nextGameReady?.[oppSeat]);
+
+          return (
+            <div className="victory-fanfare-overlay">
+              <h1 className="victory-trophy-banner" style={{ fontSize: '34px' }}>
+                🏆 Game {series.gameNumber} Winner: {winnerPlayer.displayName}!
+              </h1>
+              <p
                 style={{
-                  left: `${(i * 2.25) % 100}%`,
-                  backgroundColor: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
-                  animationDuration: `${2.4 + (i % 5) * 0.45}s`,
-                  animationDelay: `${(i % 7) * 0.25}s`,
-                }}
-              />
-            ))}
-          </div>
-
-          <h1 className="victory-trophy-banner">
-            🎉🏆 {winnerPlayer.displayName} WINS! 🏆🎉
-          </h1>
-          <p style={{ fontSize: '16px', color: '#fbcfe8', margin: '0 0 14px', zIndex: 10 }}>
-            {gameState.winReason || 'Completed all 4 Story Stages in Equestria Clash!'}
-          </p>
-
-          <div className="victory-winner-card">
-            {winnerPlayer.leader?.imageUrl && (
-              <img src={winnerPlayer.leader.imageUrl} alt={winnerPlayer.leader.name} />
-            )}
-            <strong style={{ fontSize: '18px', color: '#fde047' }}>
-              {winnerPlayer.leader?.name || winnerPlayer.displayName}
-            </strong>
-          </div>
-
-          {myReward && (
-            <div className="match-reward-card">
-              <div
-                style={{
-                  fontSize: '14px',
-                  fontWeight: 900,
+                  fontSize: '16px',
                   color: '#fde047',
-                  marginBottom: '6px',
-                  textTransform: 'uppercase',
+                  fontWeight: 900,
+                  margin: '0 0 12px',
+                  zIndex: 10,
                 }}
               >
-                🪙 Match Rewards ({myReward.queueTier.replace('_', ' ')})
-              </div>
-              {myReward.totalEarned > 0 ? (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '13.5px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span>Match Payout:</span>
-                    <strong>+{myReward.basePoints} PP</strong>
-                  </div>
-                  {myReward.firstWinBonus > 0 && (
-                    <div style={{ display: 'flex', justifyContent: 'space-between', color: '#34d399' }}>
-                      <span>✨ First Win of the Day:</span>
-                      <strong>+{myReward.firstWinBonus} PP</strong>
-                    </div>
-                  )}
-                  {myReward.streakBonus > 0 && (
-                    <div style={{ display: 'flex', justifyContent: 'space-between', color: '#38bdf8' }}>
-                      <span>🔥 Win Streak Bonus:</span>
-                      <strong>+{myReward.streakBonus} PP</strong>
-                    </div>
-                  )}
+                Best-of-3 Series Score: {me.displayName} {myWins} – {oppWins} {opp.displayName}
+              </p>
+
+              {!isSpectator && (
+                <div
+                  className="match-reward-card"
+                  style={{ maxWidth: '560px', width: '92vw', zIndex: 10 }}
+                >
                   <div
                     style={{
-                      borderTop: '1px solid rgba(255,255,255,0.2)',
-                      paddingTop: '6px',
-                      marginTop: '4px',
-                      display: 'flex',
-                      justifyContent: 'space-between',
+                      fontSize: '14px',
+                      fontWeight: 900,
                       color: '#fde047',
-                      fontSize: '15px',
+                      marginBottom: '8px',
                     }}
                   >
-                    <span>Total Earned:</span>
-                    <strong>
-                      +{myReward.totalEarned} 🪙 (Balance: {myReward.newBalance})
-                    </strong>
+                    📦 Deckbox Swap — Select Deck for Game {series.gameNumber + 1} (Blind Pick)
                   </div>
-                </div>
-              ) : (
-                <div style={{ fontSize: '12.5px', color: '#fbcfe8' }}>{myReward.note}</div>
-              )}
-            </div>
-          )}
+                  <div
+                    style={{
+                      display: 'flex',
+                      gap: '10px',
+                      justifyContent: 'center',
+                      flexWrap: 'wrap',
+                      marginBottom: '12px',
+                    }}
+                  >
+                    {myBox.map((entry, idx) => {
+                      const isPicked = idx === selectedIdx;
+                      return (
+                        <button
+                          key={`${entry.deckId}-${idx}`}
+                          type="button"
+                          disabled={amIReady}
+                          className={`action-bar-btn ${isPicked ? 'gold' : 'secondary'}`}
+                          style={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            gap: '6px',
+                            padding: '10px 14px',
+                            border: isPicked
+                              ? '2.5px solid #fde047'
+                              : '1.5px solid rgba(255,255,255,0.3)',
+                          }}
+                          onClick={() => {
+                            if (ws.readyState === WebSocket.OPEN) {
+                              ws.send(JSON.stringify({ type: 'SELECT_SERIES_DECK', deckIndex: idx }));
+                            }
+                          }}
+                        >
+                          {entry.leader?.imageUrl && (
+                            <img
+                              src={entry.leader.imageUrl}
+                              alt={entry.deckName}
+                              style={{
+                                width: '54px',
+                                height: '75px',
+                                borderRadius: '6px',
+                                objectFit: 'fill',
+                              }}
+                            />
+                          )}
+                          <span style={{ fontSize: '12px' }}>
+                            {isPicked ? '✅ ' : ''}Deck #{idx + 1}: {entry.deckName}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
 
-          <button
-            type="button"
-            className="action-bar-btn gold"
-            style={{ fontSize: '16px', padding: '14px 36px', zIndex: 10 }}
-            onClick={onLeaveMatch}
-          >
-            ✨ Return to Main Hub
-          </button>
-        </div>
-      )}
+                  <div style={{ fontSize: '12.5px', color: '#fbcfe8', marginBottom: '10px' }}>
+                    {isOppReady
+                      ? `✅ ${opp.displayName} has locked in their deck!`
+                      : `⏳ ${opp.displayName} is still inspecting their Deckbox...`}
+                  </div>
+
+                  <button
+                    type="button"
+                    className="action-bar-btn primary"
+                    disabled={amIReady}
+                    style={{ fontSize: '15px', padding: '11px 28px' }}
+                    onClick={() => {
+                      if (ws.readyState === WebSocket.OPEN) {
+                        ws.send(JSON.stringify({ type: 'READY_NEXT_GAME' }));
+                      }
+                    }}
+                  >
+                    {amIReady
+                      ? `✓ Locked In — Waiting for ${opp.displayName}...`
+                      : `⚔️ Lock In & Start Game ${series.gameNumber + 1}`}
+                  </button>
+                </div>
+              )}
+
+              <button
+                type="button"
+                className="action-bar-btn secondary"
+                style={{ fontSize: '13px', padding: '9px 20px', zIndex: 10 }}
+                onClick={onLeaveMatch}
+              >
+                🚪 Concede Series &amp; Leave
+              </button>
+            </div>
+          );
+        }
+
+        return (
+          <div className="victory-fanfare-overlay">
+            <div className="confetti-container">
+              {Array.from({ length: 45 }).map((_, i) => (
+                <div
+                  key={i}
+                  className="confetti-piece"
+                  style={{
+                    left: `${(i * 2.25) % 100}%`,
+                    backgroundColor: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
+                    animationDuration: `${2.4 + (i % 5) * 0.45}s`,
+                    animationDelay: `${(i % 7) * 0.25}s`,
+                  }}
+                />
+              ))}
+            </div>
+
+            <h1 className="victory-trophy-banner">
+              🎉🏆 {winnerPlayer.displayName} WINS
+              {series ? ` THE SERIES (${series.wins['0']}–${series.wins['1']})` : ''}! 🏆🎉
+            </h1>
+            <p style={{ fontSize: '16px', color: '#fbcfe8', margin: '0 0 14px', zIndex: 10 }}>
+              {gameState.winReason || 'Completed all 4 Story Stages in Equestria Clash!'}
+            </p>
+
+            <div className="victory-winner-card">
+              {winnerPlayer.leader?.imageUrl && (
+                <img src={winnerPlayer.leader.imageUrl} alt={winnerPlayer.leader.name} />
+              )}
+              <strong style={{ fontSize: '18px', color: '#fde047' }}>
+                {winnerPlayer.leader?.name || winnerPlayer.displayName}
+              </strong>
+            </div>
+
+            {myReward && (
+              <div className="match-reward-card">
+                <div
+                  style={{
+                    fontSize: '14px',
+                    fontWeight: 900,
+                    color: '#fde047',
+                    marginBottom: '6px',
+                    textTransform: 'uppercase',
+                  }}
+                >
+                  🪙 Match Rewards ({myReward.queueTier.replace('_', ' ')})
+                </div>
+                {myReward.totalEarned > 0 ? (
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '4px',
+                      fontSize: '13.5px',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span>Match Payout:</span>
+                      <strong>+{myReward.basePoints} PP</strong>
+                    </div>
+                    {myReward.firstWinBonus > 0 && (
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          color: '#34d399',
+                        }}
+                      >
+                        <span>✨ First Win of the Day:</span>
+                        <strong>+{myReward.firstWinBonus} PP</strong>
+                      </div>
+                    )}
+                    {myReward.streakBonus > 0 && (
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          color: '#38bdf8',
+                        }}
+                      >
+                        <span>🔥 Win Streak Bonus:</span>
+                        <strong>+{myReward.streakBonus} PP</strong>
+                      </div>
+                    )}
+                    <div
+                      style={{
+                        borderTop: '1px solid rgba(255,255,255,0.2)',
+                        paddingTop: '6px',
+                        marginTop: '4px',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        color: '#fde047',
+                        fontSize: '15px',
+                      }}
+                    >
+                      <span>Total Earned:</span>
+                      <strong>
+                        +{myReward.totalEarned} 🪙 (Balance: {myReward.newBalance})
+                      </strong>
+                    </div>
+                  </div>
+                ) : (
+                  <div style={{ fontSize: '12.5px', color: '#fbcfe8' }}>{myReward.note}</div>
+                )}
+              </div>
+            )}
+
+            <button
+              type="button"
+              className="action-bar-btn gold"
+              style={{ fontSize: '16px', padding: '14px 36px', zIndex: 10 }}
+              onClick={onLeaveMatch}
+            >
+              ✨ Return to Main Hub
+            </button>
+          </div>
+        );
+      })()}
 
       {powerBreakdown && (
         <div className="inspector-backdrop" onClick={() => setPowerBreakdown(null)}>
@@ -2610,6 +2910,13 @@ export default function GameBoard({
                   <span className="mobile-mini-stat">
                     🌈 {oppOpenScenes}/{oppTotalScenes}
                   </span>
+                  <button
+                    type="button"
+                    className="mobile-retire-pill-btn"
+                    onClick={() => openRetirementModal(opp)}
+                  >
+                    🪦 {opp.retirement.length}
+                  </button>
                 </div>
                 <div className={`mane-inline-bubble mobile-bubble tone-${opp.speechBubble?.tone || 'INFO'}`}>
                   💬 {opp.speechBubble?.text || 'Watching...'}
@@ -2680,6 +2987,16 @@ export default function GameBoard({
             </div>
           )}
 
+          <button
+            type="button"
+            className="mobile-drawer-tab-top"
+            onClick={() =>
+              setOpenMobileDrawer((prev) => (prev === 'TOP_OPP' ? 'NONE' : 'TOP_OPP'))
+            }
+          >
+            👑 Rival Scenes &amp; Story ({oppOpenScenes}/{oppTotalScenes} • 📖 {opp.storyProgress}/4)
+          </button>
+
           {renderLaneStrip(opp, true)}
 
           <div className={`center-timeline-strip mobile-timeline ${isMyTurn ? 'my-turn' : 'opp-turn'}`}>
@@ -2721,6 +3038,16 @@ export default function GameBoard({
 
           {renderLaneStrip(me, false)}
 
+          <button
+            type="button"
+            className="mobile-drawer-tab-bottom"
+            onClick={() =>
+              setOpenMobileDrawer((prev) => (prev === 'BOTTOM_SELF' ? 'NONE' : 'BOTTOM_SELF'))
+            }
+          >
+            ✨ Your Scenes &amp; Story ({myOpenScenes}/{myTotalScenes} • 📖 {me.storyProgress}/4)
+          </button>
+
           <div className="mobile-mane-header self">
             <div className="mobile-mane-identity">
               <img
@@ -2736,6 +3063,13 @@ export default function GameBoard({
                   <span className="mobile-mini-stat">
                     🌈 {myOpenScenes}/{myTotalScenes}
                   </span>
+                  <button
+                    type="button"
+                    className="mobile-retire-pill-btn"
+                    onClick={() => openRetirementModal(me)}
+                  >
+                    🪦 {me.retirement.length}
+                  </button>
                   {canActivateMyMane && (
                     <button
                       type="button"
@@ -2815,47 +3149,30 @@ export default function GameBoard({
             </div>
           )}
 
-          <button
-            type="button"
-            className="boards-drawer-edge-tab"
-            onClick={() => setIsBoardsDrawerOpen((prev) => !prev)}
-          >
-            📖 Boards &amp; Scenes
-          </button>
+          {openMobileDrawer === 'TOP_OPP' && (
+            <div
+              className="mobile-split-drawer-backdrop top-drawer"
+              onClick={() => setOpenMobileDrawer('NONE')}
+            >
+              <div
+                className="mobile-split-drawer-panel"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {renderMobileDrawerContents(opp, true)}
+              </div>
+            </div>
+          )}
 
-          {isBoardsDrawerOpen && (
-            <div className="boards-slide-drawer-backdrop" onClick={() => setIsBoardsDrawerOpen(false)}>
-              <div className="boards-slide-drawer" onClick={(e) => e.stopPropagation()}>
-                <div className="boards-drawer-header">
-                  <div className="boards-drawer-toggle-group">
-                    <button
-                      type="button"
-                      className={`drawer-owner-btn ${drawerBoardOwner === 'ME' ? 'active' : ''}`}
-                      onClick={() => setDrawerBoardOwner('ME')}
-                    >
-                      ✨ You ({me.storyProgress}/4)
-                    </button>
-                    <button
-                      type="button"
-                      className={`drawer-owner-btn ${drawerBoardOwner === 'OPPONENT' ? 'active' : ''}`}
-                      onClick={() => setDrawerBoardOwner('OPPONENT')}
-                    >
-                      👑 Opponent ({opp.storyProgress}/4)
-                    </button>
-                  </div>
-                  <button
-                    type="button"
-                    className="action-bar-btn secondary"
-                    style={{ padding: '4px 10px' }}
-                    onClick={() => setIsBoardsDrawerOpen(false)}
-                  >
-                    ✕
-                  </button>
-                </div>
-
-                {drawerBoardOwner === 'ME'
-                  ? renderMiddleKayouZones(me, false, true)
-                  : renderMiddleKayouZones(opp, true, true)}
+          {openMobileDrawer === 'BOTTOM_SELF' && (
+            <div
+              className="mobile-split-drawer-backdrop bottom-drawer"
+              onClick={() => setOpenMobileDrawer('NONE')}
+            >
+              <div
+                className="mobile-split-drawer-panel"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {renderMobileDrawerContents(me, false)}
               </div>
             </div>
           )}
@@ -2968,10 +3285,7 @@ export default function GameBoard({
           </div>
 
           <div className="col23-playfield-wrapper">
-            <div className="playfield-top-half">
-              {renderMiddleKayouZones(opp, true, false)}
-              {renderLaneStrip(opp, true)}
-            </div>
+            {renderDesktopPlaymatHalf(opp, true)}
 
             <div className={`center-timeline-strip ${isMyTurn ? 'my-turn' : 'opp-turn'}`}>
               <div className="timeline-left-info">
@@ -3073,101 +3387,95 @@ export default function GameBoard({
               </div>
             </div>
 
-            <div className="playfield-bottom-half">
-              {renderMiddleKayouZones(me, false, false)}
+            {renderDesktopPlaymatHalf(me, false)}
 
-              <div className="col3-self-lanes-and-hand">
-                {delayedTriggers.length > 0 && (
-                  <div className="delayed-triggers-strip">
-                    <strong style={{ color: '#fde047' }}>
-                      ⏳ End Triggers ({delayedTriggers.length}):
-                    </strong>
-                    {delayedTriggers.map((trig) => (
-                      <span
-                        key={trig.id}
-                        className="delayed-trigger-chip"
-                        onClick={() => setInspectedCard(trig.sourceCard)}
-                      >
-                        {trig.sourceCard.name}
-                      </span>
-                    ))}
-                  </div>
-                )}
-
-                {renderLaneStrip(me, false)}
-
-                {!isSpectator && (
-                  <div className="desktop-hand-dock-section">
-                    {isMyTurn && gameState.phase === 'MAIN_PHASE' && selectedHandCard && (
-                      <div className="quick-deploy-lane-bar">
-                        <span>
-                          Play <strong>{selectedHandCard.name}</strong>:
-                        </span>
-                        {(['left', 'center', 'right'] as const).map((laneKey) => {
-                          const slot = me.adventureArea[laneKey];
-                          const isChar = isDeployableCharacterCard(selectedHandCard);
-                          const isItem =
-                            String(selectedHandCard.type || '').trim().toLowerCase() === 'item';
-                          const valid =
-                            (isChar && slot.character === null) ||
-                            (isItem && canItemAdornCharacter(selectedHandCard, slot.character));
-                          if (!valid) return null;
-                          return (
-                            <button
-                              key={laneKey}
-                              type="button"
-                              className="quick-lane-btn"
-                              onClick={() => deploySelectedCardToLane(laneKey)}
-                            >
-                              {laneKey.toUpperCase()}
-                            </button>
-                          );
-                        })}
-                        <button
-                          type="button"
-                          className="quick-lane-btn cancel"
-                          onClick={() => setSelectedHandCardId(null)}
-                        >
-                          ✕
-                        </button>
-                      </div>
-                    )}
-
-                    <div className="player-hand-dock">
-                      {me.hand.map((card, idx) => {
-                        const isSelected = selectedHandCardId === card.id;
-                        const canAfford = canAffordCardWithHarmony(me, card, opp);
-                        return (
-                          <div
-                            key={`${card.id}-${idx}`}
-                            draggable={isMyTurn && gameState.phase === 'MAIN_PHASE' && canAfford}
-                            onDragStart={(e) => {
-                              e.dataTransfer?.setData('text/plain', card.id);
-                              setDraggedHandCardId(card.id);
-                              setSelectedHandCardId(card.id);
-                            }}
-                            onDragEnd={() => {
-                              setDraggedHandCardId(null);
-                              setDragOverField(false);
-                            }}
-                            className={`hand-card-item ${isSelected ? 'selected' : ''} ${
-                              !canAfford ? 'unaffordable' : getCardFoilClass(card)
-                            }`}
-                            onMouseEnter={() => setHoveredActingCard(card)}
-                            onClick={() => handleHandCardClick(card)}
-                            onContextMenu={(e) => handleContextMenu(e, card)}
-                            onTouchStart={() => handleTouchStartInspect(card)}
-                            onTouchEnd={handleTouchEndInspect}
-                          >
-                            <img src={card.imageUrl} alt={card.name} />
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
+            {delayedTriggers.length > 0 && (
+              <div className="delayed-triggers-strip">
+                <strong style={{ color: '#fde047' }}>
+                  ⏳ End Triggers ({delayedTriggers.length}):
+                </strong>
+                {delayedTriggers.map((trig) => (
+                  <span
+                    key={trig.id}
+                    className="delayed-trigger-chip"
+                    onClick={() => setInspectedCard(trig.sourceCard)}
+                  >
+                    {trig.sourceCard.name}
+                  </span>
+                ))}
               </div>
-            </div>
+            )}
+
+            {!isSpectator && (
+              <div className="desktop-hand-dock-section">
+                {isMyTurn && gameState.phase === 'MAIN_PHASE' && selectedHandCard && (
+                  <div className="quick-deploy-lane-bar">
+                    <span>
+                      Play <strong>{selectedHandCard.name}</strong>:
+                    </span>
+                    {(['left', 'center', 'right'] as const).map((laneKey) => {
+                      const slot = me.adventureArea[laneKey];
+                      const isChar = isDeployableCharacterCard(selectedHandCard);
+                      const isItem =
+                        String(selectedHandCard.type || '').trim().toLowerCase() === 'item';
+                      const valid =
+                        (isChar && slot.character === null) ||
+                        (isItem && canItemAdornCharacter(selectedHandCard, slot.character));
+                      if (!valid) return null;
+                      return (
+                        <button
+                          key={laneKey}
+                          type="button"
+                          className="quick-lane-btn"
+                          onClick={() => deploySelectedCardToLane(laneKey)}
+                        >
+                          {laneKey.toUpperCase()}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      className="quick-lane-btn cancel"
+                      onClick={() => setSelectedHandCardId(null)}
+                    >
+                      ✕
+                    </button>
+                  </div>
+                )}
+
+                <div className="player-hand-dock">
+                  {me.hand.map((card, idx) => {
+                    const isSelected = selectedHandCardId === card.id;
+                    const canAfford = canAffordCardWithHarmony(me, card, opp);
+                    return (
+                      <div
+                        key={`${card.id}-${idx}`}
+                        draggable={isMyTurn && gameState.phase === 'MAIN_PHASE' && canAfford}
+                        onDragStart={(e) => {
+                          e.dataTransfer?.setData('text/plain', card.id);
+                          setDraggedHandCardId(card.id);
+                          setSelectedHandCardId(card.id);
+                        }}
+                        onDragEnd={() => {
+                          setDraggedHandCardId(null);
+                          setDragOverField(false);
+                        }}
+                        className={`hand-card-item ${isSelected ? 'selected' : ''} ${
+                          !canAfford ? 'unaffordable' : getCardFoilClass(card)
+                        }`}
+                        onMouseEnter={() => setHoveredActingCard(card)}
+                        onClick={() => handleHandCardClick(card)}
+                        onContextMenu={(e) => handleContextMenu(e, card)}
+                        onTouchStart={() => handleTouchStartInspect(card)}
+                        onTouchEnd={handleTouchEndInspect}
+                      >
+                        <img src={card.imageUrl} alt={card.name} />
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
