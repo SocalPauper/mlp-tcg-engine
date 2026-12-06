@@ -1,0 +1,8 @@
+node_modules/
+dist/
+build/
+.git/
+*.lock
+package-lock.json
+4_data/wiki_cache.json
+4_data/unparsed_audit.json
