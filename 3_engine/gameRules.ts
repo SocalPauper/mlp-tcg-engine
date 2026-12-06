@@ -1,4 +1,4 @@
-import crypto from 'crypto';
+﻿import crypto from 'crypto';
 import {
   KayouGameState,
   CardDefinition,
@@ -279,12 +279,13 @@ export function startSeatedMatch(
   deck0: HydratedDeckPayload,
   deck1: HydratedDeckPayload,
   p0Name = 'Player 1',
-  p1Name = 'Player 2'
+  p1Name = 'Player 2',
+  overrideChooserId?: '0' | '1'
 ): KayouGameState {
   const coinFlip = crypto.randomInt(0, 2);
-  const firstPlayerId: '0' | '1' = coinFlip === 0 ? '0' : '1';
+  const chooserId: '0' | '1' = overrideChooserId || (coinFlip === 0 ? '0' : '1');
   const sliceJitter = crypto.randomInt(30, 150);
-  const wheelSpinDegrees = 1800 + (firstPlayerId === '0' ? 180 + sliceJitter : sliceJitter);
+  const wheelSpinDegrees = 1800 + (chooserId === '0' ? 180 + sliceJitter : sliceJitter);
 
   const setupPlayer = (id: '0' | '1', name: string, deck: HydratedDeckPayload): PlayerState => {
     const shuffledMain = secureShuffle(deck.mainDeck);
@@ -328,14 +329,19 @@ export function startSeatedMatch(
     };
   };
 
-  const firstPlayerName = firstPlayerId === '0' ? p0Name : p1Name;
+  const chooserName = chooserId === '0' ? p0Name : p1Name;
+  const introReason = overrideChooserId
+    ? `${chooserName} lost the previous game and chooses Play or Draw!`
+    : `${chooserName} won the spin and chooses Play or Draw!`;
 
   return {
     roomId: 'active-match',
     phase: 'VS_INTRO',
-    firstPlayerId,
+    firstPlayerId: chooserId,
+    chooserId,
+    firstPlayerChosen: false,
     wheelSpinDegrees,
-    turnPlayerId: firstPlayerId,
+    turnPlayerId: chooserId,
     turnNumber: 1,
     winnerId: null,
     winReason: null,
@@ -357,7 +363,7 @@ export function startSeatedMatch(
     announcements: [
       {
         type: 'SYSTEM',
-        message: `${firstPlayerName} won the spin and goes first!`,
+        message: introReason,
         timestamp: Date.now(),
       },
     ],
@@ -366,13 +372,41 @@ export function startSeatedMatch(
         id: `${Date.now()}-init`,
         turn: 1,
         actor: 'System',
-        text: `Match started! Wheel selected ${firstPlayerName} to go first.`,
+        text: introReason,
         category: 'SYSTEM',
         timestamp: Date.now(),
       },
     ],
     debugTrace: [],
   };
+}
+
+export function chooseFirstPlayer(
+  state: KayouGameState,
+  playerId: '0' | '1',
+  goFirst: boolean
+): KayouGameState {
+  if (state.phase !== 'VS_INTRO' || state.firstPlayerChosen) return state;
+  const designatedChooser: '0' | '1' = state.chooserId || state.firstPlayerId;
+  if (playerId !== designatedChooser) return state;
+
+  const oppId: '0' | '1' = playerId === '0' ? '1' : '0';
+  const firstPlayerId: '0' | '1' = goFirst ? playerId : oppId;
+  const chooserName = state.players[playerId].displayName;
+  const firstPlayerName = state.players[firstPlayerId].displayName;
+
+  return appendActionLog(
+    {
+      ...state,
+      phase: 'MULLIGAN',
+      firstPlayerId,
+      turnPlayerId: firstPlayerId,
+      firstPlayerChosen: true,
+    },
+    chooserName,
+    `chose to ${goFirst ? 'GO FIRST' : 'GO SECOND (DRAW)'} — ${firstPlayerName} takes Turn 1!`,
+    'SYSTEM'
+  );
 }
 
 function drawCardsWithDeckOutCheck(
@@ -686,7 +720,7 @@ function buildPendingTargetFromParsed(
       effectAction: 'BUFF_TWO_TARGETS',
       value: parsed.amount,
       secondaryNameFilter: parsed.secondaryNameFilter,
-      promptText: `${sourceCard.name}: Select 「${parsed.requiredNameFilter}」 to grant +${parsed.amount} Inspiration (1 of 2):`,
+      promptText: `${sourceCard.name}: Select ã€Œ${parsed.requiredNameFilter}ã€ to grant +${parsed.amount} Inspiration (1 of 2):`,
       validTargets: firstTargets,
       resumeAttackQueue,
       resumeEndTurnForPlayer,
@@ -738,7 +772,7 @@ function buildPendingTargetFromParsed(
       effectAction: 'BUFF_POWER',
       value: parsed.amount,
       promptText: `${sourceCard.name}: Select ${
-        parsed.requiredNameFilter ? `「${parsed.requiredNameFilter}」` : 'one of your Characters'
+        parsed.requiredNameFilter ? `ã€Œ${parsed.requiredNameFilter}ã€` : 'one of your Characters'
       } to grant +${parsed.amount} Inspiration:`,
       validTargets,
       resumeAttackQueue,
@@ -1000,7 +1034,7 @@ function buildPendingHandChoiceFromParsed(
       playerId,
       choiceType: 'TOP_OR_BOTTOM_DECK',
       count: 1,
-      promptText: `${sourceCard.name}: Revealed top card (${topCard.name} • ${topCard.id}). Put it at the Top or Bottom of your Main Deck?`,
+      promptText: `${sourceCard.name}: Revealed top card (${topCard.name} â€¢ ${topCard.id}). Put it at the Top or Bottom of your Main Deck?`,
       candidateCards: [topCard],
       validIndices: [0],
       resumeAttackQueue,
@@ -1190,7 +1224,7 @@ function buildPendingHandChoiceFromParsed(
       count: 1,
       promptText: `${sourceCard.name}: Choose 1 ${
         parsed.requiredNameFilter
-          ? `「${parsed.requiredNameFilter}」`
+          ? `ã€Œ${parsed.requiredNameFilter}ã€`
           : parsed.requiredTypeFilter || 'card'
       } from your Retirement Area to add to your Hand:`,
       candidateCards: player.retirement,
@@ -1219,10 +1253,10 @@ function buildPendingHandChoiceFromParsed(
       count: validIndices.length > 0 ? 1 : 0,
       promptText:
         validIndices.length > 0
-          ? `${sourceCard.name}: Revealed top ${revealed.length} cards — choose 1 matching ${
+          ? `${sourceCard.name}: Revealed top ${revealed.length} cards â€” choose 1 matching ${
               parsed.requiredNameFilter || parsed.requiredTypeFilter || 'card'
             } to add to your Hand:`
-          : `${sourceCard.name}: Revealed top ${revealed.length} cards — no matching ${
+          : `${sourceCard.name}: Revealed top ${revealed.length} cards â€” no matching ${
               parsed.requiredNameFilter || parsed.requiredTypeFilter || 'card'
             } found (move rest to Retirement Area).`,
       candidateCards: revealed,
@@ -1597,7 +1631,7 @@ function scheduleDelayedTrigger(
     workingState,
     ownerId,
     'DELAYED_TRIGGER',
-    `${sourceCard.name} — Trigger Queued!`,
+    `${sourceCard.name} â€” Trigger Queued!`,
     fullDesc,
     sourceCard,
     sourceLane,
@@ -1715,7 +1749,7 @@ function resolveSingleTriggeredClause(
     const skipped = appendActionLog(
       state,
       actorName,
-      `*EFFECT* ${triggerType} (${card.name} • ${card.id}): condition not met (${condMatch[1]}).`,
+      `*EFFECT* ${triggerType} (${card.name} â€¢ ${card.id}): condition not met (${condMatch[1]}).`,
       'EFFECT',
       card.name
     );
@@ -1755,7 +1789,7 @@ function resolveSingleTriggeredClause(
     workingState,
     playerId,
     'TRIGGER_KEYWORD',
-    `${card.name} — ${triggerType.toUpperCase()}!`,
+    `${card.name} â€” ${triggerType.toUpperCase()}!`,
     subText,
     card,
     lane,
@@ -1796,7 +1830,7 @@ function resolveSingleTriggeredClause(
       workingState = appendActionLog(
         workingState,
         actorName,
-        `revealed top ${revealedCount} cards via ${card.name} (${card.id}) — no matching card found; moved revealed cards to Retirement Area.`,
+        `revealed top ${revealedCount} cards via ${card.name} (${card.id}) â€” no matching card found; moved revealed cards to Retirement Area.`,
         'EFFECT',
         card.name
       );
@@ -1844,7 +1878,7 @@ function resolveSingleTriggeredClause(
     workingState = appendActionLog(
       workingState,
       actorName,
-      `*EFFECT* ${triggerType} (${card.name} • ${card.id}): Main Deck is empty; no cards to reveal.`,
+      `*EFFECT* ${triggerType} (${card.name} â€¢ ${card.id}): Main Deck is empty; no cards to reveal.`,
       'EFFECT',
       card.name
     );
@@ -1904,7 +1938,7 @@ function resolveSingleTriggeredClause(
     workingState = appendActionLog(
       workingState,
       actorName,
-      `*EFFECT* ${triggerType} (${card.name} • ${card.id}): no valid target available (${subText}).`,
+      `*EFFECT* ${triggerType} (${card.name} â€¢ ${card.id}): no valid target available (${subText}).`,
       'EFFECT',
       card.name
     );
@@ -2503,7 +2537,7 @@ export function resolveHandChoice(
     workingState = appendActionLog(
       workingState,
       player.displayName,
-      `looked at top card (${topCard?.name} • ${topCard?.id}) via ${choice.sourceCard.name} and placed it on the ${destLabel} of Main Deck.`,
+      `looked at top card (${topCard?.name} â€¢ ${topCard?.id}) via ${choice.sourceCard.name} and placed it on the ${destLabel} of Main Deck.`,
       'EFFECT',
       choice.sourceCard.name
     );
@@ -2723,7 +2757,7 @@ export function resolveTargetSelection(
             ...pending,
             playerId: actingPlayerId,
             selectedFromLane: targetLane,
-            promptText: `${pending.sourceCard.name}: Select 「${pending.secondaryNameFilter}」 to grant +${pending.value} Inspiration (2 of 2):`,
+            promptText: `${pending.sourceCard.name}: Select ã€Œ${pending.secondaryNameFilter}ã€ to grant +${pending.value} Inspiration (2 of 2):`,
             validTargets: secondTargets,
           },
         };
@@ -3343,13 +3377,13 @@ export function canSceneInspireCharacter(
 
   const actualCharName = String(targetCharacter.name || '').toLowerCase();
 
-  const charBracketMatch = text.match(/[｢\[「]([^｣\]」]+)[｣\]」]/);
+  const charBracketMatch = text.match(/[ï½¢\[ã€Œ]([^ï½£\]ã€]+)[ï½£\]ã€]/);
   if (charBracketMatch) {
     if (!matchesCardKeywordExact(targetCharacter, charBracketMatch[1])) {
       return {
         eligible: false,
         boostAmount: 0,
-        reason: `Only boosts 「${charBracketMatch[1].trim()}」`,
+        reason: `Only boosts ã€Œ${charBracketMatch[1].trim()}ã€`,
       };
     }
   } else {
@@ -3408,7 +3442,7 @@ export function startContactPhase(state: KayouGameState, playerId: '0' | '1'): K
   let loggedState = appendActionLog(
     state,
     attacker.displayName,
-    `entered Contact Phase (Left → Right): ${activeAttackLanes.map((l) => l.toUpperCase()).join(' → ')}.`,
+    `entered Contact Phase (Left â†’ Right): ${activeAttackLanes.map((l) => l.toUpperCase()).join(' â†’ ')}.`,
     'CLASH'
   );
 
@@ -3523,7 +3557,7 @@ export function inspireInContact(
   updatedState = appendActionLog(
     updatedState,
     player.displayName,
-    `used Inspiration Boost (${sceneItem.card.name} • ${sceneItem.card.id}) for +${check.boostAmount} Inspiration in ${lane.toUpperCase()} lane.`,
+    `used Inspiration Boost (${sceneItem.card.name} â€¢ ${sceneItem.card.id}) for +${check.boostAmount} Inspiration in ${lane.toUpperCase()} lane.`,
     'CLASH',
     sceneItem.card.name
   );
@@ -3599,7 +3633,7 @@ export function passInspireInContact(
   let workingState = appendActionLog(
     state,
     atkPlayer.displayName,
-    `${lane.toUpperCase()} Lane Contact: ${atkSlot.character.name} (${atkPower}) vs ${defSlot.character.name} (${defPower}) → ${outcome.replace('_', ' ')}!`,
+    `${lane.toUpperCase()} Lane Contact: ${atkSlot.character.name} (${atkPower}) vs ${defSlot.character.name} (${defPower}) â†’ ${outcome.replace('_', ' ')}!`,
     'CLASH'
   );
 
@@ -3747,7 +3781,7 @@ function executePrePlanEffect(
     workingState = appendActionLog(
       workingState,
       workingState.players[defenderId].displayName,
-      `${effectSummary} (${revealedCard.name} • ${revealedCard.id} moved to Retirement Area)`,
+      `${effectSummary} (${revealedCard.name} â€¢ ${revealedCard.id} moved to Retirement Area)`,
       'EFFECT',
       revealedCard.name
     );
@@ -3950,7 +3984,7 @@ export function resolveBreakthroughChoice(
     baseStateWithPlan = appendActionLog(
       baseStateWithPlan,
       attacker.displayName,
-      `intervened on ${defender.displayName}'s Story Stage ${targetStage.stage} Plan (${revealedCard.name} • ${revealedCard.id})!`,
+      `intervened on ${defender.displayName}'s Story Stage ${targetStage.stage} Plan (${revealedCard.name} â€¢ ${revealedCard.id})!`,
       'STORY',
       revealedCard.name
     );

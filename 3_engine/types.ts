@@ -1,4 +1,4 @@
-export type LaneKey = 'left' | 'center' | 'right';
+﻿export type LaneKey = 'left' | 'center' | 'right';
 
 export type ElementType =
   | 'Magic'
@@ -318,6 +318,8 @@ export interface KayouGameState {
   roomId: string;
   phase: GamePhase;
   firstPlayerId: '0' | '1';
+  chooserId?: '0' | '1';
+  firstPlayerChosen?: boolean;
   wheelSpinDegrees: number;
   turnPlayerId: '0' | '1';
   turnNumber: number;
