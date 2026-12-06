@@ -202,7 +202,7 @@ export default function MatchLobbyView({
             <div className="lobby-leader-frame">
               <img
                 src={info.leader?.imageUrl || CARD_BACK_URL}
-                alt={info.leader?.name || 'Mane Character'}
+                alt={info.leader?.name || 'Main Character'}
               />
             </div>
 

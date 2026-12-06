@@ -279,7 +279,15 @@ function AppContent() {
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const intentionalLeaveRef = useRef<boolean>(false);
 
-  // Sync URL hash with currentTab so page refreshes & browser Back/Forward preserve the active tab
+  useEffect(() => {
+    return () => {
+      if (reconnectTimerRef.current) {
+        clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
+    };
+  }, []);
+
   useEffect(() => {
     const onHashChange = () => {
       const next = readInitialTabFromHash();
@@ -297,7 +305,6 @@ function AppContent() {
     }
   }, [loading, currentTab, isAdmin]);
 
-  // Prompt new unauthenticated visitors once per browser session, and auto-launch Site Tour on first visit
   useEffect(() => {
     if (loading) return;
     if (!user && !sessionStorage.getItem('mlp_guest_acknowledged')) {
@@ -397,6 +404,11 @@ function AppContent() {
         reconnectTimerRef.current = setTimeout(() => {
           try {
             const saved = JSON.parse(savedRaw);
+            if (!saved?.roomCode || !saved?.sessionToken) {
+              localStorage.removeItem(MATCH_SESSION_KEY);
+              setActiveMatch(null);
+              return;
+            }
             const wsUrl = API_BASE_URL.replace(/^http/, 'ws');
             const newSocket = new WebSocket(wsUrl);
             newSocket.onopen = () => {
@@ -462,19 +474,6 @@ function AppContent() {
     seat: '0' | '1' | 'spectator',
     initialLobby?: LobbySnapshot
   ) => {
-    if (
-      initialState.phase !== 'WAITING_FOR_PLAYERS' &&
-      initialState.roomId &&
-      (seat === '0' || seat === '1')
-    ) {
-      const existing = localStorage.getItem(MATCH_SESSION_KEY);
-      if (!existing) {
-        localStorage.setItem(
-          MATCH_SESSION_KEY,
-          JSON.stringify({ roomCode: initialState.roomId, seat, sessionToken: '' })
-        );
-      }
-    }
     attachMatchSocketHandlers(ws, initialState, seat, initialLobby);
   };
 

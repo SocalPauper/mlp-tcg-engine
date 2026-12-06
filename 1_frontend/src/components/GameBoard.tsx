@@ -697,7 +697,6 @@ export default function GameBoard({
   const opp = gameState.players[oppSeat];
   const isMyTurn = !isSpectator && gameState.turnPlayerId === mySeat;
 
-  // Pertinent center-field counters (open/ready scenes out of total scenes in play)
   const myOpenScenes = me.sceneArea.filter((s) => !s.isExhausted).length;
   const myTotalScenes = me.sceneArea.length;
   const oppOpenScenes = opp.sceneArea.filter((s) => !s.isExhausted).length;
@@ -1173,9 +1172,6 @@ export default function GameBoard({
     ? `${gameState.lastActionBanner.title}: ${gameState.lastActionBanner.subtitle}`
     : 'Hover or click any card to preview its rules & effects';
 
-  // =========================================================================
-  // SINGLE CONTEXT-AWARE PRIMARY ACTION BUTTON
-  // =========================================================================
   const renderPrimaryActionControl = (compact = false) => {
     if (isSpectator) {
       return <span className="timeline-wait-pill">👁️ Spectating</span>;
@@ -1272,9 +1268,6 @@ export default function GameBoard({
     return <span className="timeline-wait-pill">✨ Resolving...</span>;
   };
 
-  // =========================================================================
-  // 3-LANE ADVENTURE STRIP (SUPPORTS CLICK & DRAG-AND-DROP)
-  // =========================================================================
   const renderLaneStrip = (player: PlayerState, isOpponent: boolean) => {
     const ownerSide: 'SELF' | 'OPPONENT' = isOpponent ? 'OPPONENT' : 'SELF';
     const activeCardForDrop = activeDraggedCard;
@@ -1498,9 +1491,6 @@ export default function GameBoard({
     );
   };
 
-  // =========================================================================
-  // MIDDLE COLUMN: MIRRORED KAYOU ZONES (4 HORIZONTAL STORIES + SCENES + DECKS)
-  // =========================================================================
   const renderMiddleKayouZones = (player: PlayerState, isOpponent: boolean, inDrawer = false) => {
     const readyHarmony = player.sceneArea.filter((s) => !s.isExhausted).length;
     const isPlayersTurn = gameState.turnPlayerId === player.id;
@@ -1715,6 +1705,14 @@ export default function GameBoard({
         </div>
       )}
 
+      {gameState.phase !== 'WAITING_FOR_PLAYERS' &&
+        gameState.phase !== 'GAME_OVER' &&
+        opp.isConnected === false && (
+          <div className="opponent-disconnected-banner">
+            ⚠️ {opp.displayName} disconnected — Waiting up to 3:00 for them to reconnect...
+          </div>
+        )}
+
       {cardFlightToast && (
         <div key={cardFlightToast.id} className="card-flight-toast">
           <img src={CARD_BACK_URL} alt="Card Motion" />
@@ -1756,7 +1754,6 @@ export default function GameBoard({
         </div>
       )}
 
-      {/* Mobile Log Popover */}
       {isOneHandMobile && isMobileLogOpen && (
         <div className="action-log-drawer-overlay">
           <div className="action-log-drawer">
@@ -1839,7 +1836,6 @@ export default function GameBoard({
         </div>
       )}
 
-      {/* 1. VS Intro Splash with 2-Player 50/50 Spin Wheel */}
       {gameState.phase === 'VS_INTRO' && (
         <div className="vs-intro-overlay">
           <div className="vs-fighters-stage" style={{ gap: '28px', flexWrap: 'wrap' }}>
@@ -1905,7 +1901,6 @@ export default function GameBoard({
         </div>
       )}
 
-      {/* 2. Opening Hand Mulligan Modal */}
       {gameState.phase === 'MULLIGAN' && !isSpectator && (
         <div className="mulligan-overlay">
           <h2 className="mulligan-title">✨ Opening Hand Mulligan</h2>
@@ -1952,7 +1947,6 @@ export default function GameBoard({
         </div>
       )}
 
-      {/* 2B. Interactive Hand / Retirement / Scene / Top-or-Bottom Choice Modal */}
       {showHandChoiceModalForMe && gameState.pendingHandChoice && (
         <div className="inspector-backdrop">
           <div className="hand-choice-modal">
@@ -2054,7 +2048,6 @@ export default function GameBoard({
         </div>
       )}
 
-      {/* 3. Dedicated Inspiration Boost Popup */}
       {showInspireModalForMe && gameState.contactState && (
         <div className="inspector-backdrop">
           <div className="inspire-popup-modal">
@@ -2114,7 +2107,6 @@ export default function GameBoard({
         </div>
       )}
 
-      {/* 4. Clash Slam Showdown Animation Overlay */}
       {gameState.phase === 'CLASH_HOLD' && gameState.lastClashEvent && (
         <div className="clash-showdown-overlay">
           <h2 style={{ color: '#fde047', fontSize: '26px', marginBottom: '18px' }}>
@@ -2162,7 +2154,6 @@ export default function GameBoard({
         </div>
       )}
 
-      {/* 5A. Sequential Plan Revealed Popup */}
       {gameState.lastPlanRevealEvent && (
         <div className="inspector-backdrop">
           <div
@@ -2256,7 +2247,6 @@ export default function GameBoard({
         </div>
       )}
 
-      {/* 5B. Story Stage Progressed Reveal Popup */}
       {gameState.lastStoryRevealEvent && (
         <div className="inspector-backdrop">
           <div className="plan-reveal-modal has-trap">
@@ -2337,7 +2327,6 @@ export default function GameBoard({
         </div>
       )}
 
-      {/* 6. Fanfare Winner Screen & End-of-Match Reward Summary */}
       {gameState.phase === 'GAME_OVER' && winnerPlayer && (
         <div className="victory-fanfare-overlay">
           <div className="confetti-container">
@@ -2436,7 +2425,6 @@ export default function GameBoard({
         </div>
       )}
 
-      {/* Inspiration & Passive Aura Breakdown Modal */}
       {powerBreakdown && (
         <div className="inspector-backdrop" onClick={() => setPowerBreakdown(null)}>
           <div
@@ -2500,7 +2488,6 @@ export default function GameBoard({
         </div>
       )}
 
-      {/* Viewable Retirement Area Modal */}
       {viewedRetirement && (
         <div className="inspector-backdrop" onClick={() => setViewedRetirement(null)}>
           <div className="retirement-viewer-modal" onClick={(e) => e.stopPropagation()}>
@@ -2551,10 +2538,8 @@ export default function GameBoard({
         </div>
       )}
 
-      {/* Unified Visual Reference Card Preview Modal */}
       <CardPreviewModal card={inspectedCard} onClose={() => setInspectedCard(null)} />
 
-      {/* Live In-Match Bug Reporter Snapshot Modal */}
       {showInMatchBugModal && (
         <div
           className="inspector-backdrop"
@@ -2608,9 +2593,6 @@ export default function GameBoard({
         </div>
       )}
 
-      {/* ===================================================================== */}
-      {/* MOBILE ONE-HAND MAGIC ARENA MODE (100dvh, NO SCROLL, SLIDE-OUT DRAWER)*/}
-      {/* ===================================================================== */}
       {isOneHandMobile ? (
         <div className="mobile-arena-shell">
           <div className="mobile-mane-header opp">
@@ -2700,7 +2682,6 @@ export default function GameBoard({
 
           {renderLaneStrip(opp, true)}
 
-          {/* CENTER FIELD HUD (MOBILE) */}
           <div className={`center-timeline-strip mobile-timeline ${isMyTurn ? 'my-turn' : 'opp-turn'}`}>
             <div className="timeline-left-info">
               <div className="timeline-turn-row">
@@ -2880,9 +2861,6 @@ export default function GameBoard({
           )}
         </div>
       ) : (
-        /* ===================================================================== */
-        /* DESKTOP 3-COLUMN MTG ARENA INSPIRED TABLETOP (100dvh, NO SCROLL)      */
-        /* ===================================================================== */
         <div className="desktop-three-col-tabletop">
           <div className="col1-faceoff-sidebar">
             <div className={`sidebar-mane-box opp ${gameState.turnPlayerId === oppSeat ? 'active' : ''}`}>
@@ -2995,7 +2973,6 @@ export default function GameBoard({
               {renderLaneStrip(opp, true)}
             </div>
 
-            {/* CENTER FIELD HUD (DESKTOP) */}
             <div className={`center-timeline-strip ${isMyTurn ? 'my-turn' : 'opp-turn'}`}>
               <div className="timeline-left-info">
                 <span className="turn-badge">TURN {gameState.turnNumber}</span>

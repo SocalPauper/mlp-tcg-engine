@@ -2382,6 +2382,18 @@
   margin-bottom: 4px;
 }
 
+.opponent-disconnected-banner {
+  background: rgba(239, 68, 68, 0.22);
+  border: 1.5px solid #f87171;
+  color: #fecaca;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 900;
+  padding: 4px 12px;
+  border-radius: 8px;
+  margin-bottom: 4px;
+}
+
 .delayed-triggers-strip {
   display: flex;
   align-items: center;

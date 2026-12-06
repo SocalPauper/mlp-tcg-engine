@@ -43,7 +43,7 @@ const startermaps: any[] = JSON.parse(
 
 const TURN_DURATION_MS = 180_000;
 const PREMATCH_PHASE_TIMEOUT_MS = 90_000;
-const DISCONNECT_GRACE_MS = 90_000;
+const DISCONNECT_GRACE_MS = 180_000;
 const RANKED_REMATCH_COOLDOWN_MS = 10 * 60 * 1000;
 const WAITING_ROOM_TTL_MS = 10 * 60 * 1000;
 const FINISHED_ROOM_TTL_MS = 2 * 60 * 1000;
@@ -437,7 +437,12 @@ export class GameManager {
           !seatConn.ws || seatConn.ws.readyState !== WebSocket.OPEN || seatConn.ws === ws;
 
         if (tokenMatches || userMatches || socketClosedOrUnbound) {
+          if (seatConn.disconnectTimer) {
+            clearTimeout(seatConn.disconnectTimer);
+            seatConn.disconnectTimer = undefined;
+          }
           seatConn.ws = ws;
+          room.state.players[fallbackSeat].isConnected = true;
           return { room, seat: fallbackSeat };
         }
       }
@@ -961,7 +966,7 @@ export class GameManager {
         const room = this.rooms.get(roomCode);
         const existingSeat = room?.seats[seat];
 
-        if (!room || !existingSeat || existingSeat.sessionToken !== sessionToken) {
+        if (!room || !existingSeat || !sessionToken || existingSeat.sessionToken !== sessionToken) {
           this.safeSend(ws, JSON.stringify({ type: 'RECONNECT_FAILED' }));
           return;
         }
@@ -975,6 +980,7 @@ export class GameManager {
         room.lastActivityAt = Date.now();
         room.state.players[seat].isConnected = true;
         this.broadcastState(room);
+        this.broadcastRoomList();
         break;
       }
 
@@ -1744,13 +1750,17 @@ export class GameManager {
     this.broadcastState(room);
     this.broadcastRoomList();
 
+    if (seatConn.disconnectTimer) {
+      clearTimeout(seatConn.disconnectTimer);
+    }
+
     seatConn.disconnectTimer = setTimeout(async () => {
       if (room.state.phase !== 'GAME_OVER') {
         room.forfeitedBySeat = seat;
         room.state = forfeitMatch(
           room.state,
           seat,
-          `${room.state.players[seat].displayName} disconnected and did not return within 90 seconds.`
+          `${room.state.players[seat].displayName} disconnected and did not return within 3 minutes.`
         );
         this.clearRoomTimers(room);
         await this.finalizeMatchOutcome(room);
