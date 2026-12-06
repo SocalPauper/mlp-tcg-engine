@@ -274,6 +274,13 @@
   background: rgba(147, 51, 234, 0.48);
 }
 
+.nav-dev-toggle-btn.is-dev-active {
+  background: rgba(245, 158, 11, 0.28);
+  border-color: #fbbf24;
+  color: #fef08a;
+  box-shadow: 0 0 12px rgba(251, 191, 36, 0.35);
+}
+
 .user-profile-group {
   display: flex;
   align-items: center;

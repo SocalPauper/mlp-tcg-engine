@@ -1,7 +1,7 @@
 import express from 'express';
 import { createServer } from 'http';
 import cors from 'cors';
-import { initDatabase, pool } from '../4_data/db.js';
+import { initDatabase, pool, appEnv } from '../4_data/db.js';
 import {
   authenticateToken,
   optionalAuthenticateToken,
@@ -21,11 +21,17 @@ import { GameManager } from './websocket/gameManager.js';
 const app = express();
 app.set('trust proxy', 1);
 
+const extraOrigins = String(process.env.DEV_ALLOWED_ORIGINS || '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+
 const allowedOrigins = [
   'https://equestria-clash.pages.dev',
   'https://mlp-tcg-engine.onrender.com',
   'http://localhost:5173',
   'http://localhost:3000',
+  ...extraOrigins,
 ];
 
 app.use(
@@ -605,7 +611,7 @@ async function startServer() {
   );
 
   app.get('/api/health', (_req, res) => {
-    res.json({ status: 'ok', engine: 'MLP TCG Engine online' });
+    res.json({ status: 'ok', env: appEnv, engine: 'MLP TCG Engine online' });
   });
 
   app.get('/api/site/announcement', async (_req, res) => {
@@ -632,7 +638,9 @@ async function startServer() {
   const gameManager = new GameManager(server);
 
   server.listen(PORT, () => {
-    console.log(`[SERVER] MLP TCG Backend active on port ${PORT} with WebSocket GameManager enabled.`);
+    console.log(
+      `[SERVER] MLP TCG Backend (${appEnv.toUpperCase()}) active on port ${PORT} with WebSocket GameManager enabled.`
+    );
   });
 }
 

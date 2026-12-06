@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useAuth } from '../App';
-import { API_BASE_URL } from '../config';
+import { getApiBaseUrl } from '../config';
 import './Navbar.css';
 
 export type PonyThemeId =
@@ -23,6 +23,8 @@ interface NavbarProps {
   setPonyTheme: (theme: PonyThemeId) => void;
   contrastMode: ContrastModeId;
   setContrastMode: (mode: ContrastModeId) => void;
+  devMode: boolean;
+  onToggleDevMode: () => void;
 }
 
 const PONY_THEME_OPTIONS: { id: PonyThemeId; label: string }[] = [
@@ -53,6 +55,8 @@ export default function Navbar({
   setPonyTheme,
   contrastMode,
   setContrastMode,
+  devMode,
+  onToggleDevMode,
 }: NavbarProps) {
   const { user, logout } = useAuth();
 
@@ -89,6 +93,7 @@ export default function Navbar({
     e.preventDefault();
     if (!bugSummary.trim()) return;
     setSubmittingBug(true);
+    const apiBase = getApiBaseUrl();
     try {
       const token = localStorage.getItem('token');
       const payload = {
@@ -106,7 +111,7 @@ export default function Navbar({
         },
       };
 
-      let res = await fetch(`${API_BASE_URL}/api/bug-reports`, {
+      let res = await fetch(`${apiBase}/api/bug-reports`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -116,7 +121,7 @@ export default function Navbar({
       });
 
       if (!res.ok) {
-        res = await fetch(`${API_BASE_URL}/api/admin/bug-reports`, {
+        res = await fetch(`${apiBase}/api/admin/bug-reports`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -236,6 +241,18 @@ export default function Navbar({
             </div>
 
             <div className="nav-utility-pill-row">
+              <button
+                type="button"
+                className={`nav-bug-report-btn nav-dev-toggle-btn ${devMode ? 'is-dev-active' : ''}`}
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onToggleDevMode();
+                }}
+                title="Switch between Production and Development backend/database"
+              >
+                {devMode ? '🧪 DEV: ON' : '🧪 DEV: OFF'}
+              </button>
+
               <a
                 href={DISCORD_INVITE_URL}
                 target="_blank"

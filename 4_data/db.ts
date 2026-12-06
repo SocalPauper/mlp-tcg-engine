@@ -4,14 +4,43 @@ import dotenv from 'dotenv';
 dotenv.config();
 const { Pool } = pkg;
 
+export type AppEnv = 'dev' | 'prod';
+
+export function resolveAppEnv(): AppEnv {
+  const raw = (process.env.APP_ENV || process.env.NODE_ENV || 'prod').trim().toLowerCase();
+  return raw === 'dev' || raw === 'development' ? 'dev' : 'prod';
+}
+
+export function resolveDatabaseUrl(appEnv: AppEnv = resolveAppEnv()): string | undefined {
+  if (appEnv === 'dev' && process.env.DEV_DATABASE_URL) {
+    return process.env.DEV_DATABASE_URL;
+  }
+  return process.env.DATABASE_URL;
+}
+
+export function describeDatabaseTarget(connectionString: string | undefined): string {
+  if (!connectionString) return '(missing DATABASE_URL)';
+  try {
+    const parsed = new URL(connectionString);
+    const dbName = parsed.pathname.replace(/^\//, '') || '(default)';
+    return `${dbName} @ ${parsed.hostname}`;
+  } catch {
+    return '(unparsed connection string)';
+  }
+}
+
+export const appEnv: AppEnv = resolveAppEnv();
+export const activeDatabaseUrl: string | undefined = resolveDatabaseUrl(appEnv);
+
 export const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
+  connectionString: activeDatabaseUrl,
   ssl: {
     rejectUnauthorized: false,
   },
 });
 
 export async function initDatabase() {
+  console.log(`[DATABASE] Mode=${appEnv.toUpperCase()} | Target=${describeDatabaseTarget(activeDatabaseUrl)}`);
   const client = await pool.connect();
   try {
     await client.query('SET search_path TO game, auth, public;');
@@ -53,7 +82,6 @@ export async function initDatabase() {
       ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS pity_counter INT DEFAULT 0;
     `);
 
-    // Detect the exact column type of auth.users.id (UUID vs INT vs VARCHAR)
     const idTypeRes = await client.query(`
       SELECT data_type, udt_name
       FROM information_schema.columns
@@ -76,7 +104,6 @@ export async function initDatabase() {
       );
     `);
 
-    // Backfill existing users so C, U, R, SPR, SD01*, and Everyday cards are unlocked at 4x playset
     await client.query(`
       INSERT INTO auth.user_cards (user_id, card_id, quantity, user_alerted)
       SELECT u.id, c.id,

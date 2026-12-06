@@ -1,6 +1,9 @@
-﻿type SwrEntry<T> = {
+﻿import { isDevMode } from '../config';
+
+type SwrEntry<T> = {
   data: T;
   fetchedAt: number;
+  devMode: boolean;
 };
 
 const memoryCache = new Map<string, SwrEntry<unknown>>();
@@ -15,15 +18,17 @@ export async function fetchWithSWR<T>(
     forceRefresh?: boolean;
   }
 ): Promise<T> {
+  const currentDevMode = isDevMode();
   const maxAgeMs = options?.maxAgeMs ?? 15_000;
   const cached = memoryCache.get(key) as SwrEntry<T> | undefined;
-  const isFresh = cached ? Date.now() - cached.fetchedAt < maxAgeMs : false;
+  const matchesMode = cached ? cached.devMode === currentDevMode : false;
+  const isFresh = cached && matchesMode ? Date.now() - cached.fetchedAt < maxAgeMs : false;
 
-  if (cached && !options?.forceRefresh) {
+  if (cached && matchesMode && !options?.forceRefresh) {
     if (!isFresh && options?.onBackgroundUpdate) {
       void runDeduplicated(key, fetcher)
         .then((fresh) => {
-          memoryCache.set(key, { data: fresh, fetchedAt: Date.now() });
+          memoryCache.set(key, { data: fresh, fetchedAt: Date.now(), devMode: currentDevMode });
           options.onBackgroundUpdate?.(fresh);
         })
         .catch(() => {
@@ -34,7 +39,7 @@ export async function fetchWithSWR<T>(
   }
 
   const fresh = await runDeduplicated(key, fetcher);
-  memoryCache.set(key, { data: fresh, fetchedAt: Date.now() });
+  memoryCache.set(key, { data: fresh, fetchedAt: Date.now(), devMode: currentDevMode });
   return fresh;
 }
 

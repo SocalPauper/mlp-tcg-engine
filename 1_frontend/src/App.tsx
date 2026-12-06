@@ -1,7 +1,7 @@
 ﻿import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { BrowserRouter, Routes, Route, useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
-import { API_BASE_URL } from './config';
+import { getApiBaseUrl, getWsBaseUrl, isDevMode, setDevMode } from './config';
 import { fetchWithSWR, invalidateTabCache, clearTabCache } from './utils/tabCache';
 import Navbar, { PonyThemeId, ContrastModeId } from './components/Navbar';
 import MainHub from './components/MainHub';
@@ -85,11 +85,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     const verifyLiveSession = async () => {
       const token = localStorage.getItem('token');
+      const apiBase = getApiBaseUrl();
       try {
         const data = await fetchWithSWR<{ user?: User }>(
           `${AUTH_ME_TAB_CACHE_KEY}:${token || 'guest'}`,
           async () => {
-            const res = await axios.get(`${API_BASE_URL}/api/auth/me`, {
+            const res = await axios.get(`${apiBase}/api/auth/me`, {
               headers: token ? { Authorization: `Bearer ${token}` } : {},
             });
             return res.data;
@@ -114,7 +115,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const login = async (credentials: { username: string; password: string }) => {
-    const { data } = await axios.post(`${API_BASE_URL}/api/auth/login`, credentials);
+    const { data } = await axios.post(`${getApiBaseUrl()}/api/auth/login`, credentials);
     if (data.token) {
       localStorage.setItem('token', data.token);
     }
@@ -123,7 +124,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const register = async (formData: any) => {
-    const { data } = await axios.post(`${API_BASE_URL}/api/auth/register`, formData);
+    const { data } = await axios.post(`${getApiBaseUrl()}/api/auth/register`, formData);
     if (data.token) {
       localStorage.setItem('token', data.token);
     }
@@ -133,7 +134,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const logout = async () => {
     try {
-      await axios.post(`${API_BASE_URL}/api/auth/logout`);
+      await axios.post(`${getApiBaseUrl()}/api/auth/logout`);
     } finally {
       localStorage.removeItem('token');
       clearTabCache();
@@ -196,7 +197,7 @@ function VerifyEmailRoute() {
       return;
     }
 
-    fetch(`${API_BASE_URL}/api/auth/verify?token=${token}`)
+    fetch(`${getApiBaseUrl()}/api/auth/verify?token=${token}`)
       .then(async (res) => {
         const data = await res.json();
         if (!res.ok) throw new Error(data.message || 'Verification failed.');
@@ -256,6 +257,7 @@ function AppContent() {
   const [currentTab, setCurrentTab] = useState<string>(() => readInitialTabFromHash());
   const [ponyTheme, setPonyTheme] = useState<PonyThemeId>(() => readSavedPonyTheme());
   const [contrastMode, setContrastMode] = useState<ContrastModeId>(() => readSavedContrastMode());
+  const [devModeEnabled, setDevModeEnabled] = useState<boolean>(() => isDevMode());
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showTutorialModal, setShowTutorialModal] = useState(false);
   const { user, loading, updateUserPoints } = useAuth();
@@ -417,7 +419,7 @@ function AppContent() {
               setActiveMatch(null);
               return;
             }
-            const wsUrl = API_BASE_URL.replace(/^http/, 'ws');
+            const wsUrl = getWsBaseUrl();
             const newSocket = new WebSocket(wsUrl);
             newSocket.onopen = () => {
               newSocket.send(
@@ -457,7 +459,7 @@ function AppContent() {
     try {
       const saved = JSON.parse(savedRaw);
       if (saved?.roomCode && saved?.sessionToken) {
-        const wsUrl = API_BASE_URL.replace(/^http/, 'ws');
+        const wsUrl = getWsBaseUrl();
         const socket = new WebSocket(wsUrl);
         socket.onopen = () => {
           socket.send(
@@ -497,6 +499,19 @@ function AppContent() {
       activeMatch.ws.close();
     }
     setActiveMatch(null);
+  };
+
+  const handleToggleDevMode = () => {
+    const nextDev = !devModeEnabled;
+    setDevMode(nextDev);
+    setDevModeEnabled(nextDev);
+    if (activeMatch) {
+      handleLeaveMatch();
+    }
+    clearTabCache();
+    localStorage.removeItem('token');
+    localStorage.removeItem(MATCH_SESSION_KEY);
+    window.location.reload();
   };
 
   const handleTabChange = (tab: string) => {
@@ -573,6 +588,8 @@ function AppContent() {
           setPonyTheme={setPonyTheme}
           contrastMode={contrastMode}
           setContrastMode={setContrastMode}
+          devMode={devModeEnabled}
+          onToggleDevMode={handleToggleDevMode}
         />
       )}
 
