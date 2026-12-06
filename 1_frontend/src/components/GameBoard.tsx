@@ -684,6 +684,7 @@ export default function GameBoard({
 
   const [wheelAngle, setWheelAngle] = useState<number>(0);
   const [wheelSettled, setWheelSettled] = useState<boolean>(false);
+  const vsSpinStartedRef = useRef<boolean>(false);
 
   const [isMobileLogOpen, setIsMobileLogOpen] = useState<boolean>(false);
   const [logTab, setLogTab] = useState<'LOG' | 'DEBUG'>('LOG');
@@ -783,12 +784,14 @@ export default function GameBoard({
   }, [gameState.phase, gameState.pendingHandChoice?.promptText]);
 
   useEffect(() => {
-    const interval = setInterval(() => {
+    const updateRemaining = () => {
       if (gameState.turnDeadlineMs) {
         const diff = Math.max(0, Math.ceil((gameState.turnDeadlineMs - Date.now()) / 1000));
         setSecondsLeft(diff);
       }
-    }, 1000);
+    };
+    updateRemaining();
+    const interval = setInterval(updateRemaining, 1000);
     return () => clearInterval(interval);
   }, [gameState.turnDeadlineMs]);
 
@@ -825,8 +828,21 @@ export default function GameBoard({
     }
   }, [gameState.turnPlayerId, gameState.turnNumber, gameState.phase, mySeat, isSpectator]);
 
+  const sendAction = (action: string, payload: any = {}) => {
+    if (isSpectator || ws.readyState !== WebSocket.OPEN) return;
+    ws.send(JSON.stringify({ type: 'GAME_ACTION', action, payload }));
+  };
+
   useEffect(() => {
-    if (gameState.phase === 'VS_INTRO') {
+    if (gameState.phase !== 'VS_INTRO') {
+      vsSpinStartedRef.current = false;
+      setWheelSettled(false);
+      setWheelAngle(0);
+      return;
+    }
+
+    if (!vsSpinStartedRef.current) {
+      vsSpinStartedRef.current = true;
       setWheelSettled(false);
       setWheelAngle(0);
       soundFX.playWheelSpin();
@@ -835,24 +851,20 @@ export default function GameBoard({
         gameState.wheelSpinDegrees || (gameState.firstPlayerId === '0' ? 2070 : 1890);
       const kickTimer = setTimeout(() => setWheelAngle(targetAngle), 80);
       const settleTimer = setTimeout(() => setWheelSettled(true), 3200);
-      const ackTimer =
-        !isSpectator && gameState.firstPlayerChosen
-          ? setTimeout(() => sendAction('ACK_VS_INTRO'), 4300)
-          : undefined;
 
       return () => {
         clearTimeout(kickTimer);
         clearTimeout(settleTimer);
-        if (ackTimer) clearTimeout(ackTimer);
       };
     }
-  }, [
-    gameState.phase,
-    gameState.wheelSpinDegrees,
-    gameState.firstPlayerId,
-    gameState.firstPlayerChosen,
-    isSpectator,
-  ]);
+  }, [gameState.phase, gameState.wheelSpinDegrees, gameState.firstPlayerId]);
+
+  useEffect(() => {
+    if (gameState.phase === 'VS_INTRO' && !isSpectator && gameState.firstPlayerChosen) {
+      const ackTimer = setTimeout(() => sendAction('ACK_VS_INTRO'), 600);
+      return () => clearTimeout(ackTimer);
+    }
+  }, [gameState.phase, gameState.firstPlayerChosen, isSpectator]);
 
   useEffect(() => {
     if (gameState.phase === 'CLASH_HOLD' && gameState.lastClashEvent && !isSpectator) {
@@ -862,11 +874,6 @@ export default function GameBoard({
       }
     }
   }, [gameState.phase, gameState.lastClashEvent?.id, isSpectator, mySeat]);
-
-  const sendAction = (action: string, payload: any = {}) => {
-    if (isSpectator || ws.readyState !== WebSocket.OPEN) return;
-    ws.send(JSON.stringify({ type: 'GAME_ACTION', action, payload }));
-  };
 
   const handleSubmitMatchBug = async (e: React.FormEvent) => {
     e.preventDefault();
