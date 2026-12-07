@@ -1,11 +1,12 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { API_BASE_URL } from '../config';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { API_BASE_URL, getWsBaseUrl } from '../config';
 import { getCardFoilClass } from '../styles/cardFoil';
 import { soundFX } from '../utils/soundEffects';
 import CardPreviewModal from './CardPreviewModal';
 import './GameBoard.css';
 
 const CARD_BACK_URL = 'https://pub-7c3c4a1adbf240ddbb5c65941361f846.r2.dev/cards/CardBack.webp';
+const MATCH_SESSION_KEY = 'mlp_active_match_session';
 
 interface CardDefinition {
   id: string;
@@ -705,10 +706,112 @@ export default function GameBoard({
   const prevTurnKeyRef = useRef<string | null>(null);
 
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const activeWsRef = useRef<WebSocket>(ws);
+  const queuedActionsRef = useRef<{ action: string; payload: any }[]>([]);
+  const reconnectingSocketRef = useRef<WebSocket | null>(null);
 
   const mySeat: '0' | '1' = seat === '1' ? '1' : '0';
   const oppSeat: '0' | '1' = mySeat === '0' ? '1' : '0';
   const isSpectator = seat === 'spectator';
+
+  const flushQueuedActions = useCallback((socket: WebSocket) => {
+    if (socket.readyState !== WebSocket.OPEN || isSpectator) return;
+    while (queuedActionsRef.current.length > 0) {
+      const next = queuedActionsRef.current.shift();
+      if (next) {
+        socket.send(JSON.stringify({ type: 'GAME_ACTION', action: next.action, payload: next.payload }));
+      }
+    }
+  }, [isSpectator]);
+
+  useEffect(() => {
+    activeWsRef.current = ws;
+    if (ws.readyState === WebSocket.OPEN) {
+      flushQueuedActions(ws);
+    } else if (ws.readyState === WebSocket.CONNECTING) {
+      const onOpen = () => flushQueuedActions(ws);
+      ws.addEventListener('open', onOpen, { once: true });
+      return () => ws.removeEventListener('open', onOpen);
+    }
+  }, [ws, flushQueuedActions]);
+
+  const ensureMatchSocketReady = useCallback(() => {
+    const current = activeWsRef.current;
+    if (current && current.readyState === WebSocket.OPEN) {
+      flushQueuedActions(current);
+      return;
+    }
+    if (current && current.readyState === WebSocket.CONNECTING) {
+      current.addEventListener('open', () => flushQueuedActions(current), { once: true });
+      return;
+    }
+    if (
+      reconnectingSocketRef.current &&
+      (reconnectingSocketRef.current.readyState === WebSocket.OPEN ||
+        reconnectingSocketRef.current.readyState === WebSocket.CONNECTING)
+    ) {
+      return;
+    }
+
+    const savedRaw = localStorage.getItem(MATCH_SESSION_KEY);
+    if (!savedRaw) return;
+    try {
+      const saved = JSON.parse(savedRaw);
+      if (!saved?.roomCode || !saved?.sessionToken) return;
+      const recoveryWs = new WebSocket(getWsBaseUrl());
+      reconnectingSocketRef.current = recoveryWs;
+      recoveryWs.onopen = () => {
+        activeWsRef.current = recoveryWs;
+        recoveryWs.send(
+          JSON.stringify({
+            type: 'RECONNECT_MATCH',
+            roomCode: saved.roomCode,
+            seat: saved.seat || mySeat,
+            sessionToken: saved.sessionToken,
+          })
+        );
+        setTimeout(() => flushQueuedActions(recoveryWs), 120);
+      };
+      recoveryWs.onclose = () => {
+        if (reconnectingSocketRef.current === recoveryWs) {
+          reconnectingSocketRef.current = null;
+        }
+      };
+    } catch {
+      // Ignore malformed session storage
+    }
+  }, [flushQueuedActions, mySeat]);
+
+  useEffect(() => {
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        ensureMatchSocketReady();
+      }
+    };
+    window.addEventListener('pageshow', handlePageShow);
+    return () => window.removeEventListener('pageshow', handlePageShow);
+  }, [ensureMatchSocketReady]);
+
+  const sendAction = useCallback(
+    (action: string, payload: any = {}) => {
+      if (isSpectator) return;
+      const targetWs =
+        activeWsRef.current?.readyState === WebSocket.OPEN
+          ? activeWsRef.current
+          : ws.readyState === WebSocket.OPEN
+          ? ws
+          : null;
+
+      if (targetWs && targetWs.readyState === WebSocket.OPEN) {
+        targetWs.send(JSON.stringify({ type: 'GAME_ACTION', action, payload }));
+        return;
+      }
+
+      queuedActionsRef.current.push({ action, payload });
+      ensureMatchSocketReady();
+    },
+    [isSpectator, ws, ensureMatchSocketReady]
+  );
 
   const me = gameState.players[mySeat];
   const opp = gameState.players[oppSeat];
@@ -828,11 +931,6 @@ export default function GameBoard({
     }
   }, [gameState.turnPlayerId, gameState.turnNumber, gameState.phase, mySeat, isSpectator]);
 
-  const sendAction = (action: string, payload: any = {}) => {
-    if (isSpectator || ws.readyState !== WebSocket.OPEN) return;
-    ws.send(JSON.stringify({ type: 'GAME_ACTION', action, payload }));
-  };
-
   useEffect(() => {
     if (gameState.phase !== 'VS_INTRO') {
       vsSpinStartedRef.current = false;
@@ -864,7 +962,7 @@ export default function GameBoard({
       const ackTimer = setTimeout(() => sendAction('ACK_VS_INTRO'), 600);
       return () => clearTimeout(ackTimer);
     }
-  }, [gameState.phase, gameState.firstPlayerChosen, isSpectator]);
+  }, [gameState.phase, gameState.firstPlayerChosen, isSpectator, sendAction]);
 
   useEffect(() => {
     if (gameState.phase === 'CLASH_HOLD' && gameState.lastClashEvent && !isSpectator) {
@@ -873,7 +971,7 @@ export default function GameBoard({
         return () => clearTimeout(timer);
       }
     }
-  }, [gameState.phase, gameState.lastClashEvent?.id, isSpectator, mySeat]);
+  }, [gameState.phase, gameState.lastClashEvent?.id, isSpectator, mySeat, sendAction]);
 
   const handleSubmitMatchBug = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -955,8 +1053,9 @@ export default function GameBoard({
       }
       throw new Error(data.error || `HTTP ${res.status}`);
     } catch {
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.send(
+      const liveWs = activeWsRef.current?.readyState === WebSocket.OPEN ? activeWsRef.current : ws;
+      if (liveWs.readyState === WebSocket.OPEN) {
+        liveWs.send(
           JSON.stringify({
             type: 'REPORT_BUG',
             roomCode: gameState.roomId,
@@ -1951,7 +2050,7 @@ export default function GameBoard({
 
         return (
           <div className="vs-intro-overlay">
-            <div className="vs-fighters-stage" style={{ gap: '28px', flexWrap: 'wrap' }}>
+            <div className="vs-fighters-stage">
               <div className="vs-fighter-card">
                 {wheelSettled && chooserId === '0' ? (
                   <div className="vs-first-crown">👑 Chooses Play/Draw!</div>
@@ -2000,37 +2099,21 @@ export default function GameBoard({
 
             {wheelSettled ? (
               isMyChoice ? (
-                <div
-                  style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    gap: '12px',
-                  }}
-                >
+                <div className="vs-choice-controls">
                   <div className="vs-first-banner">
                     👑 You won the choice! Play First or Go Second? ({secondsLeft}s)
                   </div>
-                  <div
-                    style={{
-                      display: 'flex',
-                      gap: '14px',
-                      flexWrap: 'wrap',
-                      justifyContent: 'center',
-                    }}
-                  >
+                  <div className="vs-choice-buttons">
                     <button
                       type="button"
-                      className="action-bar-btn gold"
-                      style={{ fontSize: '15px', padding: '12px 26px' }}
+                      className="action-bar-btn gold vs-choice-btn"
                       onClick={() => sendAction('CHOOSE_FIRST_PLAYER', { goFirst: true })}
                     >
                       🚀 Go First (Skip T1 Draw/Attack)
                     </button>
                     <button
                       type="button"
-                      className="action-bar-btn primary"
-                      style={{ fontSize: '15px', padding: '12px 26px' }}
+                      className="action-bar-btn primary vs-choice-btn"
                       onClick={() => sendAction('CHOOSE_FIRST_PLAYER', { goFirst: false })}
                     >
                       🃏 Go Second (Draw &amp; Attack T1)
@@ -2552,8 +2635,14 @@ export default function GameBoard({
                               : '1.5px solid rgba(255,255,255,0.3)',
                           }}
                           onClick={() => {
-                            if (ws.readyState === WebSocket.OPEN) {
-                              ws.send(JSON.stringify({ type: 'SELECT_SERIES_DECK', deckIndex: idx }));
+                            const liveWs =
+                              activeWsRef.current?.readyState === WebSocket.OPEN
+                                ? activeWsRef.current
+                                : ws;
+                            if (liveWs.readyState === WebSocket.OPEN) {
+                              liveWs.send(
+                                JSON.stringify({ type: 'SELECT_SERIES_DECK', deckIndex: idx })
+                              );
                             }
                           }}
                         >
@@ -2589,8 +2678,12 @@ export default function GameBoard({
                     disabled={amIReady}
                     style={{ fontSize: '15px', padding: '11px 28px' }}
                     onClick={() => {
-                      if (ws.readyState === WebSocket.OPEN) {
-                        ws.send(JSON.stringify({ type: 'READY_NEXT_GAME' }));
+                      const liveWs =
+                        activeWsRef.current?.readyState === WebSocket.OPEN
+                          ? activeWsRef.current
+                          : ws;
+                      if (liveWs.readyState === WebSocket.OPEN) {
+                        liveWs.send(JSON.stringify({ type: 'READY_NEXT_GAME' }));
                       }
                     }}
                   >
@@ -2983,8 +3076,12 @@ export default function GameBoard({
                 className="action-bar-btn secondary"
                 style={{ borderColor: '#fb7185', color: '#fda4af' }}
                 onClick={() => {
-                  if (ws.readyState === WebSocket.OPEN) {
-                    ws.send(JSON.stringify({ type: 'LEAVE_ROOM' }));
+                  const liveWs =
+                    activeWsRef.current?.readyState === WebSocket.OPEN
+                      ? activeWsRef.current
+                      : ws;
+                  if (liveWs.readyState === WebSocket.OPEN) {
+                    liveWs.send(JSON.stringify({ type: 'LEAVE_ROOM' }));
                   }
                   onLeaveMatch();
                 }}
@@ -3382,8 +3479,12 @@ export default function GameBoard({
                     className="utility-mini-btn leave"
                     title="Leave / Forfeit Match"
                     onClick={() => {
-                      if (ws.readyState === WebSocket.OPEN) {
-                        ws.send(JSON.stringify({ type: 'LEAVE_ROOM' }));
+                      const liveWs =
+                        activeWsRef.current?.readyState === WebSocket.OPEN
+                          ? activeWsRef.current
+                          : ws;
+                      if (liveWs.readyState === WebSocket.OPEN) {
+                        liveWs.send(JSON.stringify({ type: 'LEAVE_ROOM' }));
                       }
                       onLeaveMatch();
                     }}

@@ -1804,77 +1804,116 @@
 .vs-intro-overlay {
   position: fixed;
   inset: 0;
+  max-height: 100dvh;
+  overflow-y: auto;
   background: radial-gradient(circle at center, var(--ui-panel-bg) 0%, var(--ui-surface-bg) 100%);
   z-index: 9999;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: safe center;
   color: #fff;
-  padding: 16px;
+  padding: 14px 16px 24px;
+  box-sizing: border-box;
 }
 
 .vs-fighters-stage {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 36px;
-  margin-bottom: 20px;
+  gap: 28px;
+  margin-bottom: 16px;
+  flex-wrap: nowrap;
+  max-width: 100%;
 }
 
 .vs-fighter-card {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  min-width: 0;
+  flex-shrink: 1;
 }
 
 .vs-player-name {
-  font-size: 18px;
+  font-size: 17px;
   font-weight: 900;
   color: var(--ui-text);
+  max-width: 150px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .vs-leader-name {
-  font-size: 13px;
+  font-size: 12.5px;
   color: var(--ui-highlight);
   font-weight: 800;
   text-align: center;
+  max-width: 165px;
+  line-height: 1.25;
 }
 
 .vs-first-crown {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   background: linear-gradient(135deg, var(--ui-highlight), #f59e0b);
   color: #1e1124;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 900;
-  padding: 4px 14px;
+  padding: 3px 12px;
   border-radius: 16px;
   border: 2px solid #fff;
+  white-space: nowrap;
 }
 
 .vs-first-crown-placeholder {
-  height: 31px;
+  height: 28px;
 }
 
 .vs-fighter-card img {
-  width: 190px;
-  height: 266px;
+  width: 180px;
+  height: 252px;
   object-fit: fill;
   border-radius: 14px;
   border: 4px solid var(--ui-highlight);
 }
 
+.vs-choice-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 680px;
+}
+
+.vs-choice-buttons {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: center;
+  width: 100%;
+}
+
+.vs-choice-btn {
+  font-size: 14.5px;
+  padding: 11px 22px;
+}
+
 .vs-first-banner {
   background: rgba(255, 255, 255, 0.14);
   border: 2px solid var(--ui-highlight);
-  padding: 8px 22px;
-  border-radius: 18px;
-  font-size: 15px;
+  padding: 7px 18px;
+  border-radius: 16px;
+  font-size: 14px;
   font-weight: 900;
   color: var(--ui-highlight);
+  text-align: center;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .mulligan-overlay {
@@ -2218,23 +2257,86 @@
     height: 176px;
   }
 
+  .vs-intro-overlay {
+    padding: 10px 10px 20px;
+  }
+
   .vs-fighters-stage {
-    gap: 12px;
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+
+  .vs-player-name {
+    font-size: 12px;
+    max-width: 94px;
+  }
+
+  .vs-leader-name {
+    font-size: 10px;
+    max-width: 96px;
+  }
+
+  .vs-first-crown {
+    font-size: 9.5px;
+    padding: 2px 7px;
+  }
+
+  .vs-first-crown-placeholder {
+    height: 22px;
   }
 
   .vs-fighter-card img {
-    width: 112px;
-    height: 157px;
+    width: 78px;
+    height: 109px;
+    border-width: 2.5px;
+    border-radius: 10px;
   }
 
   .spin-wheel-arena {
-    width: 140px;
-    height: 140px;
+    width: 106px;
+    height: 106px;
   }
 
   .spin-wheel-disc {
-    width: 130px;
-    height: 130px;
+    width: 98px;
+    height: 98px;
+    border-width: 3px;
+  }
+
+  .wheel-slice-label {
+    font-size: 8.5px;
+    width: 58px;
+  }
+
+  .wheel-slice-label.slice-p0 {
+    right: 3px;
+  }
+
+  .wheel-slice-label.slice-p1 {
+    left: 3px;
+  }
+
+  .spin-wheel-hub {
+    width: 32px;
+    height: 32px;
+    font-size: 11px;
+    border-width: 2px;
+  }
+
+  .vs-first-banner {
+    font-size: 12px;
+    padding: 6px 12px;
+  }
+
+  .vs-choice-buttons {
+    gap: 8px;
+  }
+
+  .vs-choice-btn {
+    font-size: 12.5px;
+    padding: 9px 14px;
+    width: 100%;
+    max-width: 320px;
   }
 
   .hand-choice-modal,
