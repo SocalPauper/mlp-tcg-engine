@@ -73,7 +73,7 @@
 }
 
 /* ========================================================================= */
-/* DESKTOP SIDEBAR + PLAYMAT PLAYMAT LAYOUT                                  */
+/* DESKTOP SIDEBAR + PLAYMAT LAYOUT                                          */
 /* ========================================================================= */
 
 .desktop-three-col-tabletop {
@@ -305,12 +305,12 @@
 .sidebar-log-entry.cat-CLASH { border-left-color: #fb7185; }
 .sidebar-log-entry.cat-PLAY { border-left-color: #38bdf8; }
 
-/* PLAYFIELD (MIRRORED OPPONENT TOP + TIMELINE + SELF PLAYMAT + HAND) */
+/* PLAYFIELD (KAYOU MIRRORED LANES AROUND CENTER + STORY/SCENES/DECKS) */
 .col23-playfield-wrapper {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 6px;
+  gap: 5px;
   min-height: 0;
   min-width: 0;
   height: 100%;
@@ -321,11 +321,11 @@
   min-height: 0;
   min-width: 0;
   border-radius: 15px;
-  padding: 6px 10px 8px;
+  padding: 5px 10px 6px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 5px;
+  gap: 4px;
   position: relative;
   overflow: hidden;
 }
@@ -367,11 +367,11 @@
 }
 
 .playmat-zone-band.lanes-band {
-  flex: 1.15;
+  flex: 1.25;
 }
 
 .playmat-zone-band.middle-band {
-  flex: 0.95;
+  flex: 0.9;
 }
 
 .playmat-zone-band.scenes-band {
@@ -452,6 +452,7 @@
 .story-stage-box {
   width: 100%;
   aspect-ratio: 3.5 / 2.5;
+  max-height: 76px;
   border-radius: 7px;
   border: 2px solid var(--ui-border);
   position: relative;
@@ -519,9 +520,9 @@
 }
 
 .side-portrait-zone {
-  height: 86%;
-  max-height: 92px;
-  min-height: 54px;
+  height: 100%;
+  max-height: 86px;
+  min-height: 52px;
   aspect-ratio: 2.5 / 3.5;
   width: auto;
   border: 2px solid var(--ui-border);
@@ -544,7 +545,7 @@
 
 .zone-caption {
   position: absolute;
-  bottom: -12px;
+  bottom: -11px;
   font-size: 8.5px;
   font-weight: 900;
   color: var(--ui-text-muted);
@@ -564,9 +565,9 @@
 .scene-area-tray {
   flex: 1;
   min-width: 0;
-  height: 92%;
-  max-height: 96px;
-  min-height: 54px;
+  height: 100%;
+  max-height: 86px;
+  min-height: 52px;
   border: 2px dashed var(--ui-border);
   border-radius: 10px;
   background: var(--ui-surface-bg);
@@ -576,10 +577,11 @@
   gap: 6px;
   overflow-x: auto;
   overflow-y: hidden;
+  box-sizing: border-box;
 }
 
 .scene-card-slot {
-  height: 92%;
+  height: 90%;
   aspect-ratio: 2.5 / 3.5;
   width: auto;
   flex-shrink: 0;
@@ -626,13 +628,14 @@
   flex: 1;
   min-height: 0;
   min-width: 0;
-  padding: 3px 8px;
+  padding: 4px 8px;
   border-radius: 12px;
   position: relative;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   transition: box-shadow 0.2s ease, border-color 0.2s ease;
+  box-sizing: border-box;
 }
 
 .lane-strip-band.event-drop-active {
@@ -659,13 +662,13 @@
   min-height: 0;
   min-width: 0;
   width: 100%;
-  padding: 12px 4px 2px;
+  padding: 14px 4px 8px;
   box-sizing: border-box;
 }
 
 .adventure-slot {
-  height: 94%;
-  max-height: 100%;
+  height: 100%;
+  max-height: 132px;
   max-width: calc((100% - 28px) / 3);
   aspect-ratio: 2.5 / 3.5;
   width: auto;
@@ -715,7 +718,7 @@
   background: linear-gradient(135deg, var(--ui-panel-bg) 0%, var(--ui-surface-bg) 100%);
   color: var(--ui-text);
   border-radius: 14px;
-  padding: 7px 14px;
+  padding: 6px 14px;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -1386,14 +1389,14 @@
 
 .total-power-above-badge {
   position: absolute;
-  top: -16px;
+  top: -15px;
   left: 50%;
   transform: translateX(-50%);
   background: linear-gradient(135deg, var(--ui-accent-secondary), var(--ui-accent));
   color: #fff;
-  font-size: 12.5px;
+  font-size: 11.5px;
   font-weight: 900;
-  padding: 1px 9px;
+  padding: 1px 8px;
   border-radius: 12px;
   border: 2px solid var(--ui-highlight);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.42);
@@ -1410,7 +1413,7 @@
 }
 
 .power-subscript-info {
-  font-size: 9.5px;
+  font-size: 9px;
   background: rgba(255, 255, 255, 0.25);
   color: var(--ui-highlight);
   padding: 0 4px;

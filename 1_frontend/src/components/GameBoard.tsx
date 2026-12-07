@@ -1724,13 +1724,13 @@ export default function GameBoard({
           }`}
         >
           {hudHeader}
-          <div className="playmat-zone-band lanes-band">{renderLaneStrip(player, true)}</div>
           <div className="playmat-zone-band middle-band">
             {renderStoryAndRetireBand(player, true, false)}
           </div>
           <div className="playmat-zone-band scenes-band">
             {renderSceneAndDecksBand(player, false, false)}
           </div>
+          <div className="playmat-zone-band lanes-band">{renderLaneStrip(player, true)}</div>
         </div>
       );
     }
@@ -1739,13 +1739,13 @@ export default function GameBoard({
       <div
         className={`playmat-player-board self-board ${isPlayersTurn ? 'is-active-turn' : ''}`}
       >
+        <div className="playmat-zone-band lanes-band">{renderLaneStrip(player, false)}</div>
         <div className="playmat-zone-band scenes-band">
           {renderSceneAndDecksBand(player, false, false)}
         </div>
         <div className="playmat-zone-band middle-band">
           {renderStoryAndRetireBand(player, false, false)}
         </div>
-        <div className="playmat-zone-band lanes-band">{renderLaneStrip(player, false)}</div>
         {hudHeader}
       </div>
     );

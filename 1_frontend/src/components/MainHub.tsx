@@ -1,6 +1,6 @@
 ﻿import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useAuth } from '../App';
-import { API_BASE_URL } from '../config';
+import { getApiBaseUrl, getWsBaseUrl } from '../config';
 import { fetchWithSWR } from '../utils/tabCache';
 import { LiveGameState } from './GameBoard';
 import { LobbySnapshot } from './MatchLobbyView';
@@ -145,6 +145,12 @@ function parseSiteUpdatesSetting(raw: unknown): SiteUpdateEntry[] {
   }
 }
 
+function formatDuration(totalSeconds: number): string {
+  const mins = Math.floor(totalSeconds / 60);
+  const secs = totalSeconds % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
 const WELCOME_CHAT_MSG: HubChatEntry = {
   id: 'welcome-celestia',
   user: 'Princess Celestia',
@@ -182,8 +188,17 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
 
   const [showQuickPlayStarterModal, setShowQuickPlayStarterModal] = useState(false);
   const [quickPlayStarterId, setQuickPlayStarterId] = useState<string>('starter-sd01');
+  const [quickPlayExtraDeckIds, setQuickPlayExtraDeckIds] = useState<string[]>([
+    'starter-sd02',
+    'starter-sd03',
+  ]);
   const [isSearchingQueue, setIsSearchingQueue] = useState(false);
   const [queueStatusText, setQueueStatusText] = useState('Searching for opponent...');
+  const [activeQueueCriteria, setActiveQueueCriteria] = useState<{
+    mode: 'Casual' | 'Ranked';
+    matchFormat: 'BO1' | 'BO3';
+  }>({ mode: 'Casual', matchFormat: 'BO1' });
+  const [queueElapsedSec, setQueueElapsedSec] = useState(0);
 
   const [privateRoomName, setPrivateRoomName] = useState('');
   const [privatePassword, setPrivatePassword] = useState('');
@@ -210,17 +225,31 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
   const activeDisplayName = user?.displayName || user?.username || playerDisplayName;
 
   useEffect(() => {
+    if (!isSearchingQueue) {
+      setQueueElapsedSec(0);
+      return;
+    }
+    const startMs = Date.now();
+    setQueueElapsedSec(0);
+    const interval = setInterval(() => {
+      setQueueElapsedSec(Math.floor((Date.now() - startMs) / 1000));
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [isSearchingQueue]);
+
+  useEffect(() => {
     if (sessionStorage.getItem('mlp_visit_recorded')) return;
     sessionStorage.setItem('mlp_visit_recorded', '1');
-    fetch(`${API_BASE_URL}/api/admin/visit`, { method: 'POST' }).catch(() => {});
+    fetch(`${getApiBaseUrl()}/api/admin/visit`, { method: 'POST' }).catch(() => {});
   }, []);
 
   const loadSettingsAndAnnouncement = useCallback(async (forceRefresh = false) => {
+    const apiBase = getApiBaseUrl();
     try {
       const data = await fetchWithSWR<any>(
-        'media:settings',
+        `media:settings:${apiBase}`,
         async () => {
-          const res = await fetch(`${API_BASE_URL}/api/media/settings`);
+          const res = await fetch(`${apiBase}/api/media/settings`);
           return res.ok ? res.json() : null;
         },
         { maxAgeMs: 25_000, forceRefresh }
@@ -250,13 +279,14 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
 
   const loadHubChat = useCallback(async () => {
     if (!canChat) return;
+    const apiBase = getApiBaseUrl();
     const token = localStorage.getItem('token');
     const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
 
     try {
-      let res = await fetch(`${API_BASE_URL}/api/admin/chat/feed?channel=HUB`, { headers });
+      let res = await fetch(`${apiBase}/api/admin/chat/feed?channel=HUB`, { headers });
       if (!res.ok) {
-        res = await fetch(`${API_BASE_URL}/api/admin/chat-messages?channel=HUB`, { headers });
+        res = await fetch(`${apiBase}/api/admin/chat-messages?channel=HUB`, { headers });
       }
       if (!res.ok) return;
       const data = await res.json();
@@ -320,12 +350,13 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
   };
 
   useEffect(() => {
+    const apiBase = getApiBaseUrl();
     const token = localStorage.getItem('token');
     Promise.all([
       fetchWithSWR<any[]>(
-        `decks:list:${token ? 'auth' : 'guest'}`,
+        `decks:list:${apiBase}:${token ? 'auth' : 'guest'}`,
         async () => {
-          const res = await fetch(`${API_BASE_URL}/api/decks`, {
+          const res = await fetch(`${apiBase}/api/decks`, {
             headers: token ? { Authorization: `Bearer ${token}` } : {},
           });
           return res.ok ? res.json() : [];
@@ -333,9 +364,9 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
         { maxAgeMs: 20_000 }
       ),
       fetchWithSWR<any[]>(
-        'cards:all',
+        `cards:all:${apiBase}`,
         async () => {
-          const res = await fetch(`${API_BASE_URL}/api/cards`);
+          const res = await fetch(`${apiBase}/api/cards`);
           return res.ok ? res.json() : [];
         },
         { maxAgeMs: 300_000 }
@@ -404,12 +435,20 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
     const base = deckboxIds.includes(selectedDeck)
       ? deckboxIds
       : [selectedDeck, ...deckboxIds];
-    return matchFormat === 'BO3' ? base.slice(0, MAX_DECKBOX_SLOTS) : [selectedDeck];
-  }, [deckboxIds, selectedDeck, matchFormat]);
+    return matchFormat === 'BO3' || matchMode === 'Casual'
+      ? base.slice(0, MAX_DECKBOX_SLOTS)
+      : [selectedDeck];
+  }, [deckboxIds, selectedDeck, matchFormat, matchMode]);
 
-  const ensureThreeBo3Decks = useCallback(
-    (formatToCheck: 'BO1' | 'BO3', boxToCheck: string[], reasonMessage: string) => {
-      if (formatToCheck === 'BO3' && boxToCheck.length < MAX_DECKBOX_SLOTS) {
+  const ensureThreeDecksRequired = useCallback(
+    (
+      modeToCheck: 'Casual' | 'Ranked',
+      formatToCheck: 'BO1' | 'BO3',
+      boxToCheck: string[],
+      reasonMessage: string
+    ) => {
+      const requiresThree = formatToCheck === 'BO3' || modeToCheck === 'Casual';
+      if (requiresThree && boxToCheck.length < MAX_DECKBOX_SLOTS) {
         setDeckboxNotice(reasonMessage);
         setShowDeckPickerModal(true);
         return false;
@@ -421,7 +460,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
 
   const connectHubSocket = useCallback(() => {
     handoffToMatchRef.current = false;
-    const wsUrl = API_BASE_URL.replace(/^http/, 'ws');
+    const wsUrl = getWsBaseUrl();
     const socket = new WebSocket(wsUrl);
     wsRef.current = socket;
 
@@ -438,7 +477,10 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
             data.rooms.filter((r: LobbyRoom) => !blocked.has(String(r.code || '').toUpperCase()))
           );
         } else if (data.type === 'QUEUED') {
-          setQueueStatusText(data.message || 'Waiting for opponent...');
+          setQueueStatusText(
+            data.message ||
+              `Waiting for a ${data.mode || activeQueueCriteria.mode} (${data.matchFormat || activeQueueCriteria.matchFormat}) opponent...`
+          );
         } else if (data.type === 'QUEUE_CANCELLED') {
           setIsSearchingQueue(false);
         } else if (data.type === 'PASSWORD_REQUIRED' && data.roomCode) {
@@ -481,7 +523,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
     };
 
     return socket;
-  }, [onMatchJoined]);
+  }, [onMatchJoined, activeQueueCriteria.mode, activeQueueCriteria.matchFormat]);
 
   useEffect(() => {
     const socket = connectHubSocket();
@@ -518,11 +560,16 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
     formatToUse: 'BO1' | 'BO3' = matchFormat,
     boxIdsToUse: string[] = activeDeckboxIds
   ) => {
+    const normalizedBox = Array.from(new Set([deckIdToUse, ...boxIdsToUse])).slice(
+      0,
+      MAX_DECKBOX_SLOTS
+    );
     if (
-      !ensureThreeBo3Decks(
+      !ensureThreeDecksRequired(
+        modeToUse,
         formatToUse,
-        boxIdsToUse,
-        'Best-of-3 matches require 3 decks selected in your Deckbox. Pack your 3 decks below first!'
+        normalizedBox,
+        'Casual and Best-of-3 matches require 3 decks in your Deckbox. Select 3 decks first!'
       )
     ) {
       return;
@@ -536,14 +583,16 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
       return;
     }
     const token = localStorage.getItem('token') || undefined;
+    setActiveQueueCriteria({ mode: modeToUse, matchFormat: formatToUse });
+    setQueueElapsedSec(0);
     setIsSearchingQueue(true);
-    setQueueStatusText(`Joining ${modeToUse} (${formatToUse}) queue...`);
+    setQueueStatusText(`Matching ${modeToUse} • ${formatToUse} queue only...`);
     wsRef.current.send(
       JSON.stringify({
         type: 'QUICK_PLAY',
         token,
         deckId: deckIdToUse,
-        deckboxIds: formatToUse === 'BO3' ? boxIdsToUse : [deckIdToUse],
+        deckboxIds: normalizedBox,
         matchFormat: formatToUse,
         mode: modeToUse,
         username: activeDisplayName,
@@ -562,10 +611,11 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
   const handleCreatePrivateMatch = (e: React.FormEvent) => {
     e.preventDefault();
     if (
-      !ensureThreeBo3Decks(
+      !ensureThreeDecksRequired(
+        matchMode,
         matchFormat,
         activeDeckboxIds,
-        'Best-of-3 matches require 3 decks selected in your Deckbox. Pack your 3 decks below first!'
+        'Casual and Best-of-3 lobbies require 3 decks in your Deckbox. Select 3 decks first!'
       )
     ) {
       return;
@@ -624,11 +674,11 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
   const executeRoomAction = (room: LobbyRoom, action: 'JOIN' | 'SPECTATE', suppliedPass = '') => {
     if (
       action === 'JOIN' &&
-      room.matchFormat === 'BO3' &&
-      !ensureThreeBo3Decks(
-        'BO3',
+      !ensureThreeDecksRequired(
+        room.mode || 'Casual',
+        room.matchFormat || 'BO1',
         activeDeckboxIds,
-        'This match is Best-of-3 (BO3). Please select 3 decks in your Deckbox first before joining!'
+        'This match requires 3 decks in your Deckbox before joining. Please select 3 decks first!'
       )
     ) {
       return;
@@ -712,7 +762,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
       return;
     }
 
-    const wsUrl = API_BASE_URL.replace(/^http/, 'ws');
+    const wsUrl = getWsBaseUrl();
     const tempSocket = new WebSocket(wsUrl);
     tempSocket.onopen = () => {
       sendAdminDestroyPayload(tempSocket, code);
@@ -729,12 +779,13 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
     const trimmed = inputMsg.trim();
     if (!canChat || !trimmed) return;
 
+    const apiBase = getApiBaseUrl();
     const senderName = user?.displayName || user?.username || 'You';
     setInputMsg('');
 
     try {
       const token = localStorage.getItem('token');
-      const res = await fetch(`${API_BASE_URL}/api/admin/chat-messages`, {
+      const res = await fetch(`${apiBase}/api/admin/chat-messages`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -768,6 +819,13 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
   };
 
   const currentDeckObj = availableDecks.find((d) => d.id === selectedDeck) || availableDecks[0];
+
+  const resolvedQuickPlayBox = React.useMemo(() => {
+    const others = quickPlayExtraDeckIds.filter((id) => id !== quickPlayStarterId);
+    const fallbackPool = starterDecks.map((d) => d.id).filter((id) => id !== quickPlayStarterId);
+    const combined = [quickPlayStarterId, ...others, ...fallbackPool];
+    return Array.from(new Set(combined)).slice(0, MAX_DECKBOX_SLOTS);
+  }, [quickPlayStarterId, quickPlayExtraDeckIds, starterDecks]);
 
   return (
     <div
@@ -814,16 +872,27 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
                       type="radio"
                       name="matchMode"
                       checked={matchMode === 'Casual'}
-                      onChange={() => setMatchMode('Casual')}
+                      onChange={() => {
+                        setMatchMode('Casual');
+                        if (deckboxIds.length < MAX_DECKBOX_SLOTS) {
+                          setDeckboxNotice(
+                            'Casual matches require 3 decks in your Deckbox. Pick 3 decks to continue.'
+                          );
+                          setShowDeckPickerModal(true);
+                        }
+                      }}
                     />
-                    Casual
+                    Casual (3 Decks Required)
                   </label>
                   <label className={`mode-radio-label ${matchMode === 'Ranked' ? 'active' : ''}`}>
                     <input
                       type="radio"
                       name="matchMode"
                       checked={matchMode === 'Ranked'}
-                      onChange={() => setMatchMode('Ranked')}
+                      onChange={() => {
+                        setMatchMode('Ranked');
+                        if (matchFormat !== 'BO3') setDeckboxNotice(null);
+                      }}
                     />
                     Ranked (5 Placement Seeding)
                   </label>
@@ -834,7 +903,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
                       checked={matchFormat === 'BO1'}
                       onChange={() => {
                         setMatchFormat('BO1');
-                        setDeckboxNotice(null);
+                        if (matchMode !== 'Casual') setDeckboxNotice(null);
                       }}
                     />
                     ⚡ Best of 1 (BO1)
@@ -869,7 +938,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
                     textTransform: 'uppercase',
                   }}
                 >
-                  {matchFormat === 'BO3'
+                  {matchFormat === 'BO3' || matchMode === 'Casual'
                     ? `Deckbox Loadout (${activeDeckboxIds.length}/${MAX_DECKBOX_SLOTS} Decks)`
                     : 'Active Deck'}
                 </span>
@@ -880,9 +949,9 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
                       {currentDeckObj?.element}
                     </span>
                   </div>
-                  {matchFormat === 'BO3' && (
+                  {(matchFormat === 'BO3' || matchMode === 'Casual') && (
                     <div style={{ fontSize: '11.5px', color: '#fbcfe8' }}>
-                      Box:{' '}
+                      Box ({activeDeckboxIds.length}/{MAX_DECKBOX_SLOTS}):{' '}
                       {activeDeckboxIds
                         .map((id) => availableDecks.find((d) => d.id === id)?.name || id)
                         .join(' • ')}
@@ -896,7 +965,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
                       setShowDeckPickerModal(true);
                     }}
                   >
-                    🃏 {matchFormat === 'BO3' ? 'Manage 3-Deck Box' : 'Choose Deck'} ({availableDecks.length})
+                    🃏 {matchFormat === 'BO3' || matchMode === 'Casual' ? 'Manage 3-Deck Box' : 'Choose Deck'} ({availableDecks.length})
                   </button>
                 </div>
               </div>
@@ -913,10 +982,10 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
 
           <div className="cloud-panel quick-play-module">
             <h3 style={{ marginBottom: '6px', color: '#fffdf7' }}>
-              ⚡ Quick Play (Starter Decks Only)
+              ⚡ Quick Play (3-Deck Starter Box)
             </h3>
             <p style={{ fontSize: '13.5px', color: '#fce7f3', marginBottom: '16px', maxWidth: '520px' }}>
-              Pick one of the six Mane 6 starter decks and jump straight into a balanced casual duel!
+              Select your lead starter deck plus 2 backup starter decks (3 decks total) and jump into a casual duel!
             </p>
             <button
               type="button"
@@ -924,7 +993,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
               style={{ maxWidth: '300px', padding: '12px 26px', fontSize: '15px' }}
               onClick={() => setShowQuickPlayStarterModal(true)}
             >
-              🚀 Quick Play (Pick Starter)
+              🚀 Quick Play (Pick 3 Starters)
             </button>
           </div>
 
@@ -1005,7 +1074,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
                           </span>
                         </span>
                         <span className="live-room-sub">
-                          Host: {room.host} • {room.mode} • {room.matchFormat || 'BO1'} • {room.playerCount}/2 Players • {room.status}
+                          Host: {room.host} • {room.mode} • <strong>{room.matchFormat || 'BO1'}</strong> • {room.playerCount}/2 Players • {room.status}
                         </span>
                       </div>
 
@@ -1191,7 +1260,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
         >
           <div className="hub-picker-modal" onClick={(e) => e.stopPropagation()}>
             <h3 style={{ margin: '0 0 6px', color: '#ffd700', fontFamily: 'Nunito, sans-serif', fontWeight: 900, fontSize: '20px' }}>
-              🃏 {matchFormat === 'BO3' ? 'Pack Your 3-Deck Box' : 'Select Your Active Deck'}
+              🃏 {matchFormat === 'BO3' || matchMode === 'Casual' ? 'Pack Your 3-Deck Box' : 'Select Your Active Deck'}
             </h3>
             {deckboxNotice && (
               <div
@@ -1210,8 +1279,8 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
               </div>
             )}
             <p style={{ margin: 0, fontSize: '13px', color: '#fbcfe8' }}>
-              {matchFormat === 'BO3'
-                ? `Click a card to set your Lead/Game 1 deck, or use "+ Box" to pack up to ${MAX_DECKBOX_SLOTS} decks for between-game swaps:`
+              {matchFormat === 'BO3' || matchMode === 'Casual'
+                ? `Click a card to set your Lead deck, or use "+ Box" to pack ${MAX_DECKBOX_SLOTS} decks for your match:`
                 : 'Choose any of your built decks or official starter decks for matchmaking and private rooms:'}
             </p>
 
@@ -1225,7 +1294,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
                     className={`hub-deck-option ${isLead || inBox ? 'selected' : ''}`}
                     onClick={() => {
                       setSelectedDeck(deck.id);
-                      if (matchFormat !== 'BO3') {
+                      if (matchFormat !== 'BO3' && matchMode !== 'Casual') {
                         setDeckboxNotice(null);
                         setShowDeckPickerModal(false);
                       }
@@ -1246,7 +1315,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
                     <span style={{ fontSize: '11px', color: '#ffd700', fontWeight: 800 }}>
                       {deck.element} {deck.is_starter ? '• Starter' : '• Custom'}
                     </span>
-                    {matchFormat === 'BO3' && (
+                    {(matchFormat === 'BO3' || matchMode === 'Casual') && (
                       <button
                         type="button"
                         className="mlp-cloud-btn secondary small-pill"
@@ -1271,7 +1340,9 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
                 setShowDeckPickerModal(false);
               }}
             >
-              {matchFormat === 'BO3' ? `Done (${activeDeckboxIds.length}/${MAX_DECKBOX_SLOTS} Packed)` : 'Close'}
+              {matchFormat === 'BO3' || matchMode === 'Casual'
+                ? `Done (${activeDeckboxIds.length}/${MAX_DECKBOX_SLOTS} Packed)`
+                : 'Close'}
             </button>
           </div>
         </div>
@@ -1281,36 +1352,56 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
         <div className="hub-modal-backdrop" onClick={() => setShowQuickPlayStarterModal(false)}>
           <div className="hub-picker-modal" onClick={(e) => e.stopPropagation()}>
             <h3 style={{ margin: '0 0 6px', color: '#ffd700', fontFamily: 'Nunito, sans-serif', fontWeight: 900, fontSize: '20px' }}>
-              ⚡ Quick Play — Choose Your Starter Deck
+              ⚡ Quick Play — Choose 3 Starter Decks
             </h3>
             <p style={{ margin: 0, fontSize: '13px', color: '#fbcfe8' }}>
-              Select which Mane 6 starter deck you want to pilot before entering the queue:
+              Click a starter for your Lead deck ({resolvedQuickPlayBox.length}/{MAX_DECKBOX_SLOTS} decks selected):
             </p>
 
             <div className="hub-picker-grid">
-              {starterDecks.map((starter) => (
-                <div
-                  key={starter.id}
-                  className={`hub-deck-option ${quickPlayStarterId === starter.id ? 'selected' : ''}`}
-                  onClick={() => setQuickPlayStarterId(starter.id)}
-                >
-                  <img
-                    src={
-                      starter.mane_image_url ||
-                      'https://pub-7c3c4a1adbf240ddbb5c65941361f846.r2.dev/cards/CardBack.webp'
-                    }
-                    alt={starter.name}
-                    onError={(e) => {
-                      (e.currentTarget as HTMLImageElement).src =
-                        'https://pub-7c3c4a1adbf240ddbb5c65941361f846.r2.dev/cards/CardBack.webp';
-                    }}
-                  />
-                  <strong style={{ fontSize: '13px', color: '#fffdf7' }}>{starter.name}</strong>
-                  <span style={{ fontSize: '11px', color: '#ffd700', fontWeight: 800 }}>
-                    {starter.element}
-                  </span>
-                </div>
-              ))}
+              {starterDecks.map((starter) => {
+                const isLead = quickPlayStarterId === starter.id;
+                const isIncluded = resolvedQuickPlayBox.includes(starter.id);
+                return (
+                  <div
+                    key={starter.id}
+                    className={`hub-deck-option ${isLead || isIncluded ? 'selected' : ''}`}
+                    onClick={() => setQuickPlayStarterId(starter.id)}
+                  >
+                    <img
+                      src={
+                        starter.mane_image_url ||
+                        'https://pub-7c3c4a1adbf240ddbb5c65941361f846.r2.dev/cards/CardBack.webp'
+                      }
+                      alt={starter.name}
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).src =
+                          'https://pub-7c3c4a1adbf240ddbb5c65941361f846.r2.dev/cards/CardBack.webp';
+                      }}
+                    />
+                    <strong style={{ fontSize: '13px', color: '#fffdf7' }}>{starter.name}</strong>
+                    <span style={{ fontSize: '11px', color: '#ffd700', fontWeight: 800 }}>
+                      {starter.element} {isLead ? '• Lead' : isIncluded ? '• Box Deck' : ''}
+                    </span>
+                    <button
+                      type="button"
+                      className="mlp-cloud-btn secondary small-pill"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (isLead) return;
+                        setQuickPlayExtraDeckIds((prev) => {
+                          if (prev.includes(starter.id)) {
+                            return prev.filter((id) => id !== starter.id);
+                          }
+                          return [...prev.slice(-(MAX_DECKBOX_SLOTS - 2)), starter.id];
+                        });
+                      }}
+                    >
+                      {isLead ? '★ Lead' : isIncluded ? '✓ Selected' : '+ Select'}
+                    </button>
+                  </div>
+                );
+              })}
             </div>
 
             <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
@@ -1327,10 +1418,12 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
                 style={{ width: 'auto', padding: '11px 28px', fontSize: '14.5px' }}
                 onClick={() => {
                   setShowQuickPlayStarterModal(false);
-                  queueWithDeck(quickPlayStarterId, 'Casual', matchFormat, [quickPlayStarterId]);
+                  setSelectedDeck(quickPlayStarterId);
+                  setDeckboxIds(resolvedQuickPlayBox);
+                  queueWithDeck(quickPlayStarterId, 'Casual', matchFormat, resolvedQuickPlayBox);
                 }}
               >
-                🚀 Launch Quick Play!
+                🚀 Launch Quick Play ({resolvedQuickPlayBox.length}/3 Decks)
               </button>
             </div>
           </div>
@@ -1394,6 +1487,16 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
             <h3 style={{ color: '#ffd700', marginBottom: '8px', justifyContent: 'center' }}>
               Matchmaking in Progress
             </h3>
+            <div
+              style={{
+                fontSize: '18px',
+                fontWeight: 900,
+                color: '#fde047',
+                marginBottom: '8px',
+              }}
+            >
+              ⏱️ {formatDuration(queueElapsedSec)} • {activeQueueCriteria.mode} ({activeQueueCriteria.matchFormat})
+            </div>
             <p style={{ fontSize: '14px', color: '#e9d5ff', marginBottom: '20px' }}>
               {queueStatusText}
             </p>
