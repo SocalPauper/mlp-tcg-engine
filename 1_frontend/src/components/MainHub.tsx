@@ -198,6 +198,8 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
     mode: 'Casual' | 'Ranked';
     matchFormat: 'BO1' | 'BO3';
   }>({ mode: 'Casual', matchFormat: 'BO1' });
+  const activeQueueCriteriaRef = useRef(activeQueueCriteria);
+  activeQueueCriteriaRef.current = activeQueueCriteria;
   const [queueElapsedSec, setQueueElapsedSec] = useState(0);
 
   const [privateRoomName, setPrivateRoomName] = useState('');
@@ -471,6 +473,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
     socket.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
+        const crit = activeQueueCriteriaRef.current;
         if (data.type === 'ROOMS_LIST' && Array.isArray(data.rooms)) {
           const blocked = destroyedRoomCodesRef.current;
           setLiveRooms(
@@ -479,7 +482,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
         } else if (data.type === 'QUEUED') {
           setQueueStatusText(
             data.message ||
-              `Waiting for a ${data.mode || activeQueueCriteria.mode} (${data.matchFormat || activeQueueCriteria.matchFormat}) opponent...`
+              `Waiting for a ${data.mode || crit.mode} (${data.matchFormat || crit.matchFormat}) opponent...`
           );
         } else if (data.type === 'QUEUE_CANCELLED') {
           setIsSearchingQueue(false);
@@ -523,7 +526,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
     };
 
     return socket;
-  }, [onMatchJoined, activeQueueCriteria.mode, activeQueueCriteria.matchFormat]);
+  }, [onMatchJoined]);
 
   useEffect(() => {
     const socket = connectHubSocket();
