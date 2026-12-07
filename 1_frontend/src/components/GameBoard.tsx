@@ -681,7 +681,11 @@ export default function GameBoard({
     detectMobilePhoneViewport()
   );
   const [openMobileDrawer, setOpenMobileDrawer] = useState<'NONE' | 'TOP_OPP' | 'BOTTOM_SELF'>('NONE');
+  const [openRetireSide, setOpenRetireSide] = useState<'NONE' | 'LEFT_OPP' | 'RIGHT_SELF'>('NONE');
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
+
+  const trayDragStartYRef = useRef<number | null>(null);
+  const trayDragTargetRef = useRef<'TOP_OPP' | 'BOTTOM_SELF' | null>(null);
 
   const [wheelAngle, setWheelAngle] = useState<number>(0);
   const [wheelSettled, setWheelSettled] = useState<boolean>(false);
@@ -714,15 +718,18 @@ export default function GameBoard({
   const oppSeat: '0' | '1' = mySeat === '0' ? '1' : '0';
   const isSpectator = seat === 'spectator';
 
-  const flushQueuedActions = useCallback((socket: WebSocket) => {
-    if (socket.readyState !== WebSocket.OPEN || isSpectator) return;
-    while (queuedActionsRef.current.length > 0) {
-      const next = queuedActionsRef.current.shift();
-      if (next) {
-        socket.send(JSON.stringify({ type: 'GAME_ACTION', action: next.action, payload: next.payload }));
+  const flushQueuedActions = useCallback(
+    (socket: WebSocket) => {
+      if (socket.readyState !== WebSocket.OPEN || isSpectator) return;
+      while (queuedActionsRef.current.length > 0) {
+        const next = queuedActionsRef.current.shift();
+        if (next) {
+          socket.send(JSON.stringify({ type: 'GAME_ACTION', action: next.action, payload: next.payload }));
+        }
       }
-    }
-  }, [isSpectator]);
+    },
+    [isSpectator]
+  );
 
   useEffect(() => {
     activeWsRef.current = ws;
@@ -1238,6 +1245,45 @@ export default function GameBoard({
     });
   };
 
+  const handleTrayPointerDown = (
+    e: React.PointerEvent,
+    tray: 'TOP_OPP' | 'BOTTOM_SELF'
+  ) => {
+    trayDragStartYRef.current = e.clientY;
+    trayDragTargetRef.current = tray;
+  };
+
+  const handleTrayPointerMove = (e: React.PointerEvent) => {
+    if (trayDragStartYRef.current === null || !trayDragTargetRef.current) return;
+    const deltaY = e.clientY - trayDragStartYRef.current;
+    const target = trayDragTargetRef.current;
+
+    if (target === 'TOP_OPP') {
+      if (openMobileDrawer !== 'TOP_OPP' && deltaY > 24) {
+        setOpenMobileDrawer('TOP_OPP');
+        trayDragStartYRef.current = e.clientY;
+      } else if (openMobileDrawer === 'TOP_OPP' && deltaY < -24) {
+        setOpenMobileDrawer('NONE');
+        trayDragStartYRef.current = null;
+        trayDragTargetRef.current = null;
+      }
+    } else if (target === 'BOTTOM_SELF') {
+      if (openMobileDrawer !== 'BOTTOM_SELF' && deltaY < -24) {
+        setOpenMobileDrawer('BOTTOM_SELF');
+        trayDragStartYRef.current = e.clientY;
+      } else if (openMobileDrawer === 'BOTTOM_SELF' && deltaY > 24) {
+        setOpenMobileDrawer('NONE');
+        trayDragStartYRef.current = null;
+        trayDragTargetRef.current = null;
+      }
+    }
+  };
+
+  const handleTrayPointerUp = () => {
+    trayDragStartYRef.current = null;
+    trayDragTargetRef.current = null;
+  };
+
   const showInspireModalForMe =
     !isSpectator &&
     gameState.phase === 'CONTACT_INSPIRE' &&
@@ -1617,21 +1663,28 @@ export default function GameBoard({
     );
   };
 
-  const renderStoryAndRetireBand = (player: PlayerState, isOpponent: boolean, inDrawer = false) => {
+  const renderStoryAndRetireBand = (
+    player: PlayerState,
+    isOpponent: boolean,
+    inDrawer = false,
+    hideManeInTray = false
+  ) => {
     return (
       <div className="mid-story-retire-row">
-        <div
-          className="side-portrait-zone"
-          title={`${player.displayName}'s Main Character`}
-          onClick={() => inDrawer && player.leader && setInspectedCard(player.leader)}
-          onContextMenu={(e) => handleContextMenu(e, player.leader)}
-        >
-          <img
-            src={player.leader?.imageUrl || CARD_BACK_URL}
-            alt={player.leader?.name || 'Main Character'}
-          />
-          <span className="zone-caption">Mane</span>
-        </div>
+        {!hideManeInTray && (
+          <div
+            className="side-portrait-zone"
+            title={`${player.displayName}'s Main Character`}
+            onClick={() => inDrawer && player.leader && setInspectedCard(player.leader)}
+            onContextMenu={(e) => handleContextMenu(e, player.leader)}
+          >
+            <img
+              src={player.leader?.imageUrl || CARD_BACK_URL}
+              alt={player.leader?.name || 'Main Character'}
+            />
+            <span className="zone-caption">Mane</span>
+          </div>
+        )}
 
         <div className="story-four-strip">
           {player.storyStages.map((st) => {
@@ -1692,28 +1745,30 @@ export default function GameBoard({
           })}
         </div>
 
-        <div
-          className="side-portrait-zone retirement-pile-zone"
-          title="Click or Right-Click to view Retirement Area"
-          onClick={() => openRetirementModal(player)}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            openRetirementModal(player);
-          }}
-        >
-          {player.retirement.length > 0 ? (
-            <>
-              <img
-                src={player.retirement[player.retirement.length - 1].imageUrl}
-                alt="Retirement Area Top"
-              />
-              <span className="retirement-inspect-pill">🔍 View</span>
-            </>
-          ) : (
-            <span className="slot-empty-label">Empty</span>
-          )}
-          <span className="zone-caption">Retire ({player.retirement.length})</span>
-        </div>
+        {!hideManeInTray && (
+          <div
+            className="side-portrait-zone retirement-pile-zone"
+            title="Click or Right-Click to view Retirement Area"
+            onClick={() => openRetirementModal(player)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              openRetirementModal(player);
+            }}
+          >
+            {player.retirement.length > 0 ? (
+              <>
+                <img
+                  src={player.retirement[player.retirement.length - 1].imageUrl}
+                  alt="Retirement Area Top"
+                />
+                <span className="retirement-inspect-pill">🔍 View</span>
+              </>
+            ) : (
+              <span className="slot-empty-label">Empty</span>
+            )}
+            <span className="zone-caption">Retire ({player.retirement.length})</span>
+          </div>
+        )}
       </div>
     );
   };
@@ -1850,46 +1905,95 @@ export default function GameBoard({
     );
   };
 
-  const renderMobileDrawerContents = (player: PlayerState, isOpponent: boolean) => {
+  const renderMobileTrayContents = (player: PlayerState, isOpponent: boolean) => {
     const readyHarmony = player.sceneArea.filter((s) => !s.isExhausted).length;
     return (
       <>
         <div className="mobile-drawer-focus-row">
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
             <strong style={{ fontSize: '12px' }}>
-              {isOpponent ? `👑 ${player.displayName}` : `✨ ${player.displayName}`}
+              {isOpponent ? `👑 Rival: ${player.displayName}` : `✨ You: ${player.displayName}`}
             </strong>
             <span className="mobile-mini-stat">📖 {player.storyProgress}/4</span>
             <span className="mobile-mini-stat">
               🌈 {readyHarmony}/{player.sceneArea.length}
             </span>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <button
-              type="button"
-              className="mobile-retire-pill-btn"
-              onClick={() => openRetirementModal(player)}
-            >
-              🪦 Retire ({player.retirement.length})
-            </button>
+          <button
+            type="button"
+            className="action-bar-btn secondary"
+            style={{ padding: '2px 8px', fontSize: '10.5px' }}
+            onClick={() => setOpenMobileDrawer('NONE')}
+          >
+            ✕
+          </button>
+        </div>
+
+        <div className="mobile-tray-content-row">
+          {renderStoryAndRetireBand(player, isOpponent, true, true)}
+          {renderSceneAndDecksBand(player, true, true)}
+        </div>
+      </>
+    );
+  };
+
+  const renderRetirementSideDrawer = (
+    player: PlayerState,
+    sideClass: 'left-drawer' | 'right-drawer',
+    ownerLabel: string,
+    isOpen: boolean
+  ) => {
+    const reversedCards = [...player.retirement].reverse();
+    return (
+      <div className={`retire-side-drawer ${sideClass} ${isOpen ? 'open' : ''}`}>
+        <div className="retire-drawer-owner-banner">
+          <div style={{ display: 'flex', flexDirection: 'column' }}>
+            <span className="retire-drawer-owner-tag">{ownerLabel}</span>
+            <strong style={{ fontSize: '12.5px' }}>
+              {player.displayName} ({player.retirement.length})
+            </strong>
+          </div>
+          <div style={{ display: 'flex', gap: '4px' }}>
+            {player.retirement.length > 0 && (
+              <button
+                type="button"
+                className="action-bar-btn secondary"
+                style={{ padding: '3px 7px', fontSize: '10px' }}
+                onClick={() => openRetirementModal(player)}
+              >
+                Grid
+              </button>
+            )}
             <button
               type="button"
               className="action-bar-btn secondary"
-              style={{ padding: '3px 9px', fontSize: '11px' }}
-              onClick={() => setOpenMobileDrawer('NONE')}
+              style={{ padding: '3px 8px', fontSize: '10.5px' }}
+              onClick={() => setOpenRetireSide('NONE')}
             >
               ✕
             </button>
           </div>
         </div>
 
-        <div style={{ flex: 1, minHeight: 74 }}>
-          {renderStoryAndRetireBand(player, isOpponent, true)}
-        </div>
-        <div style={{ flex: 1, minHeight: 74 }}>
-          {renderSceneAndDecksBand(player, true, true)}
-        </div>
-      </>
+        {reversedCards.length === 0 ? (
+          <div style={{ textAlign: 'center', color: '#e9d5ff', fontSize: '12px', padding: '16px 6px' }}>
+            No retired cards for {player.displayName} yet.
+          </div>
+        ) : (
+          <div className="retire-drawer-cards-list">
+            {reversedCards.map((card, idx) => (
+              <div
+                key={`${card.id}-${idx}`}
+                className={`retire-drawer-mini-card ${getCardFoilClass(card)}`}
+                onClick={() => setInspectedCard(card)}
+              >
+                <img src={card.imageUrl || CARD_BACK_URL} alt={card.name} />
+                <span className="retirement-card-name">{card.name}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     );
   };
 
@@ -2995,6 +3099,40 @@ export default function GameBoard({
 
       {isOneHandMobile ? (
         <div className="mobile-arena-shell">
+          <button
+            type="button"
+            className="retire-edge-tab left-tab"
+            onClick={() =>
+              setOpenRetireSide((prev) => (prev === 'LEFT_OPP' ? 'NONE' : 'LEFT_OPP'))
+            }
+          >
+            🪦 Rival ({opp.retirement.length})
+          </button>
+
+          <button
+            type="button"
+            className="retire-edge-tab right-tab"
+            onClick={() =>
+              setOpenRetireSide((prev) => (prev === 'RIGHT_SELF' ? 'NONE' : 'RIGHT_SELF'))
+            }
+          >
+            🪦 You ({me.retirement.length})
+          </button>
+
+          {renderRetirementSideDrawer(
+            opp,
+            'left-drawer',
+            `👑 Rival Retirement • ${opp.displayName}`,
+            openRetireSide === 'LEFT_OPP'
+          )}
+
+          {renderRetirementSideDrawer(
+            me,
+            'right-drawer',
+            `✨ Your Retirement • ${me.displayName}`,
+            openRetireSide === 'RIGHT_SELF'
+          )}
+
           <div className="mobile-mane-header opp">
             <div className="mobile-mane-identity">
               <img
@@ -3010,13 +3148,7 @@ export default function GameBoard({
                   <span className="mobile-mini-stat">
                     🌈 {oppOpenScenes}/{oppTotalScenes}
                   </span>
-                  <button
-                    type="button"
-                    className="mobile-retire-pill-btn"
-                    onClick={() => openRetirementModal(opp)}
-                  >
-                    🪦 {opp.retirement.length}
-                  </button>
+                  <span className="mobile-mini-stat">🪦 {opp.retirement.length}</span>
                 </div>
                 <div className={`mane-inline-bubble mobile-bubble tone-${opp.speechBubble?.tone || 'INFO'}`}>
                   💬 {opp.speechBubble?.text || 'Watching...'}
@@ -3093,13 +3225,32 @@ export default function GameBoard({
 
           <button
             type="button"
-            className="mobile-drawer-tab-top"
+            className="mobile-tray-grip-top"
+            onPointerDown={(e) => handleTrayPointerDown(e, 'TOP_OPP')}
+            onPointerMove={handleTrayPointerMove}
+            onPointerUp={handleTrayPointerUp}
             onClick={() =>
               setOpenMobileDrawer((prev) => (prev === 'TOP_OPP' ? 'NONE' : 'TOP_OPP'))
             }
           >
-            👑 Rival Scenes &amp; Story ({oppOpenScenes}/{oppTotalScenes} • 📖 {opp.storyProgress}/4)
+            ⌄ Slide Rival Tray ({oppOpenScenes}/{oppTotalScenes} • 📖 {opp.storyProgress}/4)
           </button>
+
+          <div
+            className={`mobile-slide-tray top-slide-tray ${
+              openMobileDrawer === 'TOP_OPP' ? 'open' : ''
+            }`}
+          >
+            <div
+              className="mobile-tray-handle-bar"
+              onPointerDown={(e) => handleTrayPointerDown(e, 'TOP_OPP')}
+              onPointerMove={handleTrayPointerMove}
+              onPointerUp={handleTrayPointerUp}
+            >
+              <div className="mobile-tray-drag-pill">⌃ Slide Up to Hide Rival Tray</div>
+            </div>
+            {renderMobileTrayContents(opp, true)}
+          </div>
 
           {renderLaneStrip(opp, true)}
 
@@ -3142,14 +3293,33 @@ export default function GameBoard({
 
           {renderLaneStrip(me, false)}
 
+          <div
+            className={`mobile-slide-tray bottom-slide-tray ${
+              openMobileDrawer === 'BOTTOM_SELF' ? 'open' : ''
+            }`}
+          >
+            <div
+              className="mobile-tray-handle-bar"
+              onPointerDown={(e) => handleTrayPointerDown(e, 'BOTTOM_SELF')}
+              onPointerMove={handleTrayPointerMove}
+              onPointerUp={handleTrayPointerUp}
+            >
+              <div className="mobile-tray-drag-pill">⌄ Slide Down to Hide Your Tray</div>
+            </div>
+            {renderMobileTrayContents(me, false)}
+          </div>
+
           <button
             type="button"
-            className="mobile-drawer-tab-bottom"
+            className="mobile-tray-grip-bottom"
+            onPointerDown={(e) => handleTrayPointerDown(e, 'BOTTOM_SELF')}
+            onPointerMove={handleTrayPointerMove}
+            onPointerUp={handleTrayPointerUp}
             onClick={() =>
               setOpenMobileDrawer((prev) => (prev === 'BOTTOM_SELF' ? 'NONE' : 'BOTTOM_SELF'))
             }
           >
-            ✨ Your Scenes &amp; Story ({myOpenScenes}/{myTotalScenes} • 📖 {me.storyProgress}/4)
+            ⌃ Slide Your Tray ({myOpenScenes}/{myTotalScenes} • 📖 {me.storyProgress}/4)
           </button>
 
           <div className="mobile-mane-header self">
@@ -3167,13 +3337,7 @@ export default function GameBoard({
                   <span className="mobile-mini-stat">
                     🌈 {myOpenScenes}/{myTotalScenes}
                   </span>
-                  <button
-                    type="button"
-                    className="mobile-retire-pill-btn"
-                    onClick={() => openRetirementModal(me)}
-                  >
-                    🪦 {me.retirement.length}
-                  </button>
+                  <span className="mobile-mini-stat">🪦 {me.retirement.length}</span>
                   {canActivateMyMane && (
                     <button
                       type="button"
@@ -3250,34 +3414,6 @@ export default function GameBoard({
                   </div>
                 );
               })}
-            </div>
-          )}
-
-          {openMobileDrawer === 'TOP_OPP' && (
-            <div
-              className="mobile-split-drawer-backdrop top-drawer"
-              onClick={() => setOpenMobileDrawer('NONE')}
-            >
-              <div
-                className="mobile-split-drawer-panel"
-                onClick={(e) => e.stopPropagation()}
-              >
-                {renderMobileDrawerContents(opp, true)}
-              </div>
-            </div>
-          )}
-
-          {openMobileDrawer === 'BOTTOM_SELF' && (
-            <div
-              className="mobile-split-drawer-backdrop bottom-drawer"
-              onClick={() => setOpenMobileDrawer('NONE')}
-            >
-              <div
-                className="mobile-split-drawer-panel"
-                onClick={(e) => e.stopPropagation()}
-              >
-                {renderMobileDrawerContents(me, false)}
-              </div>
             </div>
           )}
         </div>
