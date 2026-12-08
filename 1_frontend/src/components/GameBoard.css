@@ -459,6 +459,7 @@
   position: relative;
   background: var(--ui-surface-bg);
   overflow: visible;
+  cursor: pointer;
 }
 
 .story-stage-box > img {
@@ -466,6 +467,51 @@
   height: 100%;
   object-fit: fill;
   border-radius: 6px;
+  display: block;
+}
+
+.story-stage-box.story-locked > img {
+  filter: brightness(0.68) saturate(0.72);
+}
+
+.story-stage-box.story-unlocked {
+  border-color: var(--ui-highlight);
+  box-shadow: 0 0 12px rgba(253, 224, 71, 0.6);
+}
+
+.story-unlocked-badge {
+  position: absolute;
+  top: 2px;
+  left: 3px;
+  background: linear-gradient(135deg, var(--ui-highlight), #f59e0b);
+  color: #1e1124;
+  font-size: 7.5px;
+  font-weight: 900;
+  padding: 1px 5px;
+  border-radius: 5px;
+  z-index: 4;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+.story-mane-pointer {
+  position: absolute;
+  bottom: -6px;
+  left: -6px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid var(--ui-highlight);
+  box-shadow: 0 0 10px var(--ui-highlight), 0 2px 6px rgba(0, 0, 0, 0.65);
+  overflow: hidden;
+  background: var(--ui-surface-bg);
+  z-index: 6;
+}
+
+.story-mane-pointer img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
   display: block;
 }
 
@@ -538,6 +584,11 @@
   position: relative;
   flex-shrink: 0;
   overflow: hidden;
+}
+
+.side-portrait-zone.mane-start-pointer {
+  border-color: var(--ui-highlight);
+  box-shadow: 0 0 12px rgba(253, 224, 71, 0.55);
 }
 
 .side-portrait-zone img {
@@ -1016,14 +1067,18 @@
 
 .player-hand-dock {
   display: flex;
-  justify-content: center;
+  justify-content: safe center;
   align-items: flex-end;
   gap: 7px;
-  padding: 2px 6px;
+  padding: 2px 14px 4px;
   height: clamp(92px, 13.5dvh, 148px);
   width: 100%;
   min-width: 0;
   overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
+  box-sizing: border-box;
 }
 
 .hand-card-item {
@@ -1066,7 +1121,7 @@
 }
 
 /* ========================================================================= */
-/* MOBILE ONE-HAND ARENA + SEMI-TRANSPARENT TRAYS + EDGE RETIRE DRAWERS    */
+/* MOBILE ONE-HAND ARENA + SEMI-TRANSPARENT TRAYS + EDGE RETIRE DRAWERS      */
 /* ========================================================================= */
 
 .mobile-arena-shell {
@@ -1233,12 +1288,16 @@
 
 .mobile-fanned-hand-dock {
   display: flex;
-  justify-content: center;
+  justify-content: safe center;
   align-items: flex-end;
   height: clamp(86px, 13.5dvh, 114px);
-  padding: 6px 4px 2px;
+  padding: 12px 18px 4px;
   flex-shrink: 0;
   overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
+  box-sizing: border-box;
 }
 
 .mobile-fan-card {
@@ -1557,11 +1616,14 @@
 
 .retire-drawer-cards-list {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
-  padding-right: 2px;
+  padding: 2px 4px 16px 2px;
 }
 
 .retire-drawer-mini-card {
@@ -2322,11 +2384,15 @@
 }
 
 .retirement-cards-scroll-grid {
+  flex: 1;
+  min-height: 0;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
   gap: 16px;
   overflow-y: auto;
-  padding: 6px 4px;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding: 6px 4px 16px;
 }
 
 .retirement-card-entry {

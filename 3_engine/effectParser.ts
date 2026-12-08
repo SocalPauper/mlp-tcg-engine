@@ -1069,10 +1069,21 @@ export function splitCompoundClauses(rawText?: string): string[] {
     return [text];
   }
 
-  return text
+  const sentences = text
     .split(/(?<=\.)\s+/)
     .map((s) => s.trim())
     .filter((s) => s.length > 0 && !/^only\s+(?:use|play|activate|adorn)\b/i.test(s));
+
+  const expanded: string[] = [];
+  for (const s of sentences) {
+    const drawThenChoose = s.match(/^(draw\s+(?:\d+|a|an)\s+cards?)\s*,\s*(choose\s+[\s\S]+)$/i);
+    if (drawThenChoose) {
+      expanded.push(drawThenChoose[1].trim(), drawThenChoose[2].trim());
+    } else {
+      expanded.push(s);
+    }
+  }
+  return expanded;
 }
 
 export function parseEffectClause(clauseText?: string): ParsedActivatedEffect | null {

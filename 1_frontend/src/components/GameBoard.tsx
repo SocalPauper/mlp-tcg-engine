@@ -541,6 +541,23 @@ function computeClientPowerDetails(
     if (/while\s+there\s+(?:is|are)\s+(?:any\s+)?untapped\s+scenes?/i.test(text)) {
       if (!player.sceneArea.some((sc) => !sc.isExhausted)) return 0;
     }
+    if (
+      /while\s+there\s+(?:is|are)\s+(?:any|a|an)\s+character\s+adorned\s+with\s+(?:an\s+)?item\s+in\s+your\s+adventure\s+area/i.test(
+        text
+      )
+    ) {
+      const hasAdorned = allLanes.some(
+        (l) => player.adventureArea[l].character !== null && player.adventureArea[l].items.length > 0
+      );
+      if (!hasAdorned) return 0;
+    }
+    if (/while\s+adorned\s+with\s+(?:an\s+)?item/i.test(text) && slot.items.length === 0) return 0;
+    if (/while\s+there\s+is\s+(?:any|an)\s+item\s+in\s+your\s+retirement/i.test(text)) {
+      if (!player.retirement.some((c) => String(c.type || '').toLowerCase() === 'item')) return 0;
+    }
+    if (/while\s+there\s+is\s+(?:any|an)\s+event\s+in\s+your\s+retirement/i.test(text)) {
+      if (!player.retirement.some((c) => String(c.type || '').toLowerCase() === 'event')) return 0;
+    }
     return (parseInt(m[1], 10) || 0) * getScale(text);
   };
 
@@ -1702,16 +1719,20 @@ export default function GameBoard({
       <div className="mid-story-retire-row">
         {!hideManeInTray && (
           <div
-            className="side-portrait-zone"
-            title={`${player.displayName}'s Main Character`}
-            onClick={() => inDrawer && player.leader && setInspectedCard(player.leader)}
+            className={`side-portrait-zone ${
+              player.storyProgress === 0 ? 'mane-start-pointer' : ''
+            }`}
+            title={`${player.displayName}'s Main Character (Story Progress: ${player.storyProgress}/4)`}
+            onClick={() => player.leader && setInspectedCard(player.leader)}
             onContextMenu={(e) => handleContextMenu(e, player.leader)}
           >
             <img
               src={player.leader?.imageUrl || CARD_BACK_URL}
               alt={player.leader?.name || 'Main Character'}
             />
-            <span className="zone-caption">Mane</span>
+            <span className="zone-caption">
+              {player.storyProgress === 0 ? '👑 Mane (Start)' : 'Mane'}
+            </span>
           </div>
         )}
 
@@ -1722,29 +1743,33 @@ export default function GameBoard({
               nextOpponentPlanStage &&
               nextOpponentPlanStage.stage === st.stage &&
               !st.isPlanRevealed;
+            const isCurrentStoryPointer = player.storyProgress === st.stage;
 
             return (
               <div
                 key={st.stage}
-                className="story-stage-box"
-                onMouseEnter={() =>
-                  st.isStoryCompleted && st.storyCard && setHoveredActingCard(st.storyCard)
-                }
+                className={`story-stage-box ${
+                  st.isStoryCompleted ? 'story-unlocked' : 'story-locked'
+                }`}
+                onMouseEnter={() => st.storyCard && setHoveredActingCard(st.storyCard)}
                 onClick={() => {
-                  if (st.isStoryCompleted && st.storyCard) {
+                  if (st.storyCard) {
                     setInspectedCard(st.storyCard);
                   }
                 }}
-                onContextMenu={(e) =>
-                  handleContextMenu(e, st.isStoryCompleted ? st.storyCard : null)
-                }
-                onTouchStart={() =>
-                  handleTouchStartInspect(st.isStoryCompleted ? st.storyCard : null)
-                }
+                onContextMenu={(e) => handleContextMenu(e, st.storyCard)}
+                onTouchStart={() => handleTouchStartInspect(st.storyCard)}
                 onTouchEnd={handleTouchEndInspect}
               >
-                {st.isStoryCompleted && st.storyCard?.imageUrl ? (
-                  <img src={st.storyCard.imageUrl} alt={st.storyCard.name} />
+                {st.storyCard?.imageUrl ? (
+                  <>
+                    <img src={st.storyCard.imageUrl} alt={st.storyCard.name} />
+                    {st.isStoryCompleted ? (
+                      <span className="story-unlocked-badge">✨ Stage {st.stage}</span>
+                    ) : (
+                      <span className="story-stage-label-pill">Stage {st.stage}</span>
+                    )}
+                  </>
                 ) : (
                   <div className="story-uncompleted-overlay">
                     <img
@@ -1753,6 +1778,15 @@ export default function GameBoard({
                       className="rotated-story-back-img"
                     />
                     <span className="story-stage-label-pill">Story {st.stage}</span>
+                  </div>
+                )}
+
+                {isCurrentStoryPointer && player.leader?.imageUrl && (
+                  <div
+                    className="story-mane-pointer"
+                    title={`${player.displayName}'s current Story Stage (${st.stage}/4)`}
+                  >
+                    <img src={player.leader.imageUrl} alt={player.leader.name} />
                   </div>
                 )}
 
