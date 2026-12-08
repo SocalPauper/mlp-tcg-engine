@@ -108,6 +108,7 @@ interface GameRoom {
   spectators: Set<WebSocket>;
   turnTimer?: ReturnType<typeof setTimeout>;
   forfeitedBySeat?: '0' | '1';
+  timedOutBySeat?: '0' | '1';
   rankedRecorded?: boolean;
   rewardsGranted?: boolean;
   matchArchived?: boolean;
@@ -127,11 +128,11 @@ interface QueuedPlayer {
 
 const QUEUE_REWARD_CONFIG: Record<
   'QUICK_PLAY' | 'CASUAL' | 'RANKED',
-  { win: number; loss: number; firstWin: number }
+  { win: number; bo3Win: number; loss: number; bo3Loss: number; firstWin: number; timeoutWin: number }
 > = {
-  QUICK_PLAY: { win: 25, loss: 10, firstWin: 25 },
-  CASUAL: { win: 40, loss: 15, firstWin: 40 },
-  RANKED: { win: 65, loss: 20, firstWin: 50 },
+  QUICK_PLAY: { win: 25, bo3Win: 45, loss: 10, bo3Loss: 15, firstWin: 25, timeoutWin: 10 },
+  CASUAL: { win: 40, bo3Win: 70, loss: 15, bo3Loss: 25, firstWin: 40, timeoutWin: 10 },
+  RANKED: { win: 65, bo3Win: 110, loss: 20, bo3Loss: 35, firstWin: 50, timeoutWin: 10 },
 };
 
 export class GameManager {
@@ -1340,6 +1341,7 @@ export class GameManager {
     room.rankedRecorded = false;
     room.matchArchived = false;
     room.forfeitedBySeat = undefined;
+    room.timedOutBySeat = undefined;
     room.finishedAt = undefined;
 
     room.state = startSeatedMatch(
@@ -1447,12 +1449,14 @@ export class GameManager {
 
         if (!s.nextGameReady['0'] && s.nextGameReady['1']) {
           room.forfeitedBySeat = '0';
+          room.timedOutBySeat = '0';
           s.wins['1'] = 2;
           room.state.winReason = `${room.state.players['0'].displayName} did not ready up for the next BO3 game in time.`;
           await this.runMatchFinalization(room);
           this.broadcastState(room);
         } else if (!s.nextGameReady['1'] && s.nextGameReady['0']) {
           room.forfeitedBySeat = '1';
+          room.timedOutBySeat = '1';
           s.wins['0'] = 2;
           room.state.winReason = `${room.state.players['1'].displayName} did not ready up for the next BO3 game in time.`;
           await this.runMatchFinalization(room);
@@ -1493,6 +1497,7 @@ export class GameManager {
       }
 
       room.forfeitedBySeat = idleSeat;
+      room.timedOutBySeat = idleSeat;
       if (room.state.seriesState) {
         const winnerSeat: '0' | '1' = idleSeat === '0' ? '1' : '0';
         room.state.seriesState.wins[winnerSeat] = 2;
@@ -1684,6 +1689,10 @@ export class GameManager {
     const isForfeitOrDisconnect =
       Boolean(room.forfeitedBySeat) ||
       /forfeit|disconnected|inactivity|setup/i.test(room.state.winReason || '');
+    const isBo3Match = room.matchFormat === 'BO3';
+    const isOpponentTimeout = Boolean(
+      room.timedOutBySeat && room.timedOutBySeat !== finalWinnerSeat
+    );
 
     const client = await pool.connect();
     try {
@@ -1725,20 +1734,26 @@ export class GameManager {
         let note = '';
 
         if (isWinner && !didThisSeatForfeit) {
-          basePoints = tierRates.win;
-          nextStreak = currentStreak + 1;
-          if (!claimedToday) {
-            firstWinBonus = tierRates.firstWin;
+          if (isOpponentTimeout) {
+            basePoints = tierRates.timeoutWin;
+            nextStreak = currentStreak;
+            note = `Reduced victory payout (${tierRates.timeoutWin} PP): opponent timed out.`;
+          } else {
+            basePoints = isBo3Match ? tierRates.bo3Win : tierRates.win;
+            nextStreak = currentStreak + 1;
+            if (!claimedToday) {
+              firstWinBonus = tierRates.firstWin;
+            }
+            if (nextStreak >= 2 && (queueTier === 'CASUAL' || queueTier === 'RANKED')) {
+              streakBonus = Math.min(30, (nextStreak - 1) * 10);
+            }
+            note = `Victory in ${queueTier.replace('_', ' ')}${isBo3Match ? ' (BO3)' : ''}!`;
           }
-          if (nextStreak >= 2 && (queueTier === 'CASUAL' || queueTier === 'RANKED')) {
-            streakBonus = Math.min(30, (nextStreak - 1) * 10);
-          }
-          note = `Victory in ${queueTier.replace('_', ' ')}!`;
         } else {
           nextStreak = 0;
           if (!didThisSeatForfeit && reachedTurn4 && !isForfeitOrDisconnect) {
-            basePoints = tierRates.loss;
-            note = `Completed match (Turn ${room.state.turnNumber}) consolation reward.`;
+            basePoints = isBo3Match ? tierRates.bo3Loss : tierRates.loss;
+            note = `Completed ${isBo3Match ? 'BO3 ' : ''}match (Turn ${room.state.turnNumber}) consolation reward.`;
           } else {
             note = didThisSeatForfeit
               ? 'Forfeited / timed-out players earn 0 Pony Points.'

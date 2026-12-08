@@ -332,8 +332,21 @@ export default function ShopView() {
     const k = key.toLowerCase();
     if (k === 'shining') return 'tier-harmony';
     if (k === 'bundle') return 'tier-royal';
+    if (k === 'char_twilight') return 'tier-char-twilight';
+    if (k === 'char_rainbow') return 'tier-char-rainbow';
+    if (k === 'char_applejack') return 'tier-char-applejack';
+    if (k === 'char_rarity') return 'tier-char-rarity';
+    if (k === 'char_fluttershy') return 'tier-char-fluttershy';
+    if (k === 'char_pinkie') return 'tier-char-pinkie';
     return 'tier-sparkle';
   };
+
+  const generalTiers = Object.entries(tiers).filter(
+    ([, tier]) => tier?.category !== 'CHARACTER'
+  );
+  const characterTiers = Object.entries(tiers).filter(
+    ([, tier]) => tier?.category === 'CHARACTER'
+  );
 
   return (
     <div
@@ -506,7 +519,7 @@ export default function ShopView() {
           </p>
 
           <div className="packs-showcase-grid">
-            {Object.entries(tiers).map(([key, tier]) => (
+            {generalTiers.map(([key, tier]) => (
               <div key={key} className="pack-showcase-column">
                 <div
                   className={`shiny-foil-pack ${getPackVisualClass(key)}`}
@@ -557,6 +570,59 @@ export default function ShopView() {
             ))}
           </div>
         </div>
+
+        {characterTiers.length > 0 && (
+          <div className="shop-section">
+            <div className="shop-section-header">
+              <h3>Mane 6 Character-Specific Packs (3 Cards)</h3>
+              <span className="week-tag">Targeted Character Pools • 75 Pts</span>
+            </div>
+            <p className="shop-section-desc">
+              Each pack contains 3 cards featuring or referencing that specific Mane Character. Any 5th+ duplicate copy automatically refunds Pony Points!
+            </p>
+
+            <div className="packs-showcase-grid">
+              {characterTiers.map(([key, tier]) => (
+                <div key={key} className="pack-showcase-column">
+                  <div
+                    className={`shiny-foil-pack ${getPackVisualClass(key)}`}
+                    onClick={() => !purchasing && handleBuyPack(key, tier.cost, tier.name)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) =>
+                      e.key === 'Enter' && !purchasing && handleBuyPack(key, tier.cost, tier.name)
+                    }
+                  >
+                    <div className="foil-pack-crimp" />
+                    <div className="foil-pack-center">
+                      <div className="foil-pack-logo">EQUESTRIA CLASH</div>
+                      <div className="foil-pack-tier-title">{tier.name}</div>
+                      <div className="foil-pack-count-badge">{tier.badge}</div>
+                      <div className="foil-pack-cost-pill">{tier.cost} Pts</div>
+                    </div>
+                    <div className="foil-pack-crimp bottom" />
+                  </div>
+
+                  <div className="pack-distribution-box">
+                    <div className="pack-dist-header">
+                      <h4>{tier.name}</h4>
+                      <span className="pack-dist-cost">{tier.cost} Pts</span>
+                    </div>
+                    <p className="pack-dist-desc">{tier.description}</p>
+                    <button
+                      type="button"
+                      className="shop-buy-btn"
+                      disabled={purchasing}
+                      onClick={() => handleBuyPack(key, tier.cost, tier.name)}
+                    >
+                      {purchasing ? 'Summoning Pack...' : `Buy ${tier.name} (${tier.cost} Pts)`}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="shop-section">
           <div className="shop-section-header">

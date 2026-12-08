@@ -17,13 +17,28 @@ function invalidateShopUserCache(userId: string | number) {
   routeCache.invalidate(`auth:me:${String(userId)}`);
 }
 
-const PACK_TIERS = {
+interface PackTierConfig {
+  name: string;
+  badge: string;
+  cost: number;
+  packsCount: number;
+  cardsPerPack: number;
+  category: 'GENERAL' | 'CHARACTER';
+  characterFilter?: string;
+  description: string;
+  rates: Record<string, number>;
+}
+
+const CHARACTER_PACK_RATES = { SR: 0.65, UR: 0.22, CR: 0.08, SHINING: 0.03, GR: 0.02 };
+
+const PACK_TIERS: Record<string, PackTierConfig> = {
   STANDARD: {
     name: 'Standard Booster Pack',
     badge: '3 CHASE CARDS',
     cost: 100,
     packsCount: 1,
     cardsPerPack: 3,
+    category: 'GENERAL',
     description:
       '3 high-rarity cards (SR, ER, UR, CR, GR & Shining -S). Includes 10-pack CR+ pity guarantee!',
     rates: { SR: 0.65, UR: 0.22, CR: 0.08, SHINING: 0.03, GR: 0.02 },
@@ -34,6 +49,7 @@ const PACK_TIERS = {
     cost: 180,
     packsCount: 1,
     cardsPerPack: 1,
+    category: 'GENERAL',
     description:
       '1 guaranteed Ultra Rare, Crystal Rare, Gold Rare, or Shining (-S) foil alternate art!',
     rates: { UR: 0.50, CR: 0.25, SHINING: 0.15, GR: 0.10 },
@@ -44,9 +60,76 @@ const PACK_TIERS = {
     cost: 450,
     packsCount: 5,
     cardsPerPack: 3,
+    category: 'GENERAL',
     description:
       '5 Standard Boosters (10% discount) with a guaranteed UR or higher chase hit in the box!',
     rates: { SR: 0.60, UR: 0.24, CR: 0.09, SHINING: 0.04, GR: 0.03 },
+  },
+  CHAR_TWILIGHT: {
+    name: 'Twilight Sparkle Pack',
+    badge: '3 TWILIGHT CARDS',
+    cost: 75,
+    packsCount: 1,
+    cardsPerPack: 3,
+    category: 'CHARACTER',
+    characterFilter: 'Twilight Sparkle',
+    description: '3 cards featuring or referencing Twilight Sparkle!',
+    rates: CHARACTER_PACK_RATES,
+  },
+  CHAR_RAINBOW: {
+    name: 'Rainbow Dash Pack',
+    badge: '3 RAINBOW CARDS',
+    cost: 75,
+    packsCount: 1,
+    cardsPerPack: 3,
+    category: 'CHARACTER',
+    characterFilter: 'Rainbow Dash',
+    description: '3 cards featuring or referencing Rainbow Dash!',
+    rates: CHARACTER_PACK_RATES,
+  },
+  CHAR_APPLEJACK: {
+    name: 'Applejack Pack',
+    badge: '3 APPLEJACK CARDS',
+    cost: 75,
+    packsCount: 1,
+    cardsPerPack: 3,
+    category: 'CHARACTER',
+    characterFilter: 'Applejack',
+    description: '3 cards featuring or referencing Applejack!',
+    rates: CHARACTER_PACK_RATES,
+  },
+  CHAR_RARITY: {
+    name: 'Rarity Pack',
+    badge: '3 RARITY CARDS',
+    cost: 75,
+    packsCount: 1,
+    cardsPerPack: 3,
+    category: 'CHARACTER',
+    characterFilter: 'Rarity',
+    description: '3 cards featuring or referencing Rarity!',
+    rates: CHARACTER_PACK_RATES,
+  },
+  CHAR_FLUTTERSHY: {
+    name: 'Fluttershy Pack',
+    badge: '3 FLUTTERSHY CARDS',
+    cost: 75,
+    packsCount: 1,
+    cardsPerPack: 3,
+    category: 'CHARACTER',
+    characterFilter: 'Fluttershy',
+    description: '3 cards featuring or referencing Fluttershy!',
+    rates: CHARACTER_PACK_RATES,
+  },
+  CHAR_PINKIE: {
+    name: 'Pinkie Pie Pack',
+    badge: '3 PINKIE CARDS',
+    cost: 75,
+    packsCount: 1,
+    cardsPerPack: 3,
+    category: 'CHARACTER',
+    characterFilter: 'Pinkie Pie',
+    description: '3 cards featuring or referencing Pinkie Pie!',
+    rates: CHARACTER_PACK_RATES,
   },
 };
 
@@ -150,8 +233,54 @@ async function getUserOwnedQuantities(client: any, userId: string): Promise<Reco
   return ownedQuantities;
 }
 
-async function drawSingleChaseCard(client: any, bucket: string) {
+async function drawSingleChaseCard(client: any, bucket: string, characterFilter?: string) {
   let cardRes;
+
+  if (characterFilter) {
+    const pattern = `%${characterFilter}%`;
+    if (bucket === 'SHINING') {
+      cardRes = await client.query(
+        `SELECT id, name, card_type, element, rarity, cost, power, effect_text, image_url
+         FROM game.cards
+         WHERE id ILIKE '%-S'
+           AND (name ILIKE $1 OR traits ILIKE $1 OR effect_text ILIKE $1)
+         ORDER BY RANDOM() LIMIT 1`,
+        [pattern]
+      );
+    } else {
+      cardRes = await client.query(
+        `SELECT id, name, card_type, element, rarity, cost, power, effect_text, image_url
+         FROM game.cards
+         WHERE rarity = $1 AND id NOT ILIKE '%-S'
+           AND (name ILIKE $2 OR traits ILIKE $2 OR effect_text ILIKE $2)
+         ORDER BY RANDOM() LIMIT 1`,
+        [bucket, pattern]
+      );
+    }
+
+    if (!cardRes || cardRes.rows.length === 0) {
+      cardRes = await client.query(
+        `SELECT id, name, card_type, element, rarity, cost, power, effect_text, image_url
+         FROM game.cards
+         WHERE (rarity IN ('SR', 'SSR', 'UR', 'GR', 'CR', 'DR') OR id ILIKE '%-S')
+           AND (name ILIKE $1 OR traits ILIKE $1 OR effect_text ILIKE $1)
+         ORDER BY RANDOM() LIMIT 1`,
+        [pattern]
+      );
+    }
+
+    if (!cardRes || cardRes.rows.length === 0) {
+      cardRes = await client.query(
+        `SELECT id, name, card_type, element, rarity, cost, power, effect_text, image_url
+         FROM game.cards
+         WHERE name ILIKE $1 OR traits ILIKE $1 OR effect_text ILIKE $1
+         ORDER BY RANDOM() LIMIT 1`,
+        [pattern]
+      );
+    }
+    return cardRes.rows[0];
+  }
+
   if (bucket === 'SHINING') {
     cardRes = await client.query(
       `SELECT id, name, card_type, element, rarity, cost, power, effect_text, image_url
@@ -273,7 +402,7 @@ router.get('/status', authenticateToken, async (req: AuthenticatedRequest, res) 
 
 router.post('/buy-pack', authenticateToken, async (req: AuthenticatedRequest, res) => {
   const userId = req.user?.id;
-  const tierKey = String(req.body.tier || 'STANDARD').toUpperCase() as keyof typeof PACK_TIERS;
+  const tierKey = String(req.body.tier || 'STANDARD').toUpperCase();
   const packConfig = PACK_TIERS[tierKey] || PACK_TIERS.STANDARD;
 
   if (!userId) return res.status(401).json({ error: 'Unauthorized' });
@@ -304,6 +433,15 @@ router.post('/buy-pack', authenticateToken, async (req: AuthenticatedRequest, re
       String(userId),
       -packConfig.cost,
       `Purchased ${packConfig.name}`
+    );
+
+    // Lock and load player's current collection so 5th+ copies auto-refund accurately across multi-card pulls
+    const ownedRows = await client.query(
+      'SELECT card_id, quantity FROM auth.user_cards WHERE user_id = $1 FOR UPDATE',
+      [userId]
+    );
+    const runningOwned = new Map<string, number>(
+      ownedRows.rows.map((r: any) => [String(r.card_id), Number(r.quantity) || 0])
     );
 
     const totalCards = packConfig.packsCount * packConfig.cardsPerPack;
@@ -349,20 +487,22 @@ router.post('/buy-pack', authenticateToken, async (req: AuthenticatedRequest, re
         targetBucket = 'UR';
       }
 
-      const pulledCard = await drawSingleChaseCard(client, targetBucket);
+      const pulledCard = await drawSingleChaseCard(
+        client,
+        targetBucket,
+        packConfig.characterFilter
+      );
       if (pulledCard) {
         const maxPlayset = getMaxPlaysetForCard(pulledCard.card_type);
-        const existingRes = await client.query(
-          'SELECT quantity FROM auth.user_cards WHERE user_id = $1 AND card_id = $2',
-          [userId, pulledCard.id]
-        );
-        const currentQty = Number(existingRes.rows[0]?.quantity) || 0;
+        const currentQty = runningOwned.get(pulledCard.id) || 0;
 
         if (currentQty >= maxPlayset) {
           const dust = getCardDustRate(pulledCard.id, pulledCard.rarity);
           autoDustEarned += dust;
           pulledCards.push({ ...pulledCard, convertedToDust: dust });
         } else {
+          const nextQty = Math.min(maxPlayset, currentQty + 1);
+          runningOwned.set(pulledCard.id, nextQty);
           pulledCards.push(pulledCard);
           await client.query(
             `INSERT INTO auth.user_cards (user_id, card_id, quantity, user_alerted)
@@ -391,7 +531,7 @@ router.post('/buy-pack', authenticateToken, async (req: AuthenticatedRequest, re
         client,
         String(userId),
         autoDustEarned,
-        `Auto-dust conversion from ${packConfig.name}`
+        `Auto-refund for extra copies from ${packConfig.name}`
       );
     }
 
