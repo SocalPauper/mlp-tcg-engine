@@ -3,6 +3,11 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { pool } from '../../4_data/db.js';
+import {
+  authenticateToken,
+  AuthenticatedRequest,
+  verifyJwtToken,
+} from '../middleware/authMiddleware.js';
 import { routeCache } from '../utils/ttlCache.js';
 
 const router = Router();
@@ -15,8 +20,21 @@ const startermaps: any[] = JSON.parse(
 
 const CARD_LOOKUP_CACHE_KEY = 'cards:lookup_map';
 const CARD_LOOKUP_TTL_MS = 30_000;
-const DECK_LIST_CACHE_KEY = 'decks:list:default';
+const DECK_LIST_CACHE_PREFIX = 'decks:list:';
 const DECK_LIST_TTL_MS = 15_000;
+
+function invalidateAllDeckCaches() {
+  routeCache.invalidatePrefix(DECK_LIST_CACHE_PREFIX);
+}
+
+function getOptionalUserId(req: any): string | null {
+  const authHeader = req.headers?.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
+  const token = authHeader.slice(7).trim();
+  if (!token) return null;
+  const decoded = verifyJwtToken(token);
+  return decoded?.id ? String(decoded.id) : null;
+}
 
 function toCardMap(raw: unknown): Map<string, any> {
   const map = new Map<string, any>();
@@ -88,7 +106,6 @@ function validateRulesV130Deck(
       /-EV/i.test(String(card.id || ''));
     if (isEveryday) continue;
 
-    // Strip ※ promo stamp and -S alternate art suffix to group shared card IDs (Rule 102.1.1)
     const canonicalId = String(card.id)
       .replace(/^※/, '')
       .replace(/-S$/i, '')
@@ -141,6 +158,7 @@ async function buildStarterDecks(cardMap: Map<string, any>) {
     return {
       ...starter,
       is_starter: true,
+      is_public: false,
       mane_character: realMane ? realMane.id : starter.mane_character,
       mane_image_url: realMane?.image_url || starter.mane_image_url,
       deck_banner_url: realMane?.image_url || starter.mane_image_url,
@@ -182,7 +200,9 @@ function normalizeDeckRow(row: any, cardMap: Map<string, any>) {
 
   return {
     ...row,
+    author_id: row.author_id ? String(row.author_id) : null,
     is_starter: Boolean(row.is_starter),
+    is_public: Boolean(row.is_public),
     element: row.element || realMane?.element || 'Unaligned',
     mane_character: parsedMane || null,
     mane_image_url: resolvedBanner,
@@ -211,33 +231,51 @@ function toSlimDeckItem(deck: any) {
   };
 }
 
+// GET /api/decks — returns starter decks + requester's own decks (public & private) + other users' public decks
 router.get('/decks', async (req, res) => {
   try {
     const includeFull = req.query.full === '1' || req.query.full === 'true';
+    const scope = String(req.query.scope || 'ALL').toUpperCase();
+    const requesterId = getOptionalUserId(req);
 
-    if (!includeFull) {
-      const cachedList = routeCache.get<any[]>(DECK_LIST_CACHE_KEY);
-      if (cachedList) {
-        return res.json(cachedList);
-      }
+    const cacheKey = `${DECK_LIST_CACHE_PREFIX}${requesterId || 'guest'}:${scope}:${
+      includeFull ? 'full' : 'slim'
+    }`;
+    const cachedList = routeCache.get<any[]>(cacheKey);
+    if (cachedList) {
+      return res.json(cachedList);
     }
 
-    const [cardMap, result] = await Promise.all([
-      getCardLookupMap(),
-      pool.query('SELECT * FROM auth.decks ORDER BY created_at DESC;'),
-    ]);
+    const cardMap = await getCardLookupMap();
+    const starters = scope === 'COMMUNITY' ? [] : await buildStarterDecks(cardMap);
 
-    const starters = await buildStarterDecks(cardMap);
+    let dbQuery = `SELECT * FROM auth.decks WHERE is_public = TRUE ORDER BY created_at DESC;`;
+    let params: any[] = [];
+
+    if (scope === 'MINE') {
+      if (!requesterId) {
+        return res.json(starters.map((s) => (includeFull ? s : toSlimDeckItem(s))));
+      }
+      dbQuery = `SELECT * FROM auth.decks WHERE author_id::text = $1 ORDER BY created_at DESC;`;
+      params = [requesterId];
+    } else if (scope === 'COMMUNITY') {
+      dbQuery = `SELECT * FROM auth.decks WHERE is_public = TRUE ORDER BY created_at DESC;`;
+    } else if (requesterId) {
+      dbQuery = `
+        SELECT * FROM auth.decks
+        WHERE is_public = TRUE OR author_id::text = $1
+        ORDER BY created_at DESC;
+      `;
+      params = [requesterId];
+    }
+
+    const result = await pool.query(dbQuery, params);
     const userDecks = result.rows.map((r: any) => normalizeDeckRow(r, cardMap));
     const fullList = [...starters, ...userDecks];
+    const output = includeFull ? fullList : fullList.map(toSlimDeckItem);
 
-    if (includeFull) {
-      return res.json(fullList);
-    }
-
-    const slimList = fullList.map(toSlimDeckItem);
-    routeCache.set(DECK_LIST_CACHE_KEY, slimList, DECK_LIST_TTL_MS);
-    return res.json(slimList);
+    routeCache.set(cacheKey, output, DECK_LIST_TTL_MS);
+    return res.json(output);
   } catch (err) {
     console.error('Error fetching decks:', err);
     return res.status(500).json({ success: false, message: 'Failed to fetch decks.' });
@@ -246,6 +284,7 @@ router.get('/decks', async (req, res) => {
 
 router.get('/decks/:id', async (req, res) => {
   const { id } = req.params;
+  const requesterId = getOptionalUserId(req);
 
   try {
     const cardMap = await getCardLookupMap();
@@ -264,16 +303,27 @@ router.get('/decks/:id', async (req, res) => {
       return res.status(404).json({ success: false, message: 'Deck not found.' });
     }
 
-    return res.json(normalizeDeckRow(result.rows[0], cardMap));
+    const deck = normalizeDeckRow(result.rows[0], cardMap);
+    const isOwner = Boolean(requesterId && deck.author_id && deck.author_id === requesterId);
+
+    if (!deck.is_public && !isOwner) {
+      return res.status(403).json({ success: false, message: 'This deck is private.' });
+    }
+
+    return res.json(deck);
   } catch (err) {
     console.error('Error fetching deck by ID:', err);
     return res.status(500).json({ success: false, message: 'Failed to fetch deck.' });
   }
 });
 
-router.post('/decks', async (req, res) => {
+router.post('/decks', authenticateToken, async (req: AuthenticatedRequest, res) => {
+  const authorId = req.user?.id ? String(req.user.id) : null;
+  if (!authorId) {
+    return res.status(401).json({ success: false, message: 'Sign in to save decks.' });
+  }
+
   const {
-    id,
     name,
     is_public,
     isPublic,
@@ -290,9 +340,7 @@ router.post('/decks', async (req, res) => {
     main,
   } = req.body;
 
-  const authorName = (req as any).user?.displayName || (req as any).user?.username || 'Player';
-  const authorId = (req as any).user?.id || null;
-  const resolvedPublic = is_public ?? isPublic ?? true;
+  const resolvedPublic = Boolean(is_public ?? isPublic ?? false);
   const resolvedMane =
     typeof mane_character === 'string'
       ? mane_character
@@ -302,9 +350,16 @@ router.post('/decks', async (req, res) => {
   const resolvedScenes = scene_deck || scenes || [];
   const resolvedMain = main_deck || main || [];
 
-  const deckId = id && !String(id).startsWith('starter-') ? id : `deck-${Date.now()}`;
+  const deckId = `deck-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 
   try {
+    const userRes = await pool.query(
+      'SELECT COALESCE(NULLIF(display_name, \'\'), username, \'Player\') AS author_name FROM auth.users WHERE id = $1 LIMIT 1',
+      [authorId]
+    );
+    const authorName =
+      userRes.rows[0]?.author_name || req.user?.displayName || req.user?.username || 'Player';
+
     const cardMap = await getCardLookupMap();
     const validationErr = validateRulesV130Deck(
       cardMap,
@@ -319,11 +374,6 @@ router.post('/decks', async (req, res) => {
     const query = `
       INSERT INTO auth.decks (id, name, author, author_id, is_public, mane_character, cards)
       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb)
-      ON CONFLICT (id) DO UPDATE
-      SET name = EXCLUDED.name,
-          is_public = EXCLUDED.is_public,
-          mane_character = EXCLUDED.mane_character,
-          cards = EXCLUDED.cards
       RETURNING *;
     `;
     const result = await pool.query(query, [
@@ -343,7 +393,7 @@ router.post('/decks', async (req, res) => {
       }),
     ]);
 
-    routeCache.invalidate(DECK_LIST_CACHE_KEY);
+    invalidateAllDeckCaches();
     return res.json(normalizeDeckRow(result.rows[0], cardMap));
   } catch (err) {
     console.error('Error saving deck:', err);
@@ -351,8 +401,13 @@ router.post('/decks', async (req, res) => {
   }
 });
 
-router.put('/decks/:id', async (req, res) => {
+router.put('/decks/:id', authenticateToken, async (req: AuthenticatedRequest, res) => {
   const { id } = req.params;
+  const authorId = req.user?.id ? String(req.user.id) : null;
+
+  if (!authorId) {
+    return res.status(401).json({ success: false, message: 'Unauthorized.' });
+  }
 
   if (id.startsWith('starter-')) {
     return res.status(403).json({
@@ -378,7 +433,7 @@ router.put('/decks/:id', async (req, res) => {
     main,
   } = req.body;
 
-  const resolvedPublic = is_public ?? isPublic ?? true;
+  const resolvedPublic = Boolean(is_public ?? isPublic ?? false);
   const resolvedMane =
     typeof mane_character === 'string'
       ? mane_character
@@ -389,6 +444,20 @@ router.put('/decks/:id', async (req, res) => {
   const resolvedMain = main_deck || main || [];
 
   try {
+    const ownerCheck = await pool.query(
+      'SELECT author_id FROM auth.decks WHERE id = $1 LIMIT 1;',
+      [id]
+    );
+    if (ownerCheck.rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Deck not found.' });
+    }
+    if (String(ownerCheck.rows[0].author_id || '') !== authorId) {
+      return res.status(403).json({
+        success: false,
+        message: 'You can only edit your own decks. Copy this deck to customize it.',
+      });
+    }
+
     const cardMap = await getCardLookupMap();
     const validationErr = validateRulesV130Deck(
       cardMap,
@@ -406,7 +475,7 @@ router.put('/decks/:id', async (req, res) => {
           is_public = $2,
           mane_character = $3::jsonb,
           cards = $4::jsonb
-      WHERE id = $5
+      WHERE id = $5 AND author_id::text = $6
       RETURNING *;
     `;
     const result = await pool.query(query, [
@@ -422,13 +491,10 @@ router.put('/decks/:id', async (req, res) => {
         banner_zoom: Number(banner_zoom || 100),
       }),
       id,
+      authorId,
     ]);
 
-    if (result.rows.length === 0) {
-      return res.status(404).json({ success: false, message: 'Deck not found.' });
-    }
-
-    routeCache.invalidate(DECK_LIST_CACHE_KEY);
+    invalidateAllDeckCaches();
     return res.json(normalizeDeckRow(result.rows[0], cardMap));
   } catch (err) {
     console.error('Error updating deck:', err);
@@ -436,8 +502,13 @@ router.put('/decks/:id', async (req, res) => {
   }
 });
 
-router.delete('/decks/:id', async (req, res) => {
+router.delete('/decks/:id', authenticateToken, async (req: AuthenticatedRequest, res) => {
   const { id } = req.params;
+  const authorId = req.user?.id ? String(req.user.id) : null;
+
+  if (!authorId) {
+    return res.status(401).json({ success: false, message: 'Unauthorized.' });
+  }
 
   if (id.startsWith('starter-')) {
     return res.status(403).json({
@@ -447,8 +518,17 @@ router.delete('/decks/:id', async (req, res) => {
   }
 
   try {
-    await pool.query('DELETE FROM auth.decks WHERE id = $1;', [id]);
-    routeCache.invalidate(DECK_LIST_CACHE_KEY);
+    const result = await pool.query(
+      'DELETE FROM auth.decks WHERE id = $1 AND author_id::text = $2 RETURNING id;',
+      [id, authorId]
+    );
+    if (result.rows.length === 0) {
+      return res.status(403).json({
+        success: false,
+        message: 'Deck not found or you do not have permission to delete it.',
+      });
+    }
+    invalidateAllDeckCaches();
     return res.json({ success: true });
   } catch (err) {
     console.error('Error deleting deck:', err);

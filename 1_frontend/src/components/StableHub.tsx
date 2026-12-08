@@ -16,7 +16,7 @@ export interface DeckSummary {
   is_public: boolean;
   card_count: number;
   has_wishlist_cards: boolean;
-  owner_id?: string;
+  owner_id: string | null;
 }
 
 interface StableHubProps {
@@ -45,12 +45,14 @@ function isCardUnowned(card: any, ownedIds: Set<string>): boolean {
 }
 
 export default function StableHub({ currentUserId, onOpenBuilder }: StableHubProps) {
-  const [activeTab, setActiveTab] = useState<'MY_DECKS' | 'STARTERS' | 'COMMUNITY'>('MY_DECKS');
+  const [activeTab, setActiveTab] = useState<'MY_DECKS' | 'STARTERS'>('MY_DECKS');
   const [allDecks, setAllDecks] = useState<DeckSummary[]>([]);
   const [loading, setLoading] = useState(false);
 
   const [customBgUrl, setCustomBgUrl] = useState<string>('');
   const [bgOpacity, setBgOpacity] = useState<number>(1);
+
+  const normalizedUserId = String(currentUserId || '').trim();
 
   useEffect(() => {
     fetchWithSWR<any>(
@@ -76,16 +78,18 @@ export default function StableHub({ currentUserId, onOpenBuilder }: StableHubPro
     setLoading(true);
     try {
       const token = localStorage.getItem('token');
+      const userCacheScope = token && normalizedUserId ? normalizedUserId : 'guest';
+
       const [rawDecks, cards, colData] = await Promise.all([
         fetchWithSWR<any[]>(
-          `decks:list:${token ? 'auth' : 'guest'}`,
+          `decks:stable:${userCacheScope}`,
           async () => {
-            const res = await fetch(`${API_BASE_URL}/api/decks`, {
+            const res = await fetch(`${API_BASE_URL}/api/decks?scope=MINE`, {
               headers: token ? { Authorization: `Bearer ${token}` } : {},
             });
             return res.ok ? res.json() : [];
           },
-          { maxAgeMs: 20_000 }
+          { maxAgeMs: 15_000 }
         ),
         fetchWithSWR<any[]>(
           'cards:all',
@@ -136,12 +140,17 @@ export default function StableHub({ currentUserId, onOpenBuilder }: StableHubPro
         const sceneIds: string[] = Array.isArray(d.scene_deck) ? d.scene_deck : [];
         const mainIds: string[] = Array.isArray(d.main_deck) ? d.main_deck : [];
         const totalCount =
-          (d.mane_character || maneCard ? 1 : 0) +
-          storyIds.length +
-          sceneIds.length +
-          mainIds.length;
+          typeof d.card_count === 'number'
+            ? (d.mane_character || maneCard ? 1 : 0) + d.card_count
+            : (d.mane_character || maneCard ? 1 : 0) +
+              storyIds.length +
+              sceneIds.length +
+              mainIds.length;
 
         const isStarter = Boolean(d.is_starter || String(d.id).startsWith('starter-'));
+        const rawOwner = d.author_id ?? d.user_id ?? d.owner_id ?? null;
+        const ownerId = rawOwner ? String(rawOwner).trim() : null;
+
         const allIdsInDeck = [
           ...(maneCard ? [maneCard.id] : []),
           ...storyIds,
@@ -169,10 +178,10 @@ export default function StableHub({ currentUserId, onOpenBuilder }: StableHubPro
           banner_crop_position: d.banner_crop_position || '50% 25%',
           banner_zoom: Number(d.banner_zoom || 100),
           is_starter: isStarter,
-          is_public: d.is_public ?? true,
+          is_public: Boolean(d.is_public),
           card_count: totalCount,
           has_wishlist_cards: hasWishlist,
-          owner_id: d.author_id || d.user_id || d.owner_id || currentUserId,
+          owner_id: ownerId,
         };
       });
 
@@ -187,19 +196,21 @@ export default function StableHub({ currentUserId, onOpenBuilder }: StableHubPro
 
   useEffect(() => {
     fetchDecks();
-  }, [currentUserId]);
+  }, [normalizedUserId]);
 
   const handleDeleteDeck = async (deckId: string, deckName: string) => {
     if (!window.confirm(`Are you sure you want to delete "${deckName}"?`)) return;
 
     const token = localStorage.getItem('token');
     try {
-      const res = await fetch(`${API_BASE_URL}/api/decks/${deckId}`, {
+      const res = await fetch(`${API_BASE_URL}/api/decks/${encodeURIComponent(deckId)}`, {
         method: 'DELETE',
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
       if (!res.ok) throw new Error('Delete failed');
+      invalidateTabCache('decks:stable');
       invalidateTabCache('decks:list');
+      invalidateTabCache('decks:community');
       setAllDecks((prev) => prev.filter((d) => d.id !== deckId));
     } catch (err) {
       console.error('Error deleting deck:', err);
@@ -211,14 +222,12 @@ export default function StableHub({ currentUserId, onOpenBuilder }: StableHubPro
     if (activeTab === 'STARTERS') {
       return deck.is_starter;
     }
-    if (activeTab === 'COMMUNITY') {
-      return deck.is_public && !deck.is_starter;
-    }
-    const isMine =
-      deck.is_starter ||
-      !deck.owner_id ||
-      deck.owner_id === currentUserId;
-    return isMine;
+    const isOwnedByMe =
+      Boolean(normalizedUserId) &&
+      !deck.is_starter &&
+      Boolean(deck.owner_id) &&
+      deck.owner_id === normalizedUserId;
+    return isOwnedByMe;
   });
 
   return (
@@ -243,31 +252,33 @@ export default function StableHub({ currentUserId, onOpenBuilder }: StableHubPro
         <div className="stable-header">
           <div>
             <h1>🐎 The Stable</h1>
-            <span className="stable-subtitle">Craft, customize, and manage your Equestrian TCG decks</span>
+            <span className="stable-subtitle">
+              Your private deck garage — public decks you share appear in Community Deck Builds
+            </span>
           </div>
-          <button className="build-new-btn" onClick={() => onOpenBuilder(null, 'CREATE')}>
+          <button
+            type="button"
+            className="build-new-btn"
+            onClick={() => onOpenBuilder(null, 'CREATE')}
+          >
             ✨ Build New Deck ✦
           </button>
         </div>
 
         <div className="stable-tabs">
           <button
+            type="button"
             className={`stable-tab-btn ${activeTab === 'MY_DECKS' ? 'active' : ''}`}
             onClick={() => setActiveTab('MY_DECKS')}
           >
-            My Decks
+            My Decks ({filteredDecks.length})
           </button>
           <button
+            type="button"
             className={`stable-tab-btn ${activeTab === 'STARTERS' ? 'active' : ''}`}
             onClick={() => setActiveTab('STARTERS')}
           >
             Starter Decks (6)
-          </button>
-          <button
-            className={`stable-tab-btn ${activeTab === 'COMMUNITY' ? 'active' : ''}`}
-            onClick={() => setActiveTab('COMMUNITY')}
-          >
-            Community Decks
           </button>
         </div>
 
@@ -278,7 +289,10 @@ export default function StableHub({ currentUserId, onOpenBuilder }: StableHubPro
         ) : (
           <div className="deck-grid">
             {filteredDecks.map((deck) => {
-              const isEditable = !deck.is_starter && (!deck.owner_id || deck.owner_id === currentUserId);
+              const isEditable =
+                !deck.is_starter &&
+                Boolean(normalizedUserId) &&
+                deck.owner_id === normalizedUserId;
 
               return (
                 <div key={deck.id} className="deck-card">
@@ -287,10 +301,17 @@ export default function StableHub({ currentUserId, onOpenBuilder }: StableHubPro
                     style={{
                       backgroundImage: `url(${deck.mane_image_url})`,
                       backgroundPosition: deck.banner_crop_position || '50% 25%',
-                      backgroundSize: deck.banner_zoom && deck.banner_zoom > 100 ? `${deck.banner_zoom}%` : 'cover',
+                      backgroundSize:
+                        deck.banner_zoom && deck.banner_zoom > 100
+                          ? `${deck.banner_zoom}%`
+                          : 'cover',
                     }}
                   >
-                    <div className="deck-card-element">{deck.element}</div>
+                    <div className="deck-card-element">
+                      {deck.is_starter
+                        ? deck.element
+                        : `${deck.is_public ? '🌍 Public' : '🔒 Private'} • ${deck.element}`}
+                    </div>
                   </div>
 
                   <div className="deck-card-info">
@@ -301,7 +322,10 @@ export default function StableHub({ currentUserId, onOpenBuilder }: StableHubPro
                       <span>{deck.card_count} / 70 Cards</span>
                       {deck.is_starter && <span style={{ color: '#ffd700' }}>★ Official Starter</span>}
                       {deck.has_wishlist_cards && (
-                        <span style={{ color: '#fda4af' }} title="Unlock missing cards from packs before queuing">
+                        <span
+                          style={{ color: '#fda4af' }}
+                          title="Unlock missing cards from packs before queuing"
+                        >
                           🔒 Wishlist Cards
                         </span>
                       )}
@@ -311,18 +335,21 @@ export default function StableHub({ currentUserId, onOpenBuilder }: StableHubPro
                       {isEditable ? (
                         <>
                           <button
+                            type="button"
                             className="deck-action-btn btn-primary"
                             onClick={() => onOpenBuilder(deck.id, 'EDIT')}
                           >
                             Edit
                           </button>
                           <button
+                            type="button"
                             className="deck-action-btn btn-copy"
                             onClick={() => onOpenBuilder(deck.id, 'COPY')}
                           >
                             Copy
                           </button>
                           <button
+                            type="button"
                             className="deck-action-btn btn-danger"
                             onClick={() => handleDeleteDeck(deck.id, deck.name)}
                           >
@@ -332,12 +359,14 @@ export default function StableHub({ currentUserId, onOpenBuilder }: StableHubPro
                       ) : (
                         <>
                           <button
+                            type="button"
                             className="deck-action-btn btn-secondary"
                             onClick={() => onOpenBuilder(deck.id, 'VIEW')}
                           >
                             View List
                           </button>
                           <button
+                            type="button"
                             className="deck-action-btn btn-copy"
                             onClick={() => onOpenBuilder(deck.id, 'COPY')}
                           >
@@ -363,7 +392,9 @@ export default function StableHub({ currentUserId, onOpenBuilder }: StableHubPro
                   border: '2px dashed rgba(255, 158, 187, 0.45)',
                 }}
               >
-                No decks found in this category yet. Click <strong>Build New Deck</strong> to create one!
+                {activeTab === 'MY_DECKS'
+                  ? 'You have no custom decks in your Stable yet. Click Build New Deck or copy a Starter Deck to get started!'
+                  : 'No starter decks found.'}
               </div>
             )}
           </div>

@@ -161,7 +161,7 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
 
   // Deck state
   const [deckName, setDeckName] = useState<string>('My Sparkle Deck');
-  const [isPublic, setIsPublic] = useState<boolean>(true);
+  const [isPublic, setIsPublic] = useState<boolean>(false);
   const [maneCard, setManeCard] = useState<Card | null>(null);
   const [storyIds, setStoryIds] = useState<string[]>([]);
   const [sceneIds, setSceneIds] = useState<string[]>([]);
@@ -197,6 +197,9 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
     setActiveDeckId(mode === 'COPY' ? null : deckId);
     setIsGuidedMode(mode === 'CREATE');
     setActiveStep(mode === 'VIEW' ? 'SHOWCASE' : 'MANE');
+    if (mode === 'CREATE' || mode === 'COPY') {
+      setIsPublic(false);
+    }
   }, [deckId, mode]);
 
   useEffect(() => {
@@ -259,7 +262,7 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
                 ? `${deckData.name || 'Deck'} (Copy)`
                 : deckData.name || 'Untitled Deck'
             );
-            setIsPublic(deckData.is_public !== false);
+            setIsPublic(mode === 'EDIT' ? Boolean(deckData.is_public) : false);
             setManeCard(resolvedMane);
             setStoryIds(toSafeStringArray(deckData.story_deck));
             setSceneIds(toSafeStringArray(deckData.scene_deck));
@@ -564,6 +567,7 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
     setActiveMode('COPY');
     setActiveDeckId(null);
     setDeckName((prev) => (prev.endsWith('(Copy)') ? prev : `${prev} (Copy)`));
+    setIsPublic(false);
     setIsGuidedMode(false);
     setActiveStep('MAIN');
   }
@@ -700,6 +704,7 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
       }
 
       invalidateTabCache('decks:list');
+      invalidateTabCache('decks:community');
       alert(
         wishlistCount > 0
           ? `Deck saved with ${wishlistCount} Wishlist card(s)! Revisit the editor after unlocking them to verify.`

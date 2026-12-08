@@ -17,9 +17,10 @@ interface PublicDeck {
   deck_banner_url: string | null;
   banner_crop_position?: string;
   banner_zoom?: number;
-  story_deck: any[];
-  scene_deck: any[];
-  main_deck: any[];
+  card_count?: number;
+  story_deck?: any[];
+  scene_deck?: any[];
+  main_deck?: any[];
   created_at?: string;
 }
 
@@ -41,7 +42,6 @@ export default function CommunityDecksHub({
   const [tierFilter, setTierFilter] = useState<'ALL' | 'META' | 'COMMUNITY'>('ALL');
 
   useEffect(() => {
-    const token = localStorage.getItem('token');
     const applyDecks = (data: any) => {
       if (Array.isArray(data)) {
         const publicUserDecks = data.filter(
@@ -53,21 +53,19 @@ export default function CommunityDecksHub({
     };
 
     fetchWithSWR<any[]>(
-      `decks:list:${token ? 'auth' : 'guest'}`,
+      'decks:community',
       async () => {
-        const res = await fetch(`${API_BASE_URL}/api/decks`, {
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
-        });
+        const res = await fetch(`${API_BASE_URL}/api/decks?scope=COMMUNITY`);
         return res.json();
       },
       {
-        maxAgeMs: 20_000,
+        maxAgeMs: 15_000,
         onBackgroundUpdate: applyDecks,
       }
     )
       .then(applyDecks)
       .catch((err) => {
-        console.error('Failed to load meta/public decks:', err);
+        console.error('Failed to load community decks:', err);
         setLoading(false);
       });
   }, []);
@@ -95,9 +93,9 @@ export default function CommunityDecksHub({
       <div className="community-decks-container">
         <div className="community-decks-header">
           <div>
-            <h2>🌟 Current Meta &amp; Public Decks ✨</h2>
+            <h2>🌍 Community Deck Builds ✨</h2>
             <span className="community-decks-subtitle">
-              Explore featured Kayou MLP TCG meta archetypes and public community lists, inspect cards, or copy directly to your Stable!
+              Browse public decklists shared by duelists across Equestria, inspect card breakdowns, or copy a list into your Stable!
             </span>
           </div>
 
@@ -107,9 +105,9 @@ export default function CommunityDecksHub({
               value={tierFilter}
               onChange={(e) => setTierFilter(e.target.value as 'ALL' | 'META' | 'COMMUNITY')}
             >
-              <option value="ALL">All Lists ({decks.length})</option>
-              <option value="META">🏆 Featured Meta</option>
-              <option value="COMMUNITY">🌍 Community Shared</option>
+              <option value="ALL">All Public Lists ({decks.length})</option>
+              <option value="META">🏆 Featured Builds</option>
+              <option value="COMMUNITY">🌍 Player Shared</option>
             </select>
             <input
               type="text"
@@ -136,14 +134,14 @@ export default function CommunityDecksHub({
 
         {loading ? (
           <div style={{ textAlign: 'center', padding: '60px', color: '#ffd700', fontWeight: 900 }}>
-            Gathering Current Meta &amp; public decklists from Equestria... ✨
+            Gathering Community Deck Builds from Equestria... ✨
           </div>
         ) : filteredDecks.length === 0 ? (
           <div className="community-empty-box">
             <div style={{ fontSize: '40px', marginBottom: '10px' }}>📚✨</div>
             <h3 style={{ margin: '0 0 6px', color: '#ffd700' }}>No Decks Match Your Filter</h3>
             <p style={{ margin: 0, fontSize: '14px' }}>
-              Build a deck in <strong>The Stable</strong> and toggle <strong>Public Deck 🌍</strong> to publish your list here!
+              Build a deck in <strong>The Stable</strong> and toggle <strong>Public</strong> to publish your list here!
             </p>
           </div>
         ) : (
@@ -151,9 +149,11 @@ export default function CommunityDecksHub({
             {filteredDecks.map((deck) => {
               const totalCount =
                 (deck.mane_character ? 1 : 0) +
-                (deck.story_deck?.length || 0) +
-                (deck.scene_deck?.length || 0) +
-                (deck.main_deck?.length || 0);
+                (typeof deck.card_count === 'number'
+                  ? deck.card_count
+                  : (deck.story_deck?.length || 0) +
+                    (deck.scene_deck?.length || 0) +
+                    (deck.main_deck?.length || 0));
               const foilCls = getCardFoilClass({
                 id: deck.mane_character,
                 rarity: deck.mane_rarity,
@@ -173,7 +173,7 @@ export default function CommunityDecksHub({
                     }}
                   >
                     <span className="community-deck-element-pill">
-                      {featured ? '🏆 META • ' : ''}
+                      {featured ? '🏆 FEATURED • ' : ''}
                       {deck.element || 'Unaligned'}
                     </span>
                   </div>
