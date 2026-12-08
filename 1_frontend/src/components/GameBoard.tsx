@@ -718,6 +718,24 @@ export default function GameBoard({
   const oppSeat: '0' | '1' = mySeat === '0' ? '1' : '0';
   const isSpectator = seat === 'spectator';
 
+  const toggleMobileTray = useCallback((tray: 'TOP_OPP' | 'BOTTOM_SELF') => {
+    setMobileMenuOpen(false);
+    setOpenRetireSide('NONE');
+    setOpenMobileDrawer((prev) => (prev === tray ? 'NONE' : tray));
+  }, []);
+
+  const toggleRetireSide = useCallback((side: 'LEFT_OPP' | 'RIGHT_SELF') => {
+    setMobileMenuOpen(false);
+    setOpenMobileDrawer('NONE');
+    setOpenRetireSide((prev) => (prev === side ? 'NONE' : side));
+  }, []);
+
+  const closeAllMobileOverlays = useCallback(() => {
+    setOpenMobileDrawer('NONE');
+    setOpenRetireSide('NONE');
+    setMobileMenuOpen(false);
+  }, []);
+
   const flushQueuedActions = useCallback(
     (socket: WebSocket) => {
       if (socket.readyState !== WebSocket.OPEN || isSpectator) return;
@@ -1099,6 +1117,9 @@ export default function GameBoard({
 
   const handleHandCardClick = (card: CardDefinition) => {
     setHoveredActingCard(card);
+    if (isOneHandMobile) {
+      closeAllMobileOverlays();
+    }
     if (selectedHandCardId === card.id) {
       setSelectedHandCardId(null);
       setLocalHintText(null);
@@ -1187,6 +1208,10 @@ export default function GameBoard({
     ownerSide: 'SELF' | 'OPPONENT',
     lane: 'left' | 'center' | 'right'
   ) => {
+    if (isOneHandMobile && (openMobileDrawer !== 'NONE' || openRetireSide !== 'NONE' || mobileMenuOpen)) {
+      closeAllMobileOverlays();
+    }
+
     if (isMyPendingTargetTurn && gameState.pendingTarget) {
       const isValid = gameState.pendingTarget.validTargets.some(
         (t) => t.owner === ownerSide && t.lane === lane
@@ -1260,6 +1285,8 @@ export default function GameBoard({
 
     if (target === 'TOP_OPP') {
       if (openMobileDrawer !== 'TOP_OPP' && deltaY > 24) {
+        setMobileMenuOpen(false);
+        setOpenRetireSide('NONE');
         setOpenMobileDrawer('TOP_OPP');
         trayDragStartYRef.current = e.clientY;
       } else if (openMobileDrawer === 'TOP_OPP' && deltaY < -24) {
@@ -1269,6 +1296,8 @@ export default function GameBoard({
       }
     } else if (target === 'BOTTOM_SELF') {
       if (openMobileDrawer !== 'BOTTOM_SELF' && deltaY < -24) {
+        setMobileMenuOpen(false);
+        setOpenRetireSide('NONE');
         setOpenMobileDrawer('BOTTOM_SELF');
         trayDragStartYRef.current = e.clientY;
       } else if (openMobileDrawer === 'BOTTOM_SELF' && deltaY > 24) {
@@ -1431,7 +1460,7 @@ export default function GameBoard({
       if (selectedHandCard) {
         return (
           <span className="timeline-wait-pill hint">
-            👆 {compact ? 'Tap or drag to lane' : `Click or drag ${selectedHandCard.name} to a lane`}
+            👆 {compact ? 'Tap lane to play' : `Click or drag ${selectedHandCard.name} to a lane`}
           </span>
         );
       }
@@ -1566,7 +1595,7 @@ export default function GameBoard({
                         setPowerBreakdown(details);
                       }}
                     >
-                      <span>⚡ {details.totalPower}</span>
+                      <span>⚡ Inspo {details.totalPower}</span>
                       <span className="power-subscript-info">
                         {totalBonus > 0 ? `+${totalBonus} ⓘ` : 'ⓘ'}
                       </span>
@@ -1702,7 +1731,7 @@ export default function GameBoard({
                   st.isStoryCompleted && st.storyCard && setHoveredActingCard(st.storyCard)
                 }
                 onClick={() => {
-                  if (inDrawer && st.isStoryCompleted && st.storyCard) {
+                  if (st.isStoryCompleted && st.storyCard) {
                     setInspectedCard(st.storyCard);
                   }
                 }}
@@ -1723,7 +1752,7 @@ export default function GameBoard({
                       alt={`Story Stage ${st.stage}`}
                       className="rotated-story-back-img"
                     />
-                    <span className="story-stage-label-pill">Stage {st.stage}</span>
+                    <span className="story-stage-label-pill">Story {st.stage}</span>
                   </div>
                 )}
 
@@ -1781,21 +1810,23 @@ export default function GameBoard({
     return (
       <div className="resource-deck-row">
         {compactDecks ? (
-          <span className="mobile-deck-count-chip">🌈 {player.sceneDeck.length}</span>
+          <span className="mobile-deck-count-chip" title="Scene Deck Remaining">
+            🌈 Deck {player.sceneDeck.length}
+          </span>
         ) : (
-          <div className="side-portrait-zone">
+          <div className="side-portrait-zone" title="Scene Deck (Force of Harmony)">
             <div className="deck-pile-wrapper">
               <img src={CARD_BACK_URL} alt="Scene Deck" className="kayou-card-back-img" />
               <span className="deck-count-pill">{player.sceneDeck.length}</span>
             </div>
-            <span className="zone-caption">Scenes</span>
+            <span className="zone-caption">Harmony Deck</span>
           </div>
         )}
 
         <div className="scene-area-tray">
           {player.sceneArea.length === 0 ? (
             <span className="slot-empty-label" style={{ margin: '0 auto' }}>
-              Scene Area (0/0)
+              Harmony / Scene Area (0/0)
             </span>
           ) : (
             player.sceneArea.map((sc, idx) => (
@@ -1806,7 +1837,7 @@ export default function GameBoard({
                 }`}
                 onMouseEnter={() => sc.isFaceUp && setHoveredActingCard(sc.card)}
                 onClick={() => {
-                  if (inDrawer && sc.isFaceUp) setInspectedCard(sc.card);
+                  if (sc.isFaceUp) setInspectedCard(sc.card);
                 }}
                 onContextMenu={(e) => handleContextMenu(e, sc.isFaceUp ? sc.card : null)}
                 onTouchStart={() => handleTouchStartInspect(sc.isFaceUp ? sc.card : null)}
@@ -1828,14 +1859,16 @@ export default function GameBoard({
         </div>
 
         {compactDecks ? (
-          <span className="mobile-deck-count-chip">🃏 {player.mainDeck.length}</span>
+          <span className="mobile-deck-count-chip" title="Main Deck Remaining">
+            🃏 Deck {player.mainDeck.length}
+          </span>
         ) : (
-          <div className="side-portrait-zone">
+          <div className="side-portrait-zone" title="Main Deck">
             <div className="deck-pile-wrapper">
               <img src={CARD_BACK_URL} alt="Main Deck" className="kayou-card-back-img" />
               <span className="deck-count-pill">{player.mainDeck.length}</span>
             </div>
-            <span className="zone-caption">Deck</span>
+            <span className="zone-caption">Main Deck</span>
           </div>
         )}
       </div>
@@ -1858,14 +1891,14 @@ export default function GameBoard({
               className="hud-pill"
               style={{ background: '#fef08a', borderColor: '#f59e0b', color: '#78350f' }}
             >
-              🏷️ -{player.nextCardCostDiscount.amount}
+              🏷️ -{player.nextCardCostDiscount.amount} Cost
             </span>
           )}
-          <span className="hud-pill story-pill">📖 {player.storyProgress}/4</span>
+          <span className="hud-pill story-pill">📖 Story {player.storyProgress}/4</span>
           <span className="hud-pill">
-            🌈 {readyHarmony}/{player.sceneArea.length}
+            🌈 Harmony {readyHarmony}/{player.sceneArea.length}
           </span>
-          <span className="hud-pill">🃏 {player.hand.length}</span>
+          <span className="hud-pill">🃏 Hand {player.hand.length}</span>
         </div>
       </div>
     );
@@ -1914,9 +1947,9 @@ export default function GameBoard({
             <strong style={{ fontSize: '12px' }}>
               {isOpponent ? `👑 Rival: ${player.displayName}` : `✨ You: ${player.displayName}`}
             </strong>
-            <span className="mobile-mini-stat">📖 {player.storyProgress}/4</span>
+            <span className="mobile-mini-stat">📖 Story {player.storyProgress}/4</span>
             <span className="mobile-mini-stat">
-              🌈 {readyHarmony}/{player.sceneArea.length}
+              🌈 Harmony {readyHarmony}/{player.sceneArea.length}
             </span>
           </div>
           <button
@@ -1930,7 +1963,14 @@ export default function GameBoard({
         </div>
 
         <div className="mobile-tray-content-row">
+          <div className="sidebar-pane-label" style={{ paddingLeft: '2px' }}>
+            📖 Story Stages ({player.storyProgress}/4)
+          </div>
           {renderStoryAndRetireBand(player, isOpponent, true, true)}
+
+          <div className="sidebar-pane-label" style={{ paddingLeft: '2px', marginTop: '2px' }}>
+            🌈 Force of Harmony / Scenes ({readyHarmony} Open / {player.sceneArea.length} Total)
+          </div>
           {renderSceneAndDecksBand(player, true, true)}
         </div>
       </>
@@ -2464,7 +2504,7 @@ export default function GameBoard({
                 alt={gameState.lastClashEvent.attackerCard.name}
               />
               <strong style={{ fontSize: '20px', color: '#fde047' }}>
-                ⚡ {gameState.lastClashEvent.attackerTotalPower}
+                ⚡ Inspo {gameState.lastClashEvent.attackerTotalPower}
               </strong>
             </div>
 
@@ -2484,7 +2524,7 @@ export default function GameBoard({
                 alt={gameState.lastClashEvent.defenderCard.name}
               />
               <strong style={{ fontSize: '20px', color: '#fde047' }}>
-                ⚡ {gameState.lastClashEvent.defenderTotalPower}
+                ⚡ Inspo {gameState.lastClashEvent.defenderTotalPower}
               </strong>
             </div>
           </div>
@@ -3102,9 +3142,7 @@ export default function GameBoard({
           <button
             type="button"
             className="retire-edge-tab left-tab"
-            onClick={() =>
-              setOpenRetireSide((prev) => (prev === 'LEFT_OPP' ? 'NONE' : 'LEFT_OPP'))
-            }
+            onClick={() => toggleRetireSide('LEFT_OPP')}
           >
             🪦 Rival ({opp.retirement.length})
           </button>
@@ -3112,9 +3150,7 @@ export default function GameBoard({
           <button
             type="button"
             className="retire-edge-tab right-tab"
-            onClick={() =>
-              setOpenRetireSide((prev) => (prev === 'RIGHT_SELF' ? 'NONE' : 'RIGHT_SELF'))
-            }
+            onClick={() => toggleRetireSide('RIGHT_SELF')}
           >
             🪦 You ({me.retirement.length})
           </button>
@@ -3144,9 +3180,9 @@ export default function GameBoard({
               <div className="mobile-mane-text-col">
                 <div className="mobile-mane-name-row">
                   <strong>👑 {opp.displayName}</strong>
-                  <span className="mobile-mini-stat">📖 {opp.storyProgress}/4</span>
+                  <span className="mobile-mini-stat">📖 Story {opp.storyProgress}/4</span>
                   <span className="mobile-mini-stat">
-                    🌈 {oppOpenScenes}/{oppTotalScenes}
+                    🌈 Harmony {oppOpenScenes}/{oppTotalScenes}
                   </span>
                   <span className="mobile-mini-stat">🪦 {opp.retirement.length}</span>
                 </div>
@@ -3177,7 +3213,11 @@ export default function GameBoard({
                 type="button"
                 className="mobile-icon-btn"
                 title="Match Menu"
-                onClick={() => setMobileMenuOpen((prev) => !prev)}
+                onClick={() => {
+                  setOpenMobileDrawer('NONE');
+                  setOpenRetireSide('NONE');
+                  setMobileMenuOpen((prev) => !prev);
+                }}
               >
                 ⚙️
               </button>
@@ -3229,11 +3269,9 @@ export default function GameBoard({
             onPointerDown={(e) => handleTrayPointerDown(e, 'TOP_OPP')}
             onPointerMove={handleTrayPointerMove}
             onPointerUp={handleTrayPointerUp}
-            onClick={() =>
-              setOpenMobileDrawer((prev) => (prev === 'TOP_OPP' ? 'NONE' : 'TOP_OPP'))
-            }
+            onClick={() => toggleMobileTray('TOP_OPP')}
           >
-            ⌄ Slide Rival Tray ({oppOpenScenes}/{oppTotalScenes} • 📖 {opp.storyProgress}/4)
+            ⌄ Rival Story &amp; Harmony ({oppOpenScenes}/{oppTotalScenes} • 📖 {opp.storyProgress}/4)
           </button>
 
           <div
@@ -3270,13 +3308,13 @@ export default function GameBoard({
 
               <div className="center-harmony-hud-row">
                 <span className="center-hud-pill self">
-                  🌈 You: <strong>{myOpenScenes}/{myTotalScenes}</strong> Open
+                  🌈 Harmony: <strong>{myOpenScenes}/{myTotalScenes}</strong>
                 </span>
                 <span className="center-hud-pill opp">
-                  👑 Rival: <strong>{oppOpenScenes}/{oppTotalScenes}</strong> Open
+                  👑 Rival: <strong>{oppOpenScenes}/{oppTotalScenes}</strong>
                 </span>
                 <span className="center-hud-pill story">
-                  📖 {me.storyProgress}/4 vs {opp.storyProgress}/4
+                  📖 Story {me.storyProgress}/4 vs {opp.storyProgress}/4
                 </span>
               </div>
 
@@ -3315,11 +3353,9 @@ export default function GameBoard({
             onPointerDown={(e) => handleTrayPointerDown(e, 'BOTTOM_SELF')}
             onPointerMove={handleTrayPointerMove}
             onPointerUp={handleTrayPointerUp}
-            onClick={() =>
-              setOpenMobileDrawer((prev) => (prev === 'BOTTOM_SELF' ? 'NONE' : 'BOTTOM_SELF'))
-            }
+            onClick={() => toggleMobileTray('BOTTOM_SELF')}
           >
-            ⌃ Slide Your Tray ({myOpenScenes}/{myTotalScenes} • 📖 {me.storyProgress}/4)
+            ⌃ Your Story &amp; Harmony ({myOpenScenes}/{myTotalScenes} • 📖 {me.storyProgress}/4)
           </button>
 
           <div className="mobile-mane-header self">
@@ -3333,9 +3369,9 @@ export default function GameBoard({
               <div className="mobile-mane-text-col">
                 <div className="mobile-mane-name-row">
                   <strong>✨ {me.displayName}</strong>
-                  <span className="mobile-mini-stat">📖 {me.storyProgress}/4</span>
+                  <span className="mobile-mini-stat">📖 Story {me.storyProgress}/4</span>
                   <span className="mobile-mini-stat">
-                    🌈 {myOpenScenes}/{myTotalScenes}
+                    🌈 Harmony {myOpenScenes}/{myTotalScenes}
                   </span>
                   <span className="mobile-mini-stat">🪦 {me.retirement.length}</span>
                   {canActivateMyMane && (
@@ -3541,13 +3577,13 @@ export default function GameBoard({
                     className="center-hud-pill self"
                     title="Your untapped (open) Force of Harmony scenes out of total scenes in your Scene Area"
                   >
-                    🌈 Your Open Scenes: <strong>{myOpenScenes}/{myTotalScenes}</strong>
+                    🌈 Your Harmony: <strong>{myOpenScenes}/{myTotalScenes}</strong> Open
                   </span>
                   <span
                     className="center-hud-pill opp"
                     title="Opponent's untapped (open) Force of Harmony scenes out of total scenes in their Scene Area"
                   >
-                    👑 Rival Open Scenes: <strong>{oppOpenScenes}/{oppTotalScenes}</strong>
+                    👑 Rival Harmony: <strong>{oppOpenScenes}/{oppTotalScenes}</strong> Open
                   </span>
                   <span
                     className="center-hud-pill story"
