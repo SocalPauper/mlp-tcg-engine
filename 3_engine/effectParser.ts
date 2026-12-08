@@ -31,7 +31,7 @@ export function sanitizeCardText(raw?: string): string {
     .replace(/<ref\b[^>]*\/?>/gi, ' ')
     .replace(/\{\{[^}]*$/g, '')
     .replace(/\{\{|\}\}/g, '')
-    .replace(/\s*\[(?!Game Win\])[^\]]+\]\s*(?=$|\n)/gi, '')
+    .replace(/\s*\[(?!Game Win\])[^\]]+\]/gi, '')
     .replace(/\bonly\s+only\b/gi, 'Only')
     .replace(/[ \t]+/g, ' ')
     .replace(/\s*\n\s*/g, '\n')
@@ -97,11 +97,11 @@ export function matchesCardKeywordExact(
     .filter(Boolean);
 
   for (const target of alternatives) {
-    if (!isNonCharacter && cardName === target) return true;
+    if (cardName === target) return true;
+    if (isNonCharacter) continue;
 
     if (traitEntries.includes(target)) return true;
-
-    if (!isNonCharacter && cardTypeLower === target) return true;
+    if (cardTypeLower === target) return true;
 
     const escaped = target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const wordBoundaryRegex = new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`, 'i');

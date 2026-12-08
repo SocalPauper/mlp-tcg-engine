@@ -47,12 +47,13 @@ interface StandingsHubProps {
 }
 
 const TIER_LIST = [
-  { name: 'Bronze Foal', badge: '🥉', range: '< 1100 MMR', color: '#d97706' },
-  { name: 'Silver Filly', badge: '🥈', range: '1100 – 1249', color: '#cbd5e1' },
-  { name: 'Gold Unicorn', badge: '🦄', range: '1250 – 1399', color: '#fbbf24' },
-  { name: 'Platinum Pegasus', badge: '🪽', range: '1400 – 1549', color: '#e2e8f0' },
-  { name: 'Diamond Alicorn', badge: '💎', range: '1550 – 1699', color: '#38bdf8' },
-  { name: 'Grand Princess', badge: '👑', range: '1700+ MMR', color: '#fde047' },
+  { name: 'Earth Pony', badge: '🌾', range: '< 1100 MMR', color: '#f59e0b' },
+  { name: 'Pegasus', badge: '🪽', range: '1100 – 1249', color: '#e2e8f0' },
+  { name: 'Unicorn', badge: '🦄', range: '1250 – 1399', color: '#c084fc' },
+  { name: 'Crystal Pony', badge: '💎', range: '1400 – 1549', color: '#67e8f9' },
+  { name: 'Wonderbolt', badge: '⚡', range: '1550 – 1699', color: '#38bdf8' },
+  { name: 'Alicorn', badge: '✨', range: '1700 – 1849', color: '#f472b6' },
+  { name: 'Element of Harmony', badge: '👑', range: '1850+ MMR', color: '#fde047' },
 ];
 
 export default function StandingsHub({ currentUser, onQueueRanked }: StandingsHubProps) {

@@ -9,20 +9,21 @@ const PLACEMENT_REQUIRED = 5;
 export function getRankTier(mmr: number, placementMatches: number) {
   if (placementMatches < PLACEMENT_REQUIRED) {
     return {
-      tier: 'Unranked',
-      badge: '🔮',
+      tier: 'Unranked Foal',
+      badge: '🍼',
       color: '#c4b5fd',
       isPlacement: true,
       placementsCompleted: placementMatches,
       placementsRequired: PLACEMENT_REQUIRED,
     };
   }
-  if (mmr >= 1700) return { tier: 'Grand Princess', badge: '👑', color: '#fde047', isPlacement: false };
-  if (mmr >= 1550) return { tier: 'Diamond Alicorn', badge: '💎', color: '#38bdf8', isPlacement: false };
-  if (mmr >= 1400) return { tier: 'Platinum Pegasus', badge: '🪽', color: '#e2e8f0', isPlacement: false };
-  if (mmr >= 1250) return { tier: 'Gold Unicorn', badge: '🦄', color: '#fbbf24', isPlacement: false };
-  if (mmr >= 1100) return { tier: 'Silver Filly', badge: '🥈', color: '#cbd5e1', isPlacement: false };
-  return { tier: 'Bronze Foal', badge: '🥉', color: '#d97706', isPlacement: false };
+  if (mmr >= 1850) return { tier: 'Element of Harmony', badge: '👑', color: '#fde047', isPlacement: false };
+  if (mmr >= 1700) return { tier: 'Alicorn', badge: '✨', color: '#f472b6', isPlacement: false };
+  if (mmr >= 1550) return { tier: 'Wonderbolt', badge: '⚡', color: '#38bdf8', isPlacement: false };
+  if (mmr >= 1400) return { tier: 'Crystal Pony', badge: '💎', color: '#67e8f9', isPlacement: false };
+  if (mmr >= 1250) return { tier: 'Unicorn', badge: '🦄', color: '#c084fc', isPlacement: false };
+  if (mmr >= 1100) return { tier: 'Pegasus', badge: '🪽', color: '#e2e8f0', isPlacement: false };
+  return { tier: 'Earth Pony', badge: '🌾', color: '#f59e0b', isPlacement: false };
 }
 
 function extractToken(req: any): string | null {

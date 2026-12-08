@@ -7,6 +7,7 @@ import { fileURLToPath } from 'url';
 import { pool } from '../../4_data/db.js';
 import { verifyJwtToken } from '../middleware/authMiddleware.js';
 import { invalidateAdminStatsCache } from '../routes/admin.js';
+import { recordRankedMatchResult } from '../routes/ranked.js';
 import {
   KayouGameState,
   CardDefinition,
@@ -1645,6 +1646,12 @@ export class GameManager {
           console.error('[RANKED ELO RECORD ERROR]', err);
         } finally {
           client.release();
+        }
+
+        try {
+          await recordRankedMatchResult(winnerUserId, loserUserId);
+        } catch (err) {
+          console.error('[RANKED STANDINGS RECORD ERROR]', err);
         }
       }
     }
