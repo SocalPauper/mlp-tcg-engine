@@ -575,10 +575,10 @@ export default function ShopView() {
           <div className="shop-section">
             <div className="shop-section-header">
               <h3>Mane 6 Character-Specific Packs (3 Cards)</h3>
-              <span className="week-tag">Targeted Character Pools • 75 Pts</span>
+              <span className="week-tag">Targeted Character Pools • 125 Pts</span>
             </div>
             <p className="shop-section-desc">
-              Each pack contains 3 cards featuring or referencing that specific Mane Character. Any 5th+ duplicate copy automatically refunds Pony Points!
+              Each pack contains 3 chase cards featuring or referencing that specific Mane Character. Excess copies beyond a 4-card playset automatically convert into Pony Points dust!
             </p>
 
             <div className="packs-showcase-grid">
@@ -609,6 +609,17 @@ export default function ShopView() {
                       <span className="pack-dist-cost">{tier.cost} Pts</span>
                     </div>
                     <p className="pack-dist-desc">{tier.description}</p>
+
+                    {tier.rates && (
+                      <div className="pack-odds-pills">
+                        {Object.entries(tier.rates).map(([rar, prob]) => (
+                          <span key={rar} className="odds-pill">
+                            {rar}: {formatRate(Number(prob))}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
                     <button
                       type="button"
                       className="shop-buy-btn"
@@ -635,7 +646,7 @@ export default function ShopView() {
           </div>
           <p className="shop-section-desc">
             Convert any duplicate cards beyond a full <strong>4-card playset</strong> (or 1x for Main Characters) back into Pony Points:{' '}
-            <strong>SR: 20 • CR: 60 • GR / Shining (※): 100</strong>
+            <strong>SR: 15 • UR: 35 • CR: 50 • GR / Shining (※): 80</strong>
           </p>
           <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
             <button

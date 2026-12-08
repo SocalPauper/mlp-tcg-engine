@@ -68,67 +68,67 @@ const PACK_TIERS: Record<string, PackTierConfig> = {
   CHAR_TWILIGHT: {
     name: 'Twilight Sparkle Pack',
     badge: '3 TWILIGHT CARDS',
-    cost: 75,
+    cost: 125,
     packsCount: 1,
     cardsPerPack: 3,
     category: 'CHARACTER',
     characterFilter: 'Twilight Sparkle',
-    description: '3 cards featuring or referencing Twilight Sparkle!',
+    description: '3 chase cards featuring or referencing Twilight Sparkle!',
     rates: CHARACTER_PACK_RATES,
   },
   CHAR_RAINBOW: {
     name: 'Rainbow Dash Pack',
     badge: '3 RAINBOW CARDS',
-    cost: 75,
+    cost: 125,
     packsCount: 1,
     cardsPerPack: 3,
     category: 'CHARACTER',
     characterFilter: 'Rainbow Dash',
-    description: '3 cards featuring or referencing Rainbow Dash!',
+    description: '3 chase cards featuring or referencing Rainbow Dash!',
     rates: CHARACTER_PACK_RATES,
   },
   CHAR_APPLEJACK: {
     name: 'Applejack Pack',
     badge: '3 APPLEJACK CARDS',
-    cost: 75,
+    cost: 125,
     packsCount: 1,
     cardsPerPack: 3,
     category: 'CHARACTER',
     characterFilter: 'Applejack',
-    description: '3 cards featuring or referencing Applejack!',
+    description: '3 chase cards featuring or referencing Applejack!',
     rates: CHARACTER_PACK_RATES,
   },
   CHAR_RARITY: {
     name: 'Rarity Pack',
     badge: '3 RARITY CARDS',
-    cost: 75,
+    cost: 125,
     packsCount: 1,
     cardsPerPack: 3,
     category: 'CHARACTER',
     characterFilter: 'Rarity',
-    description: '3 cards featuring or referencing Rarity!',
+    description: '3 chase cards featuring or referencing Rarity!',
     rates: CHARACTER_PACK_RATES,
   },
   CHAR_FLUTTERSHY: {
     name: 'Fluttershy Pack',
     badge: '3 FLUTTERSHY CARDS',
-    cost: 75,
+    cost: 125,
     packsCount: 1,
     cardsPerPack: 3,
     category: 'CHARACTER',
     characterFilter: 'Fluttershy',
-    description: '3 cards featuring or referencing Fluttershy!',
+    description: '3 chase cards featuring or referencing Fluttershy!',
     rates: CHARACTER_PACK_RATES,
   },
   CHAR_PINKIE: {
     name: 'Pinkie Pie Pack',
     badge: '3 PINKIE CARDS',
-    cost: 75,
+    cost: 125,
     packsCount: 1,
     cardsPerPack: 3,
     category: 'CHARACTER',
     characterFilter: 'Pinkie Pie',
-    description: '3 cards featuring or referencing Pinkie Pie!',
+    description: '3 chase cards featuring or referencing Pinkie Pie!',
     rates: CHARACTER_PACK_RATES,
   },
 };
@@ -136,15 +136,15 @@ const PACK_TIERS: Record<string, PackTierConfig> = {
 const TRADE_IN_VALUES: Record<string, number> = {
   C: 5,
   U: 10,
-  R: 15,
-  SPR: 15,
-  SR: 20,
-  SSR: 35,
-  UR: 50,
-  CR: 60,
-  DR: 80,
-  SHINING: 100,
-  GR: 100,
+  R: 12,
+  SPR: 12,
+  SR: 15,
+  SSR: 25,
+  UR: 35,
+  CR: 50,
+  DR: 65,
+  SHINING: 80,
+  GR: 80,
 };
 
 function getCurrentWeekId() {
@@ -161,7 +161,7 @@ function getCardDustRate(cardId: string, rarity: string): number {
   if (String(cardId || '').trim().toUpperCase().endsWith('-S')) {
     return TRADE_IN_VALUES.SHINING;
   }
-  return TRADE_IN_VALUES[String(rarity || 'SR').trim().toUpperCase()] ?? 20;
+  return TRADE_IN_VALUES[String(rarity || 'SR').trim().toUpperCase()] ?? 15;
 }
 
 function getMaxPlaysetForCard(cardType: string): number {
@@ -338,33 +338,66 @@ router.get('/status', authenticateToken, async (req: AuthenticatedRequest, res) 
       [weekId]
     );
 
-    if (dealsRes.rows.length === 0) {
+    if (dealsRes.rows.length < 4) {
+      // Self-heal weekly_shop_deals sequence if out of sync so all 4 easels insert cleanly
+      await client
+        .query(
+          `DO $$
+           BEGIN
+             PERFORM setval(
+               'game.weekly_shop_deals_id_seq',
+               COALESCE((SELECT MAX(id) FROM game.weekly_shop_deals), 1),
+               true
+             );
+           EXCEPTION WHEN OTHERS THEN
+             NULL;
+           END $$;`
+        )
+        .catch(() => {});
+
       const slotSpecs = [
         { query: `rarity = 'SR' AND id NOT ILIKE '%-S'`, price: 150 },
-        { query: `rarity = 'UR' AND id NOT ILIKE '%-S'`, price: 350 },
-        { query: `(rarity = 'CR' OR id ILIKE '%-S')`, price: 350 },
+        { query: `rarity = 'UR' AND id NOT ILIKE '%-S'`, price: 300 },
+        { query: `(rarity = 'CR' OR id ILIKE '%-S')`, price: 450 },
         { query: `rarity = 'GR'`, price: 600 },
       ];
 
-      const chosenIds = new Set<string>();
+      const existingSlots = new Set<number>(
+        dealsRes.rows.map((r: any) => Number(r.slot_index))
+      );
+      const chosenIds = new Set<string>(
+        dealsRes.rows.map((r: any) => String(r.card_id))
+      );
+
       for (let i = 0; i < slotSpecs.length; i++) {
+        const slotIndex = i + 1;
+        if (existingSlots.has(slotIndex)) continue;
+
         const spec = slotSpecs[i];
         let pickRes = await client.query(
-          `SELECT id FROM game.cards WHERE ${spec.query} ORDER BY RANDOM() LIMIT 1`
+          `SELECT id FROM game.cards WHERE ${spec.query} ORDER BY RANDOM() LIMIT 5`
         );
         if (pickRes.rows.length === 0) {
           pickRes = await client.query(
-            `SELECT id FROM game.cards WHERE rarity IN ('SR', 'UR', 'CR', 'GR', 'DR') ORDER BY RANDOM() LIMIT 1`
+            `SELECT id FROM game.cards WHERE rarity IN ('SR', 'UR', 'CR', 'GR', 'DR') ORDER BY RANDOM() LIMIT 5`
           );
         }
-        const pickedId = pickRes.rows[0]?.id;
-        if (pickedId && !chosenIds.has(pickedId)) {
-          chosenIds.add(pickedId);
-          await client.query(
-            `INSERT INTO game.weekly_shop_deals (card_id, price, week_identifier, slot_index)
-             VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
-            [pickedId, spec.price, weekId, i + 1]
-          );
+        const pickedRow = pickRes.rows.find((r: any) => !chosenIds.has(String(r.id))) || pickRes.rows[0];
+        const pickedId = pickedRow?.id;
+        if (pickedId) {
+          chosenIds.add(String(pickedId));
+          try {
+            await client.query(
+              `INSERT INTO game.weekly_shop_deals (card_id, price, week_identifier, slot_index)
+               SELECT $1, $2, $3, $4
+               WHERE NOT EXISTS (
+                 SELECT 1 FROM game.weekly_shop_deals WHERE week_identifier = $3 AND slot_index = $4
+               )`,
+              [pickedId, spec.price, weekId, slotIndex]
+            );
+          } catch (insertErr) {
+            console.warn('[WEEKLY DEAL SLOT INSERT SKIPPED]', slotIndex, insertErr);
+          }
         }
       }
 
