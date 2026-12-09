@@ -141,18 +141,6 @@ function computeDeckDraftStatus(params: {
   if (params.sceneIds.length !== 15) return true;
   if (params.mainIds.length !== 50) return true;
 
-  const maneCard = params.cardMap.get(String(params.maneId).toLowerCase());
-  const maneEl = String(maneCard?.element || '').trim().toLowerCase();
-  if (maneEl) {
-    for (const rawId of params.mainIds) {
-      const c = params.cardMap.get(String(rawId).toLowerCase());
-      if (!c || isEverydayCardRecord(c)) continue;
-      const cEl = String(c.element || '').trim().toLowerCase();
-      if (cEl && cEl !== 'none' && cEl !== maneEl) {
-        return true;
-      }
-    }
-  }
   return false;
 }
 
@@ -341,21 +329,22 @@ router.get('/decks', async (req, res) => {
 
 router.get('/decks/:id', async (req, res) => {
   const { id } = req.params;
+  const deckParamId = Array.isArray(id) ? id[0] : String(id || '');
   const requesterId = getOptionalUserId(req);
 
   try {
     const cardMap = await getCardLookupMap();
 
-    if (id.startsWith('starter-')) {
+    if (deckParamId.startsWith('starter-')) {
       const starters = await buildStarterDecks(cardMap);
-      const foundStarter = starters.find((s: any) => s.id === id);
+      const foundStarter = starters.find((s: any) => s.id === deckParamId);
       if (!foundStarter) {
         return res.status(404).json({ success: false, message: 'Starter deck not found.' });
       }
       return res.json(foundStarter);
     }
 
-    const result = await pool.query('SELECT * FROM auth.decks WHERE id = $1;', [id]);
+    const result = await pool.query('SELECT * FROM auth.decks WHERE id = $1;', [deckParamId]);
     if (result.rows.length === 0) {
       return res.status(404).json({ success: false, message: 'Deck not found.' });
     }
@@ -416,7 +405,7 @@ router.post('/decks', authenticateToken, async (req: AuthenticatedRequest, res) 
       [authorId]
     );
     const authorName =
-      userRes.rows[0]?.author_name || req.user?.displayName || req.user?.username || 'Player';
+      userRes.rows[0]?.author_name || req.user?.username || 'Player';
 
     const cardMap = await getCardLookupMap();
     const validationErr = validateRulesV130Deck(
@@ -473,13 +462,14 @@ router.post('/decks', authenticateToken, async (req: AuthenticatedRequest, res) 
 
 router.put('/decks/:id', authenticateToken, async (req: AuthenticatedRequest, res) => {
   const { id } = req.params;
+  const deckParamId = Array.isArray(id) ? id[0] : String(id || '');
   const authorId = req.user?.id ? String(req.user.id) : null;
 
   if (!authorId) {
     return res.status(401).json({ success: false, message: 'Unauthorized.' });
   }
 
-  if (id.startsWith('starter-')) {
+  if (deckParamId.startsWith('starter-')) {
     return res.status(403).json({
       success: false,
       message: 'Starter decks cannot be edited directly. Copy the deck to customize it.',
@@ -517,7 +507,7 @@ router.put('/decks/:id', authenticateToken, async (req: AuthenticatedRequest, re
   try {
     const ownerCheck = await pool.query(
       'SELECT author_id FROM auth.decks WHERE id = $1 LIMIT 1;',
-      [id]
+      [deckParamId]
     );
     if (ownerCheck.rows.length === 0) {
       return res.status(404).json({ success: false, message: 'Deck not found.' });
@@ -573,7 +563,7 @@ router.put('/decks/:id', authenticateToken, async (req: AuthenticatedRequest, re
         banner_crop_position: banner_crop_position || '50% 25%',
         banner_zoom: Number(banner_zoom || 100),
       }),
-      id,
+      deckParamId,
       authorId,
     ]);
 
@@ -587,13 +577,14 @@ router.put('/decks/:id', authenticateToken, async (req: AuthenticatedRequest, re
 
 router.delete('/decks/:id', authenticateToken, async (req: AuthenticatedRequest, res) => {
   const { id } = req.params;
+  const deckParamId = Array.isArray(id) ? id[0] : String(id || '');
   const authorId = req.user?.id ? String(req.user.id) : null;
 
   if (!authorId) {
     return res.status(401).json({ success: false, message: 'Unauthorized.' });
   }
 
-  if (id.startsWith('starter-')) {
+  if (deckParamId.startsWith('starter-')) {
     return res.status(403).json({
       success: false,
       message: 'Starter decks cannot be deleted.',
@@ -603,7 +594,7 @@ router.delete('/decks/:id', authenticateToken, async (req: AuthenticatedRequest,
   try {
     const result = await pool.query(
       'DELETE FROM auth.decks WHERE id = $1 AND author_id::text = $2 RETURNING id;',
-      [id, authorId]
+      [deckParamId, authorId]
     );
     if (result.rows.length === 0) {
       return res.status(403).json({

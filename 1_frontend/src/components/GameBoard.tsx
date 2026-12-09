@@ -2121,6 +2121,7 @@ export default function GameBoard({
   const delayedTriggers = gameState.delayedTriggers || [];
   const myReward = !isSpectator ? gameState.rewardSummary?.[mySeat] : undefined;
 
+  const isAttackerInContact = gameState.turnPlayerId === mySeat;
   const myEligibleBoostCount = myOpenEligibleBoostScenes;
   const oppEligibleBoostCount = oppOpenEligibleBoostScenes;
 
