@@ -132,7 +132,7 @@ function isFreePoolCard(card: Card): boolean {
 }
 
 function resolveImportedCardId(rawId: string, cardMap: Map<string, Card>): Card | undefined {
-  const cleaned = rawId.trim().toUpperCase();
+  const cleaned = rawId.trim().toUpperCase().replace(/[()[\]]/g, '');
   if (!cleaned) return undefined;
 
   const shining = cleaned.startsWith('※') || cleaned.endsWith('-S');
@@ -656,7 +656,7 @@ export default function DeckBuilder({
     return total;
   }, [maneCard, groupedStories, groupedScenes, groupedMain, ownedCounts]);
 
-  // Real-time deck legality & Draft evaluation
+  // Real-time deck legality (70-card structure + copy caps + owned cards) & Draft evaluation
   const deckValidation = useMemo(() => {
     const issues: string[] = [];
     if (!maneCard) issues.push('Missing Main Character (0/1)');
@@ -665,28 +665,12 @@ export default function DeckBuilder({
     if (safeMainIds.length !== 50) issues.push(`Main Deck ${safeMainIds.length}/50`);
     if (wishlistCount > 0) issues.push(`${wishlistCount} uncollected Wishlist card(s)`);
 
-    if (maneCard?.element) {
-      const targetEl = String(maneCard.element).trim().toLowerCase();
-      let offElementCount = 0;
-      for (const rawId of safeMainIds) {
-        const c = cardMap.get(String(rawId).toUpperCase());
-        if (!c || isEverydayCard(c)) continue;
-        const cEl = String(c.element || '').trim().toLowerCase();
-        if (cEl && cEl !== 'none' && cEl !== targetEl) {
-          offElementCount += 1;
-        }
-      }
-      if (offElementCount > 0) {
-        issues.push(`${offElementCount} off-element Main card(s)`);
-      }
-    }
-
     return {
       isValid: issues.length === 0,
       isDraft: issues.length > 0,
       issues,
     };
-  }, [maneCard, safeSceneIds, safeStoryIds, safeMainIds, wishlistCount, cardMap]);
+  }, [maneCard, safeSceneIds, safeStoryIds, safeMainIds, wishlistCount]);
 
   // Main Deck ratio breakdown for Guided Mode
   const mainRatioStats = useMemo(() => {
@@ -731,7 +715,13 @@ export default function DeckBuilder({
     const lines = importInput
       .split(/\r?\n/)
       .map((l) => l.trim())
-      .filter((l) => l && !l.startsWith('#') && !l.startsWith('//'));
+      .filter((l) => {
+        if (!l || l.startsWith('#') || l.startsWith('//')) return false;
+        if (/^(?:main\s*deck|scene\s*deck|story\s*(?:deck|area)?|mane(?:\s*character)?|side\s*deck)\s*:?$/i.test(l)) {
+          return false;
+        }
+        return true;
+      });
 
     if (lines.length === 0) {
       alert('Paste a deck list first.');
@@ -746,9 +736,14 @@ export default function DeckBuilder({
     let importedWishlistCards = 0;
 
     for (const line of lines) {
-      const prefixQtyMatch = line.match(/^(\d+)\s*[xX]?\s+([※]?[A-Za-z0-9-]+)(?:\s+.*)?$/);
-      const suffixQtyMatch = line.match(/^([※]?[A-Za-z0-9-]+)\s*[xX]?\s*(\d+)$/);
-      const singleIdMatch = line.match(/^([※]?[A-Za-z0-9-]+)(?:\s+.*)?$/);
+      const normalizedLine = line.replace(/^[-*•]\s*/, '').trim();
+      const prefixQtyMatch = normalizedLine.match(
+        /^(\d+)\s*[xX×]?\s+([※]?[A-Za-z0-9-]+)(?:\s+.*)?$/
+      );
+      const suffixQtyMatch = normalizedLine.match(
+        /^([※]?[A-Za-z0-9-]+)\s*[xX×]?\s*(\d+)$/
+      );
+      const singleIdMatch = normalizedLine.match(/^([※]?[A-Za-z0-9-]+)(?:\s+.*)?$/);
 
       let qty = 1;
       let rawCardId = '';
@@ -1228,7 +1223,7 @@ export default function DeckBuilder({
                     </div>
                     <div className="diamond-count-wrapper">
                       <div className="diamond-badge">
-                        <span>{isEverydayCard(card) ? '∞' : count}</span>
+                        <span>{count}</span>
                       </div>
                       <span className="diamond-copies-label">
                         {isWishlist ? '🔒 ' : ''}{card.name}
@@ -1260,7 +1255,7 @@ export default function DeckBuilder({
                     </div>
                     <div className="diamond-count-wrapper">
                       <div className="diamond-badge">
-                        <span>{isEverydayCard(card) ? '∞' : count}</span>
+                        <span>{count}</span>
                       </div>
                       <span className="diamond-copies-label">
                         {isWishlist ? '🔒 ' : ''}{card.name}
@@ -1292,7 +1287,7 @@ export default function DeckBuilder({
                     </div>
                     <div className="diamond-count-wrapper">
                       <div className="diamond-badge">
-                        <span>{isEverydayCard(card) ? '∞' : count}</span>
+                        <span>{count}</span>
                       </div>
                       <span className="diamond-copies-label">
                         {isWishlist ? '🔒 ' : ''}{card.name}
@@ -1469,7 +1464,7 @@ export default function DeckBuilder({
                   >
                     <span>
                       {isWishlist ? '🔒 ' : ''}
-                      {isEverydayCard(card) ? '∞' : count}x {card.name} ({formatDisplayCardId(card.id)})
+                      {count}x {card.name} ({formatDisplayCardId(card.id)})
                     </span>
                     {!isViewOnly && <span className="remove-tag">−</span>}
                   </div>
@@ -1508,7 +1503,7 @@ export default function DeckBuilder({
                   >
                     <span>
                       {isWishlist ? '🔒 ' : ''}
-                      {isEverydayCard(card) ? '∞' : count}x {card.name} ({formatDisplayCardId(card.id)})
+                      {count}x {card.name} ({formatDisplayCardId(card.id)})
                     </span>
                     {!isViewOnly && <span className="remove-tag">−</span>}
                   </div>
@@ -1539,7 +1534,7 @@ export default function DeckBuilder({
                   >
                     <span>
                       {isWishlist ? '🔒 ' : ''}
-                      {isEverydayCard(card) ? '∞' : count}x {card.name} ({formatDisplayCardId(card.id)})
+                      {count}x {card.name} ({formatDisplayCardId(card.id)})
                     </span>
                     {!isViewOnly && <span className="remove-tag">−</span>}
                   </div>

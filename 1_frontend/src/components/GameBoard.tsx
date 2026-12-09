@@ -636,9 +636,9 @@ function checkSceneInspireEligibility(
   scene: SceneCardInPlay,
   targetChar: CardDefinition | null
 ): { eligible: boolean; reason?: string } {
-  if (scene.isExhausted) return { eligible: false, reason: 'Already exhausted' };
-  if (scene.isLockedFaceDown) return { eligible: false, reason: 'First-Turn Locked Scene' };
-  if (!scene.isFaceUp) return { eligible: false, reason: 'Already flipped face-down' };
+  if (Boolean(scene.isExhausted)) return { eligible: false, reason: 'Already exhausted' };
+  if (Boolean(scene.isLockedFaceDown)) return { eligible: false, reason: 'First-Turn Locked Scene' };
+  if (!scene.isFaceUp) return { eligible: false, reason: 'Face-down scene' };
   if (!targetChar) return { eligible: false, reason: 'No character in active lane' };
 
   const text = cleanCardText(scene.card.effectText);
@@ -864,9 +864,9 @@ export default function GameBoard({
   const opp = gameState.players[oppSeat];
   const isMyTurn = !isSpectator && gameState.turnPlayerId === mySeat;
 
-  const myOpenScenes = me.sceneArea.filter((s) => !s.isExhausted).length;
+  const myOpenScenes = me.sceneArea.filter((s) => !Boolean(s.isExhausted)).length;
   const myTotalScenes = me.sceneArea.length;
-  const oppOpenScenes = opp.sceneArea.filter((s) => !s.isExhausted).length;
+  const oppOpenScenes = opp.sceneArea.filter((s) => !Boolean(s.isExhausted)).length;
   const oppTotalScenes = opp.sceneArea.length;
   const activeTurnOwnerName = gameState.players[gameState.turnPlayerId]?.displayName || 'Duelist';
 
@@ -1382,10 +1382,10 @@ export default function GameBoard({
     : null;
 
   const myOpenEligibleBoostScenes = me.sceneArea.filter(
-    (sc) => !sc.isExhausted && checkSceneInspireEligibility(sc, myCharacterInClashLane).eligible
+    (sc) => !Boolean(sc.isExhausted) && checkSceneInspireEligibility(sc, myCharacterInClashLane).eligible
   ).length;
   const oppOpenEligibleBoostScenes = opp.sceneArea.filter(
-    (sc) => !sc.isExhausted && checkSceneInspireEligibility(sc, oppCharacterInClashLane).eligible
+    (sc) => !Boolean(sc.isExhausted) && checkSceneInspireEligibility(sc, oppCharacterInClashLane).eligible
   ).length;
 
   const formatTimer = (sec: number) => {
@@ -1903,32 +1903,36 @@ export default function GameBoard({
               Harmony / Scene Area (0/0)
             </span>
           ) : (
-            player.sceneArea.map((sc, idx) => (
-              <div
-                key={`${sc.card.id}-${idx}`}
-                className={`scene-card-slot ${sc.isExhausted ? 'exhausted' : ''} ${
-                  sc.isFaceUp ? getCardFoilClass(sc.card) : ''
-                }`}
-                onMouseEnter={() => sc.isFaceUp && setHoveredActingCard(sc.card)}
-                onClick={() => {
-                  if (sc.isFaceUp) setInspectedCard(sc.card);
-                }}
-                onContextMenu={(e) => handleContextMenu(e, sc.isFaceUp ? sc.card : null)}
-                onTouchStart={() => handleTouchStartInspect(sc.isFaceUp ? sc.card : null)}
-                onTouchEnd={handleTouchEndInspect}
-              >
-                {sc.isFaceUp && sc.card.imageUrl ? (
-                  <img src={sc.card.imageUrl} alt={sc.card.name} />
-                ) : (
-                  <>
-                    <img src={CARD_BACK_URL} alt="Face-Down Scene" className="kayou-card-back-img" />
-                    <span className="scene-status-tag">
-                      {sc.isLockedFaceDown ? '🔒 Locked' : 'Boost Used'}
-                    </span>
-                  </>
-                )}
-              </div>
-            ))
+            player.sceneArea.map((sc, idx) => {
+              const exhausted = Boolean(sc.isExhausted);
+              const faceUp = sc.isFaceUp !== false;
+              return (
+                <div
+                  key={`${sc.card.id}-${idx}`}
+                  className={`scene-card-slot ${exhausted ? 'exhausted' : ''} ${
+                    faceUp ? getCardFoilClass(sc.card) : ''
+                  }`}
+                  onMouseEnter={() => faceUp && setHoveredActingCard(sc.card)}
+                  onClick={() => {
+                    if (faceUp) setInspectedCard(sc.card);
+                  }}
+                  onContextMenu={(e) => handleContextMenu(e, faceUp ? sc.card : null)}
+                  onTouchStart={() => handleTouchStartInspect(faceUp ? sc.card : null)}
+                  onTouchEnd={handleTouchEndInspect}
+                >
+                  {faceUp && sc.card.imageUrl ? (
+                    <img src={sc.card.imageUrl} alt={sc.card.name} />
+                  ) : (
+                    <>
+                      <img src={CARD_BACK_URL} alt="Face-Down Scene" className="kayou-card-back-img" />
+                      <span className="scene-status-tag">
+                        {sc.isLockedFaceDown ? '🔒 Locked' : 'Face-Down'}
+                      </span>
+                    </>
+                  )}
+                </div>
+              );
+            })
           )}
         </div>
 
@@ -1950,7 +1954,7 @@ export default function GameBoard({
   };
 
   const renderDesktopPlaymatHalf = (player: PlayerState, isOpponent: boolean) => {
-    const readyHarmony = player.sceneArea.filter((s) => !s.isExhausted).length;
+    const readyHarmony = player.sceneArea.filter((s) => !Boolean(s.isExhausted)).length;
     const isPlayersTurn = gameState.turnPlayerId === player.id;
 
     const hudHeader = (
@@ -2013,7 +2017,7 @@ export default function GameBoard({
   };
 
   const renderMobileTrayContents = (player: PlayerState, isOpponent: boolean) => {
-    const readyHarmony = player.sceneArea.filter((s) => !s.isExhausted).length;
+    const readyHarmony = player.sceneArea.filter((s) => !Boolean(s.isExhausted)).length;
     return (
       <>
         <div className="mobile-drawer-focus-row">
@@ -2117,19 +2121,8 @@ export default function GameBoard({
   const delayedTriggers = gameState.delayedTriggers || [];
   const myReward = !isSpectator ? gameState.rewardSummary?.[mySeat] : undefined;
 
-  const isAttackerInContact = gameState.turnPlayerId === mySeat;
-  const myEligibleBoostCount =
-    gameState.contactState
-      ? isAttackerInContact
-        ? gameState.contactState.attackerEligibleBoostScenes ?? myOpenEligibleBoostScenes
-        : gameState.contactState.defenderEligibleBoostScenes ?? myOpenEligibleBoostScenes
-      : myOpenEligibleBoostScenes;
-  const oppEligibleBoostCount =
-    gameState.contactState
-      ? isAttackerInContact
-        ? gameState.contactState.defenderEligibleBoostScenes ?? oppOpenEligibleBoostScenes
-        : gameState.contactState.attackerEligibleBoostScenes ?? oppOpenEligibleBoostScenes
-      : oppOpenEligibleBoostScenes;
+  const myEligibleBoostCount = myOpenEligibleBoostScenes;
+  const oppEligibleBoostCount = oppOpenEligibleBoostScenes;
 
   return (
     <div
@@ -2561,16 +2554,16 @@ export default function GameBoard({
                     key={`${sc.card.id}-${idx}`}
                     className={`inspire-modal-card ${
                       eligibility.eligible ? 'eligible' : 'ineligible'
-                    } ${sc.isFaceUp ? getCardFoilClass(sc.card) : ''}`}
+                    } ${sc.isFaceUp !== false ? getCardFoilClass(sc.card) : ''}`}
                     onClick={() => {
                       if (eligibility.eligible) sendAction('INSPIRE_SCENE', { sceneIndex: idx });
                     }}
-                    onContextMenu={(e) => handleContextMenu(e, sc.isFaceUp ? sc.card : null)}
-                    onTouchStart={() => handleTouchStartInspect(sc.isFaceUp ? sc.card : null)}
+                    onContextMenu={(e) => handleContextMenu(e, sc.isFaceUp !== false ? sc.card : null)}
+                    onTouchStart={() => handleTouchStartInspect(sc.isFaceUp !== false ? sc.card : null)}
                     onTouchEnd={handleTouchEndInspect}
                   >
                     <img
-                      src={sc.isFaceUp && sc.card.imageUrl ? sc.card.imageUrl : CARD_BACK_URL}
+                      src={sc.isFaceUp !== false && sc.card.imageUrl ? sc.card.imageUrl : CARD_BACK_URL}
                       alt={sc.card.name}
                     />
                     <span
@@ -3424,6 +3417,7 @@ export default function GameBoard({
               openMobileDrawer === 'TOP_OPP' ? 'open' : ''
             }`}
           >
+            {renderMobileTrayContents(opp, true)}
             <div
               className="mobile-tray-handle-bar"
               onPointerDown={(e) => handleTrayPointerDown(e, 'TOP_OPP')}
@@ -3433,9 +3427,8 @@ export default function GameBoard({
               onTouchMove={handleTrayTouchMove}
               onTouchEnd={handleTrayPointerUp}
             >
-              <div className="mobile-tray-drag-pill">⌃ Slide Up to Hide Rival Tray</div>
+              <div className="mobile-tray-drag-pill">⌄ Slide Up to Close</div>
             </div>
-            {renderMobileTrayContents(opp, true)}
           </div>
 
           {renderLaneStrip(opp, true)}
