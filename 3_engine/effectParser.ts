@@ -1085,6 +1085,7 @@ export interface ParsedActivatedEffect {
   requireNoTreat?: boolean;
   requireHadTreat?: boolean;
   requireNoPresent?: boolean;
+  isReplacement?: boolean;
   targetSide?: 'SELF' | 'OPPONENT' | 'ANY';
   requiredTypeFilter?: string;
   requiredNameFilter?: string;
@@ -1138,7 +1139,7 @@ export function splitCompoundClauses(rawText?: string): string[] {
   text = text.replace(/^only\s+(?:(?:use|play|activate)\s+)?when\s+[^.]+\.\s*/i, '').trim();
   if (!text) return [];
 
-  if (/reveal\s+the\s+top\s+\d+|draw\s+\d+.*discard\s+\d+|discard\s+.*draw\s+\d+/i.test(text)) {
+  if (/reveal\s+the\s+top\s+\d+|draw\s+\d+.*discard\s+\d+|discard\s+.*draw\s+\d+|\binstead\b/i.test(text)) {
     return [text];
   }
 
@@ -1148,7 +1149,25 @@ export function splitCompoundClauses(rawText?: string): string[] {
     .filter((s) => s.length > 0 && !/^only\s+(?:use|play|activate|adorn)\b/i.test(s));
 
   const expanded: string[] = [];
-  for (const s of sentences) {
+  for (let i = 0; i < sentences.length; i++) {
+    const s = sentences[i];
+    const nextSentence = sentences[i + 1] || '';
+
+    if (/^if\s+[^,]+,\s*draw\s+[^.]+\s+instead\.?$/i.test(s)) {
+      if (expanded.length > 0 && /^draw\s+/i.test(expanded[expanded.length - 1])) {
+        expanded[expanded.length - 1] = `${expanded[expanded.length - 1]} ${s}`;
+      } else {
+        expanded.push(s);
+      }
+      continue;
+    }
+
+    if (/^draw\s+/i.test(s) && /^if\s+[^,]+,\s*draw\s+[^.]+\s+instead\.?$/i.test(nextSentence)) {
+      expanded.push(`${s} ${nextSentence}`);
+      i += 1;
+      continue;
+    }
+
     const millAndRecover = s.match(
       /^(send\s+the\s+top\s+\d+\s+cards?\s+of\s+(?:your\s+)?deck\s+to\s+(?:the\s+)?retirement\s+area)\s*,\s*((?:return|choose)\s+[\s\S]+)$/i
     );
@@ -1533,6 +1552,13 @@ export function parseEffectClause(clauseText?: string): ParsedActivatedEffect | 
       requiredNameFilter: nameFilter,
       requiresChoice: true,
     };
+  }
+
+  const replacementDrawMatch = text.match(/draw\s+(\d+|a|an)\s+cards?\s+instead/i);
+  if (replacementDrawMatch) {
+    const rawCount = replacementDrawMatch[1].toLowerCase();
+    const count = rawCount === 'a' || rawCount === 'an' ? 1 : parseInt(rawCount, 10) || 2;
+    return { kind: 'DRAW', amount: count, isReplacement: true };
   }
 
   const drawMatch = text.match(/draw\s+(\d+|a|an)\s+card/i);

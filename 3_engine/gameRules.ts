@@ -1608,20 +1608,32 @@ function executeParsedImmediateEffect(
     const scale = /for\s+each/i.test(sourceCard.effectText || '')
       ? evaluateScalingMultiplier(sourceCard.effectText || '', player, rival)
       : 1;
-    const totalDraw = Math.max(0, parsed.amount * scale);
+    const baseAndInsteadMatch = sanitizeCardText(sourceCard.effectText).match(
+      /draw\s+(\d+|a|an)\s+cards?[\s\S]*?draw\s+(\d+|a|an)\s+cards?\s+instead/i
+    );
+    const initialDrawCount =
+      parsed.isReplacement && baseAndInsteadMatch
+        ? baseAndInsteadMatch[1].toLowerCase() === 'a' || baseAndInsteadMatch[1].toLowerCase() === 'an'
+          ? 1
+          : parseInt(baseAndInsteadMatch[1], 10) || 1
+        : 0;
+    const totalDraw = parsed.isReplacement
+      ? Math.max(0, parsed.amount * scale - initialDrawCount)
+      : Math.max(0, parsed.amount * scale);
     const res = drawCardsWithDeckOutCheck(state, playerId, totalDraw);
     if (res.deckedOut) return res.state;
+    const displayCount = parsed.isReplacement ? parsed.amount * scale : totalDraw;
     let next = appendActionLog(
       res.state,
       player.displayName,
-      `drew ${totalDraw} card${totalDraw === 1 ? '' : 's'} via ${sourceCard.name} (${sourceCard.id}).`,
+      `drew ${displayCount} card${displayCount === 1 ? '' : 's'} via ${sourceCard.name} (${sourceCard.id}).`,
       'EFFECT',
       sourceCard.name
     );
     next = setManeSpeechBubble(
       next,
       playerId,
-      `${sourceCard.name}: I draw ${totalDraw} card${totalDraw === 1 ? '' : 's'}!`,
+      `${sourceCard.name}: I draw ${displayCount} card${displayCount === 1 ? '' : 's'}!`,
       'EFFECT'
     );
     return next;
