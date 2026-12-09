@@ -97,8 +97,9 @@ export function matchesCardKeywordExact(
   if (requireCharacterType && isNonCharacter) return false;
 
   const cardName = String(card.name || '').trim().toLowerCase();
+  const cardElement = String(card.element || '').trim().toLowerCase();
   const extraTraits = String((card as any).traitsText || '').trim().toLowerCase();
-  const rawTraits = `${String(card.traits || '').trim().toLowerCase()} ${extraTraits}`.trim();
+  const rawTraits = `${String(card.traits || '').trim().toLowerCase()} ${extraTraits} ${cardElement}`.trim();
 
   const traitEntries = rawTraits
     .split(/\s*[•,|/·]+\s*/)
@@ -109,6 +110,7 @@ export function matchesCardKeywordExact(
     if (cardName === target) return true;
     if (isNonCharacter) continue;
 
+    if (cardElement === target) return true;
     if (traitEntries.includes(target)) return true;
     if (cardTypeLower === target) return true;
 
@@ -247,6 +249,12 @@ export function getEffectiveCardCost(
   return baseCost;
 }
 
+function isSceneWildcardOrExact(scene: SceneCardInPlay, targetEl: string): boolean {
+  if (!scene.isFaceUp) return true;
+  const sEl = String(scene.card.element || 'Everyday').trim().toLowerCase();
+  return sEl === targetEl || sEl === 'everyday' || sEl === 'none' || !sEl;
+}
+
 export function canPayHarmonyCost(
   player: PlayerState,
   card: CardDefinition,
@@ -263,11 +271,7 @@ export function canPayHarmonyCost(
     return true;
   }
 
-  return readyScenes.some((s) => {
-    if (!s.isFaceUp) return true;
-    const sEl = String(s.card.element || 'Everyday').trim().toLowerCase();
-    return sEl === cardEl || sEl === 'everyday' || sEl === 'none';
-  });
+  return readyScenes.some((s) => isSceneWildcardOrExact(s, cardEl));
 }
 
 export function exhaustScenesWithElementPriority(
@@ -281,22 +285,23 @@ export function exhaustScenesWithElementPriority(
   const indicesToExhaust = new Set<number>();
 
   if (cardEl && cardEl !== 'everyday' && cardEl !== 'none') {
-    const exactIdx = sceneArea.findIndex(
-      (s) =>
+    for (let i = 0; i < sceneArea.length && indicesToExhaust.size < effectiveCost; i++) {
+      const s = sceneArea[i];
+      if (
         !s.isExhausted &&
         s.isFaceUp &&
         String(s.card.element || '').trim().toLowerCase() === cardEl
-    );
-    if (exactIdx !== -1) {
-      indicesToExhaust.add(exactIdx);
-    } else {
-      const wildIdx = sceneArea.findIndex((s) => {
-        if (s.isExhausted) return false;
-        if (!s.isFaceUp) return true;
-        const sEl = String(s.card.element || 'Everyday').trim().toLowerCase();
-        return sEl === 'everyday' || sEl === 'none';
-      });
-      if (wildIdx !== -1) indicesToExhaust.add(wildIdx);
+      ) {
+        indicesToExhaust.add(i);
+      }
+    }
+
+    for (let i = 0; i < sceneArea.length && indicesToExhaust.size < effectiveCost; i++) {
+      if (indicesToExhaust.has(i)) continue;
+      const s = sceneArea[i];
+      if (!s.isExhausted && (!s.isFaceUp || ['everyday', 'none', ''].includes(String(s.card.element || '').trim().toLowerCase()))) {
+        indicesToExhaust.add(i);
+      }
     }
   }
 

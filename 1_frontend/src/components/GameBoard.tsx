@@ -351,11 +351,13 @@ function matchesClientKeyword(card: CardDefinition, filterText: string): boolean
     .filter(Boolean);
   if (alts.length === 0) return true;
   const cardName = String(card.name || '').trim().toLowerCase();
+  const cardElement = String(card.element || '').trim().toLowerCase();
   const isNonChar = NON_CHARACTER_TYPES_CLIENT.has(String(card.type || '').trim().toLowerCase());
-  const combined = `${card.traits || ''} ${card.type || ''}`.toLowerCase();
+  const combined = `${card.traits || ''} ${card.type || ''} ${cardElement}`.toLowerCase();
   for (const target of alts) {
     if (cardName === target) return true;
     if (isNonChar) continue;
+    if (cardElement === target) return true;
     if (target === 'pet' && KNOWN_PET_NAMES.has(cardName)) return true;
     if (combined.includes(target)) return true;
   }
@@ -2508,12 +2510,12 @@ export default function GameBoard({
         <div className="inspector-backdrop">
           <div className="inspire-popup-modal">
             <h3 style={{ margin: 0, color: '#fde047', fontSize: '19px', textAlign: 'center' }}>
-              ✨ Single Inspiration Boost — {gameState.contactState.activeLane.toUpperCase()} Lane Contact
+              ✨ Inspiration Boost — {gameState.contactState.activeLane.toUpperCase()} Lane Contact
             </h3>
             <div style={{ fontSize: '12.5px', color: '#93c5fd', fontWeight: 800, textAlign: 'center' }}>
               {isAttackerInContact
-                ? 'Step 1 of 2 (Attacker): You may boost ONCE before Defender responds'
-                : 'Step 2 of 2 (Defender): You may boost ONCE before Contact resolves'}
+                ? 'Attacker Boost Window: Flip any eligible face-up Scenes face-down, then click Done'
+                : 'Defender Boost Window: Flip any eligible face-up Scenes face-down, then click Done'}
             </div>
             <div style={{ fontSize: '13px', color: '#fbcfe8', textAlign: 'center' }}>
               Active Character: <strong>{myCharacterInClashLane?.name || 'None'}</strong>
@@ -2572,7 +2574,7 @@ export default function GameBoard({
                         color: eligibility.eligible ? '#fde047' : '#d1d5db',
                       }}
                     >
-                      {eligibility.eligible ? '✨ Tap for 1x Boost!' : eligibility.reason}
+                      {eligibility.eligible ? '✨ Tap to Flip & Boost!' : eligibility.reason}
                     </span>
                   </div>
                 );
@@ -2584,7 +2586,7 @@ export default function GameBoard({
               className="action-bar-btn gold modal-sticky-confirm-btn"
               onClick={() => sendAction('PASS_INSPIRE')}
             >
-              Pass Inspiration Boost ✓
+              Done / Pass Boost ✓
             </button>
           </div>
         </div>
@@ -2609,7 +2611,7 @@ export default function GameBoard({
             boxShadow: '0 10px 28px rgba(0, 0, 0, 0.65)',
           }}
         >
-          ⏳ Waiting for <strong>{opp.displayName}</strong>&apos;s single boost decision (
+          ⏳ Waiting for <strong>{opp.displayName}</strong>&apos;s boost decision (
           <strong>{oppEligibleBoostCount}</strong> open boost scene
           {oppEligibleBoostCount === 1 ? '' : 's'} available) • ⚡{' '}
           {gameState.contactState.attackerPower} vs ⚡ {gameState.contactState.defenderPower}

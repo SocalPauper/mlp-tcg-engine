@@ -4061,9 +4061,6 @@ export function inspireInContact(
   const defenderId: '0' | '1' = attackerId === '0' ? '1' : '0';
   const isAttacker = playerId === attackerId;
 
-  if (isAttacker && state.contactState.attackerBoostUsed) return state;
-  if (!isAttacker && state.contactState.defenderBoostUsed) return state;
-
   const player = state.players[playerId];
   const sceneItem = player.sceneArea[sceneIndex];
   const lane = state.contactState.activeLane;
@@ -4100,41 +4097,33 @@ export function inspireInContact(
   updatedState = appendActionLog(
     updatedState,
     player.displayName,
-    `used their single Inspiration Boost (${sceneItem.card.name} • ${sceneItem.card.id}) for +${check.boostAmount} Inspiration in ${lane.toUpperCase()} lane.`,
+    `flipped ${sceneItem.card.name} (${sceneItem.card.id}) face-down for +${check.boostAmount} Inspiration Boost in ${lane.toUpperCase()} lane.`,
     'CLASH',
     sceneItem.card.name
   );
 
   const nextAttacker = updatedState.players[attackerId];
   const nextDefender = updatedState.players[defenderId];
-  const nextContactState = {
-    ...state.contactState,
-    promptPlayerId: defenderId,
-    consecutivePasses: isAttacker ? 0 : 2,
-    attackerBoostUsed: isAttacker ? true : state.contactState.attackerBoostUsed,
-    defenderBoostUsed: !isAttacker ? true : state.contactState.defenderBoostUsed,
-    attackerEligibleBoostScenes: countEligibleBoostScenes(
-      nextAttacker,
-      nextAttacker.adventureArea[lane].character
-    ),
-    defenderEligibleBoostScenes: countEligibleBoostScenes(
-      nextDefender,
-      nextDefender.adventureArea[lane].character
-    ),
-    attackerPower: calculateLanePowerBreakdown(updatedState, attackerId, lane).totalPower,
-    defenderPower: calculateLanePowerBreakdown(updatedState, defenderId, lane).totalPower,
-  };
 
-  updatedState = {
+  return {
     ...updatedState,
-    contactState: nextContactState,
+    contactState: {
+      ...state.contactState,
+      promptPlayerId: playerId,
+      attackerBoostUsed: isAttacker ? true : state.contactState.attackerBoostUsed,
+      defenderBoostUsed: !isAttacker ? true : state.contactState.defenderBoostUsed,
+      attackerEligibleBoostScenes: countEligibleBoostScenes(
+        nextAttacker,
+        nextAttacker.adventureArea[lane].character
+      ),
+      defenderEligibleBoostScenes: countEligibleBoostScenes(
+        nextDefender,
+        nextDefender.adventureArea[lane].character
+      ),
+      attackerPower: calculateLanePowerBreakdown(updatedState, attackerId, lane).totalPower,
+      defenderPower: calculateLanePowerBreakdown(updatedState, defenderId, lane).totalPower,
+    },
   };
-
-  if (isAttacker) {
-    return updatedState;
-  }
-
-  return finalizeContactLaneResolution(updatedState);
 }
 
 export function passInspireInContact(
