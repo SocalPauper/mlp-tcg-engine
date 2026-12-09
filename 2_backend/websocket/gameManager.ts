@@ -400,9 +400,7 @@ export class GameManager {
     if (ws.bufferedAmount > 2 * 1024 * 1024) return;
     try {
       ws.send(rawPayload);
-    } catch {
-      // Socket closed concurrently
-    }
+    } catch {}
   }
 
   private isSocketRateLimited(ws: WebSocket): boolean {
@@ -1046,6 +1044,7 @@ export class GameManager {
         seatConn.ready = false;
         room.lastActivityAt = Date.now();
         room.state.players[seat].leader = seatConn.hydratedDeck?.leader || null;
+        room.state.players[seat].maneCharacter = seatConn.hydratedDeck?.leader || null;
         this.broadcastState(room);
         break;
       }
@@ -1431,6 +1430,7 @@ export class GameManager {
     room.lastActivityAt = Date.now();
     room.state.players[seat].displayName = displayName;
     room.state.players[seat].leader = seatConn.hydratedDeck?.leader || null;
+    room.state.players[seat].maneCharacter = seatConn.hydratedDeck?.leader || null;
     room.state.players[seat].isConnected = true;
 
     if (userId) {
@@ -1445,9 +1445,7 @@ export class GameManager {
           room.state.players[seat].playmatUrl = cosRes.rows[0].equipped_playmat_url || null;
           room.state.players[seat].sleeveUrl = cosRes.rows[0].equipped_sleeve_url || null;
         }
-      } catch {
-        // Ignore if cosmetic columns are not yet created
-      }
+      } catch {}
     }
 
     this.syncSeriesState(room);

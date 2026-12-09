@@ -97,7 +97,6 @@ function isEverydayCardRecord(card: any): boolean {
   );
 }
 
-// Rules v1.3.0 (102.1.0 - 102.1.2): Max 4 copies per base ID (ignoring ※ and -S stamps), unlimited for "Everyday"
 function validateRulesV130Deck(
   cardMap: Map<string, any>,
   storyIds: string[],
@@ -162,7 +161,7 @@ function findRealManeCard(cardMap: any, maneId: string | null, ponyHint?: string
       const t = String(card.card_type || '').toLowerCase();
       const n = String(card.name || '').toLowerCase();
       if (
-        (t === 'mane character' || t === 'maincharacter') &&
+        (t === 'mane character' || t === 'maincharacter' || t === 'main character') &&
         n.includes(hint) &&
         !n.includes(' - ') &&
         !n.includes(' – ') &&
@@ -213,9 +212,7 @@ function normalizeDeckRow(row: any, cardMap: Map<string, any>) {
     try {
       const obj = JSON.parse(parsedMane);
       parsedMane = obj?.id || obj?.card_id || null;
-    } catch {
-      // Keep raw string ID
-    }
+    } catch {}
   } else if (parsedMane && typeof parsedMane === 'object') {
     parsedMane = parsedMane.id || parsedMane.card_id || null;
   }
@@ -245,7 +242,7 @@ function normalizeDeckRow(row: any, cardMap: Map<string, any>) {
     is_starter: Boolean(row.is_starter),
     is_public: isDraft ? false : Boolean(row.is_public),
     is_draft: isDraft,
-    element: row.element || realMane?.element || 'Unaligned',
+    element: row.element || realMane?.element || 'Everyday',
     mane_character: parsedMane || null,
     mane_image_url: resolvedBanner,
     deck_banner_url: resolvedBanner,
@@ -273,7 +270,6 @@ function toSlimDeckItem(deck: any) {
   };
 }
 
-// GET /api/decks — returns starter decks + requester's own decks (public & private) + other users' public decks
 router.get('/decks', async (req, res) => {
   try {
     const includeFull = req.query.full === '1' || req.query.full === 'true';

@@ -15,190 +15,193 @@ interface TomeEntry {
 }
 
 const TOME_ENTRIES: TomeEntry[] = [
-  // CHAPTER I: BASICS & TURN FLOW
   {
     id: 'deck-construction',
     term: 'Deck Construction & Setup',
     chapter: 'BASICS',
     badge: 'Core Rule',
-    summary: '1 Mane Character, 4 Story Stages, 10–15 Scene Cards, and a 50-card Main Deck.',
+    summary: '1 Mane Character, 4 Story Cards (Stages I–IV), up to 15 Scenes, and up to 50 Main Deck cards.',
     details:
-      'Before the match begins, place your Mane Character face-up and stack your 4 Story Cards in Stage order (I → IV). Shuffle your Main Deck and place the top 4 cards face-down beneath your 4 Story Stages as secret Plans. Draw 5 cards for your opening Hand (you may take 1 mulligan), then place the top 2 cards of your Scene Deck into your Scene Area.',
+      'Before the match begins, place your Mane Character face-up and stack your 4 Story Cards in Stage order (I → IV). Shuffle your Main Deck and place the top 4 cards face-down beneath your 4 Story Stages as secret Plans. Draw 5 cards for your opening Hand (you may take 1 mulligan), then deal opening Scenes from your Scene Deck into your Scene Area.',
     rulingNote:
-      'First-Turn Balance: The player who goes first places their 1st Scene card locked face-down for Turn 1, skips their Turn 1 Draw Phase, and skips their Turn 1 Contact Phase.',
+      'First-Turn Balance: The first player places their opening face-down Scene during setup, skips their Turn 1 Draw, and skips their Turn 1 Contact Phase.',
   },
   {
     id: 'harmony-cost',
-    term: 'Paying Force of Harmony Costs',
+    term: 'Force of Harmony & Tapping Scenes',
     chapter: 'BASICS',
     badge: 'Resource Rule',
-    summary: 'Exhaust (tap) Scenes equal to a card’s cost, matching at least 1 Scene of the card’s Element.',
+    summary: 'Tap (exhaust) untapped Scenes equal to a card’s Force of Harmony cost to play it.',
     details:
-      'Every Character, Event, and Item displays a Force of Harmony cost in its top-left corner. To play it, exhaust that many untapped Scenes in your Scene Area. At least one exhausted Scene must match the played card’s Element of Harmony (or be an Everyday / Rainbow wild Scene).',
+      'Every Character, Item, and Event has a Force of Harmony cost. To play a card from your Hand, tap that many untapped Scenes in your Scene Area. Both face-up and face-down untapped Scenes can be tapped to pay Harmony costs, and exact Harmony is spent per card played.',
     example:
-      'To play a 3-cost Honesty (Orange) Character, you must exhaust 3 untapped Scenes, and at least 1 of them must provide Honesty or Everyday.',
+      'Playing a 3-cost Character taps 3 untapped Scenes in your Scene Area, prioritizing matching/wildcard Scenes first.',
+  },
+  {
+    id: 'elements-and-variants',
+    term: 'Type Marks, Rarities & Shining Variants',
+    chapter: 'BASICS',
+    badge: 'Card Anatomy',
+    summary: 'Elements of Harmony + Everyday, rarities (RR, CR, GR, SR, SPR, ER, U, C, TK), and ※ / -S / D / N variants.',
+    details:
+      'Cards carry an Element of Harmony (Magic, Honesty, Kindness, Laughter, Generosity, Loyalty) or Everyday, traits/keywords, and rarity codes including RR (Mane Character), SPR (Item/Event), ER (Scene), and TK (Token). Shining chase versions use ※ / -S, and Scene cards may also have Day (D) or Night (N) variants.',
+    rulingNote:
+      'Copy limits count cards by their canonical base ID (ignoring ※ and -S), while Everyday cards have no standard playset cap.',
   },
   {
     id: 'victory-conditions',
-    term: 'How to Win the Match',
+    term: 'How to Win the Match & Deck Out',
     chapter: 'BASICS',
-    badge: 'Victory',
-    summary: 'Complete Story Stage IV via Breakthroughs, or win if your Rival decks out.',
+    badge: 'Victory & Loss',
+    summary: 'Complete Story Stage IV via Breakthrough to win, or win if your Rival cannot draw from an empty Main Deck.',
     details:
-      'Whenever one of your Characters breaks through an uncontested lane during Contact and advances your Story to Stage IV, you immediately win the game! A player also loses immediately if they must draw from an empty Main Deck.',
+      'Advancing to Story Stage IV through an uncontested lane Breakthrough wins the match (subject to any opposing unrevealed Plan lock). A player also loses immediately if they are required to draw from an empty Main Deck (Deck Out).',
   },
-
-  // CHAPTER II: CARD TYPES & ZONES
   {
     id: 'adventure-area',
     term: 'Adventure Area & Duplicate Characters',
     chapter: 'ZONES',
     badge: 'Zone Rule',
-    summary: '3 Adventure Slots (Left, Center, Right). Multiple copies of the same Character ARE allowed!',
+    summary: '3 lanes (Left, Center, Right), 1 Character per lane, and multiple copies of the same Character are allowed.',
     details:
-      'Your Adventure Area has three lanes: Left, Center, and Right, each holding up to 1 Character. You may freely control multiple Characters with the exact same name across your three slots at the same time. If you play a Character into an already-occupied slot, the previous Character in that slot is sent to the Retirement Area (triggering Farewell).',
-    rulingNote:
-      'Official Ruling: There is NO "unique name" restriction in Kayou MLP TCG. Cards like Camping Buddies explicitly reward having multiple copies of the same pony in play.',
+      'Your Adventure Area has three lanes: Left, Center, and Right. You may deploy multiple copies of the same Character across your lanes. Playing a Character into a lane that already has a Character sends the existing Character (and its attached Items/Presents) to the Retirement Area and triggers Farewell.',
   },
   {
     id: 'items-adorn',
-    term: 'Items & Adorn Restrictions',
+    term: 'Adorning Items & Adorn Restrictions',
     chapter: 'ZONES',
     badge: 'Card Type',
-    summary: 'Attach an Item to a Character in your Adventure Area to boost Inspiration and grant skills.',
+    summary: 'Play Items onto a Character in your Adventure Area to add Inspiration, auras, or granted Adventure abilities.',
     details:
-      'Items must be played onto an existing Character in your Adventure Area. Some Items list an Adorn requirement (such as "Only Adorn 「Twilight Sparkle」" or "Only Adorn 「Unicorn」"). Each Character may hold 1 Item at a time; attaching a new Item sends the old Item to the Retirement Area.',
+      'Items attach to a Character in a lane and must satisfy any "Only Adorn" restriction on the card. Replacing an Item on a Character sends the previous Item to the Retirement Area.',
   },
   {
     id: 'retire-vs-remove',
-    term: 'Retire vs. Remove',
+    term: 'Retirement Area vs. Removed',
     chapter: 'ZONES',
     badge: 'Zone Rule',
-    summary: 'Retire sends cards to the Retirement Area (discard pile); Remove banishes them from the game.',
+    summary: 'Retired cards go to the Retirement Area and trigger Farewell; Removed cards leave play without Farewell.',
     details:
-      'When a Character Retires (in Contact, by effect, or by slot replacement), it and all attached Items/Presents go to your Retirement Area and trigger any Farewell effects. When a card is Removed, it is banished from the match completely and does NOT trigger Farewell.',
+      'When a Character retires from Contact, card effects, or slot replacement, it moves to the Retirement Area and triggers Farewell effects unless prevented by a protection/shield effect (such as an Item moving to Retirement instead).',
   },
-
-  // CHAPTER III: CORE KEYWORDS
   {
     id: 'kw-appear',
     term: 'Appear',
     chapter: 'KEYWORDS',
     badge: 'Trigger Keyword',
-    summary: 'Triggers immediately when a Character enters an Adventure Area slot.',
+    summary: 'Triggers when a Character enters a lane in your Adventure Area.',
     details:
-      'Whenever a Character enters your Adventure Area (from your Hand or via an effect), resolve its Appear ability immediately before taking further Main Phase actions.',
+      'When a Character is played or deployed into your Adventure Area, its Appear ability queues and resolves along with any compound clauses or board watchers.',
   },
   {
     id: 'kw-farewell',
     term: 'Farewell',
     chapter: 'KEYWORDS',
     badge: 'Trigger Keyword',
-    summary: 'Triggers when a Character leaves the Adventure Area to the Retirement Area.',
+    summary: 'Triggers when a Character retires from the Adventure Area to the Retirement Area.',
     details:
-      'Activates whenever a Character is Retired during Contact, retired by a spell/ability, or replaced when playing a new Character into the same Adventure slot.',
+      'Farewell abilities trigger when a Character is sent to the Retirement Area, resolving their effects in order.',
   },
   {
     id: 'kw-adventure',
     term: 'Adventure',
     chapter: 'KEYWORDS',
     badge: 'Field Keyword',
-    summary: 'Abilities or continuous passives active while the Character is in your Adventure Area.',
+    summary: 'Activated tap abilities, continuous passives, or end-of-turn delayed triggers on Characters/Items.',
     details:
-      'Abilities formatted as "Adventure: Tap:" can be activated once during your Main Phase by exhausting (tapping) the Character. Abilities formatted as "Adventure: While..." are continuous effects that apply automatically whenever their condition is met.',
+      'Adventure abilities can be activated tap abilities (such as "Adventure: Tap:"), continuous conditions while in play, or scheduled delayed triggers that resolve during the End Phase.',
   },
   {
     id: 'kw-preplan',
     term: 'Pre-Plan',
     chapter: 'KEYWORDS',
     badge: 'Plan Keyword',
-    summary: 'Triggers when a face-down Plan card under your Story is revealed by a Rival Breakthrough.',
+    summary: 'Triggers when a face-down Plan card in the Story Area is revealed by Intervening.',
     details:
-      'When your Rival breaks through an uncontested lane and chooses to Intervene your Plan instead of progressing their Story, your next face-down Plan card is revealed. If it has a Pre-Plan ability, that effect resolves immediately, and the revealed card is added to your Hand.',
+      'When an opponent chooses to Intervene your face-down Plan during a Breakthrough, the Plan card is revealed, any Pre-Plan trigger resolves, and the card moves to Retirement or Hand as specified.',
   },
   {
     id: 'kw-inspo-boost',
-    term: 'Inspo Boost',
+    term: 'Inspo Boost & Multi-Scene Contact Boosts',
     chapter: 'KEYWORDS',
     badge: 'Scene Keyword',
-    summary: 'Flip a face-up Scene card face-down during Contact to grant bonus Inspiration.',
+    summary: 'Flip eligible face-up Scenes face-down during Contact to boost your active Character’s Inspiration.',
     details:
-      'During a contested Contact clash, players alternate passing or flipping an eligible face-up Scene face-down to grant their active Character +1 Inspiration (or the Scene’s listed bonus) until the end of the turn.',
+      'During a contested lane Contact, you can flip as many eligible face-up Scenes face-down as you choose during your boost window for that lane contact, adding each Scene’s Inspiration boost before passing once to the other player.',
     rulingNote:
-      'A Scene flipped face-down still counts as a Scene in your Scene Area and can still be exhausted to pay Force of Harmony costs, though its passive text is inactive while face-down.',
+      'Turning a Scene face-down during a boost changes its face-up/face-down state; it can still be tapped for Harmony and can be turned face-up again by effects that target face-down Scenes.',
   },
   {
     id: 'kw-switch-positions',
     term: 'Switch Positions',
     chapter: 'KEYWORDS',
     badge: 'Movement Keyword',
-    summary: 'Swap two Characters between their Adventure Area lanes.',
+    summary: 'Swap two Characters between lanes in an Adventure Area, keeping their state intact.',
     details:
-      'Two Characters in the same Adventure Area trade lanes, carrying their attached Items, Treats, Presents, temporary Inspiration boosts, and tapped/untapped state with them.',
+      'When two Characters switch positions between lanes, they keep their attached Items, Treats, Presents, Inspiration boosts, and tapped/untapped status.',
   },
-
-  // CHAPTER IV: SET MECHANICS
   {
     id: 'mech-treat',
-    term: 'Treat for you! (Nightmare Night)',
+    term: 'Treat for you! & Treat Counters',
     chapter: 'MECHANICS',
     badge: 'BP03 Mechanic',
-    summary: 'Place Treat counters onto Characters in the Adventure Area.',
+    summary: 'Place Treat counters onto Characters and track whether a Character currently has or has had a Treat.',
     details:
-      'Introduced in BP03, effects with "Treat for you!" place Treat counters on specified Characters. Many Nightmare Night cards gain bonus Inspiration or unlock extra abilities for Characters that currently hold—or have previously held—a Treat.',
-    example:
-      'Nightmare Night Carnival puts 1 Treat on each 「Nightmare Night」 Character in your Adventure Area, powering up cards like Legend of Nightmare Moon.',
+      'Effects with "Treat for you!" place Treat counters onto target Characters and mark that Character as having had a Treat (`hadTreat`), unlocking conditional buffs, removal costs, or scaling effects.',
   },
   {
     id: 'mech-deliver-present',
-    term: 'Deliver Present (Hearth’s Warming)',
+    term: 'Deliver Present',
     chapter: 'MECHANICS',
     badge: 'BP04 Mechanic',
-    summary: 'Attach the top card of your Main Deck face-down as a Present onto a Character.',
+    summary: 'Place the top card of your Main Deck onto a Character as a Present.',
     details:
-      'Introduced in BP04, Deliver Present takes the top card of your Main Deck without looking at it and tucks it face-down under a target Character as a Present. A Character can hold multiple Presents at once.',
+      'Deliver Present moves the top card of your Main Deck onto a target Character as a Present and records that the Character has received a Present (`hadPresent`).',
   },
   {
     id: 'mech-unwrap-present',
-    term: 'Unwrap Present (Hearth’s Warming)',
+    term: 'Unwrap Present',
     chapter: 'MECHANICS',
     badge: 'BP04 Mechanic',
-    summary: 'Send an attached Present to the Retirement Area to trigger bonus effects.',
+    summary: 'Move a Present from a Character to the Retirement Area and trigger unwrap watchers.',
     details:
-      'When an effect unwraps a Present on a Character, move that Present card to its owner’s Retirement Area. Abilities that watch for a Present being unwrapped trigger immediately.',
-    example:
-      'BP04 Cutie Mark Crusaders (Apple Bloom, Scootaloo, Sweetie Belle) each gain +2 Inspiration whenever a Present in your Adventure Area is unwrapped.',
+      'Unwrapping a Present sends that Present card to the Retirement Area and triggers any abilities that activate when a Present is opened or unwrapped.',
   },
-
-  // CHAPTER V: CONTACT & BREAKTHROUGH
   {
     id: 'contact-order',
-    term: 'Lane Resolution Order',
+    term: 'Contact Phase & Lane Order',
     chapter: 'COMBAT',
     badge: 'Contact Phase',
-    summary: 'First Player attacks Left → Center → Right; Second Player attacks Right → Center → Left.',
+    summary: 'Resolve occupied lanes sequentially (Left → Center → Right) during Contact.',
     details:
-      'When you enter the Contact Phase, every lane where you control a Character resolves one by one in directional order. Even Characters that were tapped to pay for an Adventure ability still participate in Contact!',
+      'Entering the Contact Phase steps through your lanes with Characters that have not yet acted this turn, resolving either a contested Contact against an opposing Character or an uncontested Breakthrough.',
   },
   {
     id: 'contested-clash',
-    term: 'Contested Lanes & Ties',
+    term: 'Contested Contact & Total Inspiration',
     chapter: 'COMBAT',
     badge: 'Contact Phase',
-    summary: 'Compare total Inspiration after Inspo Boosts; lower or tied Characters Retire.',
+    summary: 'Compare total Inspiration (base + passives + items + auras + buffs/debuffs + boosts).',
     details:
-      'If your Rival controls a Character directly across from your attacking Character, both players may alternate activating Inspo Boosts from face-up Scenes. Once both players pass consecutively, compare total Inspiration: the Character with lower Inspiration Retires. If both Characters tie, BOTH Characters Retire!',
+      'After both players finish their boost decision for the lane, compare total Inspiration: the lower-Inspiration Character retires, and on a tie both Characters retire unless protected by a shield/effect.',
   },
   {
     id: 'breakthrough-choice',
-    term: 'Uncontested Breakthroughs',
+    term: 'Breakthrough: Progress Story vs. Intervene Plan',
     chapter: 'COMBAT',
     badge: 'Breakthrough',
-    summary: 'Choose to Progress your Story (+1 Stage) OR Intervene your Rival’s face-down Plan.',
+    summary: 'When the opposing lane is empty, advance your Story Stage or Intervene your Rival’s Plan.',
     details:
-      'If the opposing lane is empty, your Character achieves a Breakthrough! You may either advance your Story by 1 Stage (triggering the newly revealed Story card’s promotion effect) OR force your Rival to reveal their next face-down Plan card (triggering any Pre-Plan effect and returning it to their Hand).',
-    rulingNote:
-      'Story Lock Rule: You cannot progress to a Story Stage if your Rival’s corresponding Plan card at that stage is still face-down—you must Intervene their Plan first!',
+      'An uncontested lane lets you choose Progress Story (subject to the Story Lock rule if the Rival’s corresponding Plan at that stage is still face-down) or Intervene Plan to reveal the Rival’s next face-down Plan.',
+  },
+  {
+    id: 'end-phase-limits',
+    term: 'End Phase Triggers & 10-Card Hand Limit',
+    chapter: 'COMBAT',
+    badge: 'End Phase',
+    summary: 'Resolve end-of-turn triggers, enforce the 10-card hand limit, and clear temporary modifiers.',
+    details:
+      'During the End Phase, matching delayed triggers resolve first, any hand exceeding 10 cards discards down to 10 into the Retirement Area, temporary Inspiration boosts/debuffs and turn flags clear, and the next turn begins.',
   },
 ];
 
@@ -213,24 +216,24 @@ const CHAPTERS: { id: ChapterId; label: string; icon: string; ribbonClass: strin
 
 const TURN_STEPS = [
   {
-    step: '1. Ready Phase',
-    detail: 'Untap (Ready) all exhausted Scenes in your Scene Area and all exhausted Characters in your Adventure Area.',
+    step: '1. Ready & Untap',
+    detail: 'Untap all tapped Scenes in your Scene Area and all tapped Characters in your Adventure Area, and reset once-per-turn Mane abilities.',
   },
   {
-    step: '2. Draw & Scene Phase',
-    detail: 'Draw 1 card from your Main Deck and flip the top card of your Scene Deck face-up into your Scene Area. (Both skipped on Turn 1 for the First Player.)',
+    step: '2. Draw & Scene Flip',
+    detail: 'Draw 1 card from your Main Deck and flip 1 Scene from your Scene Deck into your Scene Area (skipped on Turn 1 for the starting player).',
   },
   {
     step: '3. Main Phase',
-    detail: 'Play Characters, attach Items, cast Events, and activate Mane Leader or "Adventure: Tap:" abilities in any order.',
+    detail: 'Play Characters, adorn Items, use Events, and activate Mane Character or Adventure abilities.',
   },
   {
     step: '4. Contact Phase',
-    detail: 'Resolve each occupied lane in order (Left→Right for P1, Right→Left for P2) to clash with opposing Characters or Breakthrough. (Skipped on Turn 1.)',
+    detail: 'Resolve occupied lanes in order for contested Contact (with Scene Inspiration Boosts) or uncontested Breakthrough (Progress Story or Intervene Plan).',
   },
   {
     step: '5. End Phase',
-    detail: 'All temporary "until the end of turn" Inspiration buffs and debuffs wear off, and turn priority passes to your Rival.',
+    detail: 'Resolve end-of-turn triggers, discard down to 10 cards in Hand if needed, clear temporary turn modifiers, and pass the turn.',
   },
 ];
 
@@ -279,7 +282,6 @@ export const RulesGlossaryTab: React.FC = () => {
 
   return (
     <div className="storybook-stage">
-      {/* Silk Ribbon Bookmarks */}
       <div className="storybook-ribbons">
         {CHAPTERS.map((chap) => (
           <button
@@ -295,10 +297,8 @@ export const RulesGlossaryTab: React.FC = () => {
         ))}
       </div>
 
-      {/* Royal Leather Tome */}
       <div className="storybook-cover">
         <div className="storybook-spread">
-          {/* LEFT PARCHMENT PAGE: Chapter Overview & Interactive Entry Selector */}
           <div className="storybook-page storybook-page-left page-animate-in" key={`L-${activeChapter}-${searchQuery}`}>
             <div>
               <div className="chapter-kicker">
@@ -310,14 +310,13 @@ export const RulesGlossaryTab: React.FC = () => {
                 {searchQuery ? 'Searching the Tome' : 'The Elements of Harmony Rules'}
               </h2>
 
-              {/* Search Input */}
               <div className="arcane-search-box">
                 <input
                   type="text"
                   className="arcane-search-input"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search rules, keywords, or mechanics (e.g., Present, Treat, Duplicate)..."
+                  placeholder="Search rules, keywords, or mechanics (e.g., Present, Treat, Harmony)..."
                 />
                 {searchQuery && (
                   <button
@@ -330,10 +329,9 @@ export const RulesGlossaryTab: React.FC = () => {
                 )}
               </div>
 
-              {/* Topic List */}
               {visibleEntries.length === 0 ? (
                 <p className="storybook-prose">
-                  No pages in the royal archives matched <strong>"{searchQuery}"</strong>. Try searching for{' '}
+                  No pages in the royal archives matched <strong>&quot;{searchQuery}&quot;</strong>. Try searching for{' '}
                   <em>Present</em>, <em>Treat</em>, <em>Pre-Plan</em>, or <em>Breakthrough</em>.
                 </p>
               ) : (
@@ -367,7 +365,6 @@ export const RulesGlossaryTab: React.FC = () => {
             </div>
           </div>
 
-          {/* RIGHT PARCHMENT PAGE: Detailed Illuminated Entry & Interactive Turn Guide */}
           <div className="storybook-page storybook-page-right page-animate-in" key={`R-${activeEntry?.id}`}>
             <div>
               <div className="chapter-kicker">Illuminated Ruling</div>
@@ -394,7 +391,6 @@ export const RulesGlossaryTab: React.FC = () => {
                 )}
               </div>
 
-              {/* Interactive Turn Sequence Reference */}
               <div>
                 <div className="chapter-kicker" style={{ marginBottom: '6px' }}>
                   Interactive Turn Flow (Click a Phase)

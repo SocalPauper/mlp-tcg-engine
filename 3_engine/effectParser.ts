@@ -34,7 +34,7 @@ export function sanitizeCardText(raw?: string): string {
     .replace(/<ref\b[^>]*\/?>/gi, ' ')
     .replace(/\{\{[^}]*$/g, '')
     .replace(/\{\{|\}\}/g, '')
-    .replace(/\s*\[(?!Game Win\]|Treat for you\]|Treat for me\])[^\]]+\]/gi, '')
+    .replace(/\s*\[(?!Game Win\]|Treat for you\]|Treat for me\]|.+?'s Gift\])[^\]]+\]/gi, '')
     .replace(/\bonly\s+only\b/gi, 'Only')
     .replace(/[ \t]+/g, ' ')
     .replace(/\s*\n\s*/g, '\n')
@@ -50,7 +50,7 @@ export function extractBracketKeywords(raw?: string): string[] {
     .filter(
       (kw) =>
         Boolean(kw) &&
-        !/^(?:Treat|Present|Treat for you|Treat for me|Game Win|.+?'s Present)$/i.test(kw)
+        !/^(?:Treat|Present|Treat for you|Treat for me|Game Win|.+?'s Present|.+?'s Gift)$/i.test(kw)
     );
 }
 
@@ -71,6 +71,7 @@ export function detectEffectKeywords(raw?: string): string[] {
   if (/for each/i.test(text)) tags.push('Scaling: For Each');
   if (/treat/i.test(text)) tags.push('Mechanic: Treat');
   if (/present/i.test(text)) tags.push('Mechanic: Present');
+  if (/gift/i.test(text)) tags.push('Mechanic: Gift');
   if (/at the end of/i.test(text)) tags.push('Delayed: End of Turn');
   if (/until the end of/i.test(text)) tags.push('Duration: Until End of Turn');
   if (/top or (?:the )?bottom/i.test(text)) tags.push('Top/Bottom Deck Choice');
@@ -219,14 +220,15 @@ export function getEffectiveCardCost(
     }
   }
 
-  const leaderText = sanitizeCardText(player.leader?.effectText);
+  const maneCard = player.maneCharacter || player.leader;
+  const maneText = sanitizeCardText(maneCard?.effectText);
   if (
-    leaderText &&
-    /cost\s+(?:of\s+Force\s+of\s+Harmony\s+)?1\s+less|-\s*1\s*Cost/i.test(leaderText) &&
-    ((cardType.includes('friend') && /friend/i.test(leaderText)) ||
-      (cardType.includes('character') && /character/i.test(leaderText)) ||
-      (cardType === 'item' && /item/i.test(leaderText)) ||
-      (cardType === 'event' && /event/i.test(leaderText)))
+    maneText &&
+    /cost\s+(?:of\s+Force\s+of\s+Harmony\s+)?1\s+less|-\s*1\s*Cost/i.test(maneText) &&
+    ((cardType.includes('friend') && /friend/i.test(maneText)) ||
+      (cardType.includes('character') && /character/i.test(maneText)) ||
+      (cardType === 'item' && /item/i.test(maneText)) ||
+      (cardType === 'event' && /event/i.test(maneText)))
   ) {
     baseCost = Math.max(0, baseCost - 1);
   }
@@ -263,15 +265,15 @@ export function canPayHarmonyCost(
   const requiredCost = getEffectiveCardCost(player, card, rivalPlayer);
   if (requiredCost === 0) return true;
 
-  const readyScenes = player.sceneArea.filter((s) => !s.isExhausted);
-  if (readyScenes.length < requiredCost) return false;
+  const untappedScenes = player.sceneArea.filter((s) => !s.isExhausted);
+  if (untappedScenes.length < requiredCost) return false;
 
   const cardEl = String(card.element || 'Everyday').trim().toLowerCase();
   if (!cardEl || cardEl === 'everyday' || cardEl === 'none') {
     return true;
   }
 
-  return readyScenes.some((s) => isSceneWildcardOrExact(s, cardEl));
+  return untappedScenes.some((s) => isSceneWildcardOrExact(s, cardEl));
 }
 
 export function exhaustScenesWithElementPriority(
@@ -282,37 +284,40 @@ export function exhaustScenesWithElementPriority(
   if (effectiveCost <= 0) return sceneArea;
 
   const cardEl = String(card.element || 'Everyday').trim().toLowerCase();
-  const indicesToExhaust = new Set<number>();
+  const indicesToTap = new Set<number>();
 
   if (cardEl && cardEl !== 'everyday' && cardEl !== 'none') {
-    for (let i = 0; i < sceneArea.length && indicesToExhaust.size < effectiveCost; i++) {
+    for (let i = 0; i < sceneArea.length && indicesToTap.size < effectiveCost; i++) {
       const s = sceneArea[i];
       if (
         !s.isExhausted &&
         s.isFaceUp &&
         String(s.card.element || '').trim().toLowerCase() === cardEl
       ) {
-        indicesToExhaust.add(i);
+        indicesToTap.add(i);
       }
     }
 
-    for (let i = 0; i < sceneArea.length && indicesToExhaust.size < effectiveCost; i++) {
-      if (indicesToExhaust.has(i)) continue;
+    for (let i = 0; i < sceneArea.length && indicesToTap.size < effectiveCost; i++) {
+      if (indicesToTap.has(i)) continue;
       const s = sceneArea[i];
-      if (!s.isExhausted && (!s.isFaceUp || ['everyday', 'none', ''].includes(String(s.card.element || '').trim().toLowerCase()))) {
-        indicesToExhaust.add(i);
+      if (
+        !s.isExhausted &&
+        (!s.isFaceUp || ['everyday', 'none', ''].includes(String(s.card.element || '').trim().toLowerCase()))
+      ) {
+        indicesToTap.add(i);
       }
     }
   }
 
-  for (let i = 0; i < sceneArea.length && indicesToExhaust.size < effectiveCost; i++) {
+  for (let i = 0; i < sceneArea.length && indicesToTap.size < effectiveCost; i++) {
     if (!sceneArea[i].isExhausted) {
-      indicesToExhaust.add(i);
+      indicesToTap.add(i);
     }
   }
 
   return sceneArea.map((s, idx) =>
-    indicesToExhaust.has(idx) ? { ...s, isExhausted: true } : s
+    indicesToTap.has(idx) ? { ...s, isExhausted: true } : s
   );
 }
 
@@ -455,10 +460,10 @@ function doesPassiveTextApplyToCharacter(
     return 0;
   }
 
-  const powerMatch = text.match(/get[s]?\s*\+(\d+)\s*(?:Inspiration|Power)/i);
-  if (!powerMatch) return 0;
+  const inspoMatch = text.match(/get[s]?\s*\+(\d+)\s*(?:Inspiration|Power)/i);
+  if (!inspoMatch) return 0;
 
-  const perUnit = parseInt(powerMatch[1], 10) || 0;
+  const perUnit = parseInt(inspoMatch[1], 10) || 0;
   if (perUnit <= 0) return 0;
 
   if (/(?:during|in)\s+your\s+turn/i.test(text) && !isOwnersTurn) {
@@ -712,9 +717,10 @@ export function calculateLanePowerBreakdown(
     }
   }
 
-  if (player.leader) {
-    const leaderBonus = doesPassiveTextApplyToCharacter(
-      player.leader.effectText || '',
+  const maneCard = player.maneCharacter || player.leader;
+  if (maneCard) {
+    const maneBonus = doesPassiveTextApplyToCharacter(
+      maneCard.effectText || '',
       character,
       lane,
       isOwnersTurn,
@@ -724,11 +730,11 @@ export function calculateLanePowerBreakdown(
       false,
       rival
     );
-    if (leaderBonus > 0) {
+    if (maneBonus > 0) {
       modifiers.push({
-        sourceName: `Main Character Passive: ${player.leader.name}`,
+        sourceName: `Mane Character Passive: ${maneCard.name}`,
         sourceType: 'MANE_PASSIVE',
-        amount: leaderBonus,
+        amount: maneBonus,
       });
     }
   }
@@ -779,7 +785,7 @@ export function calculateLanePowerBreakdown(
 
   if (slot.inspoBoost !== 0) {
     modifiers.push({
-      sourceName: slot.inspoBoost > 0 ? 'Inspiration / Event Boosts' : 'Rival Debuffs',
+      sourceName: slot.inspoBoost > 0 ? 'Inspiration Boost Modifiers' : 'Rival Debuffs',
       sourceType: 'INSPO_BOOST',
       amount: slot.inspoBoost,
     });
@@ -1143,6 +1149,14 @@ export function splitCompoundClauses(rawText?: string): string[] {
 
   const expanded: string[] = [];
   for (const s of sentences) {
+    const millAndRecover = s.match(
+      /^(send\s+the\s+top\s+\d+\s+cards?\s+of\s+(?:your\s+)?deck\s+to\s+(?:the\s+)?retirement\s+area)\s*,\s*((?:return|choose)\s+[\s\S]+)$/i
+    );
+    if (millAndRecover) {
+      expanded.push(`${millAndRecover[1]}.`, millAndRecover[2].trim());
+      continue;
+    }
+
     const trickOrTreat = s.match(
       /^(choose\s+1\s+[｢\[「][^｣\]」]+[｣\]」]\s+in\s+your\s+adventure\s+area,\s*it\s+gets\s*\+\d+\s*Inspiration\s+until\s+the\s+end\s+of\s+turn)\s*,\s*(put\s+\d+\s+[｢\[「]?treat[｣\]」]?\s+on\s+it\.?)$/i
     );
@@ -1423,7 +1437,11 @@ export function parseEffectClause(clauseText?: string): ParsedActivatedEffect | 
     };
   }
 
-  if (/(?:put|place|get[s]?)\s+(?:\d+|[｢\[「][^｣\]」]+[｣\]」])\s*[｢\[「]?present[｣\]」]?/i.test(text)) {
+  if (
+    /(?:put|place|get[s]?)\s+(?:\d+|[｢\[「][^｣\]」]+[｣\]」]|\[[^\]]+\])\s*[｢\[「]?(?:present|.+?'s\s+gift)[｣\]」]?/i.test(
+      text
+    )
+  ) {
     const isGlobal = /\b(?:each|every)\s+/i.test(text);
     const targetCountMatch = text.match(/choose\s+(?:up\s+to\s+)?(\d+)/i);
     const requireNoPresent = /without\s+a\s+[｢\[「]?present[｣\]」]?/i.test(text);
@@ -1499,8 +1517,13 @@ export function parseEffectClause(clauseText?: string): ParsedActivatedEffect | 
     return { kind: 'TARGET_READY_FRIENDLY', amount: 1, requiresChoice: true };
   }
 
-  if (/retirement\s+(?:area|pile)/i.test(text) && /(?:add|move)\s+(?:it|them)\s+to\s+(?:your\s+)?hand/i.test(text)) {
-    const typeMatch = text.match(/(?:choose|select)\s+(?:1|any)\s+(Item|Event|Character|Scene)/i);
+  if (
+    /retirement\s+(?:area|pile)/i.test(text) &&
+    /(?:add|move|return)\s+(?:it|them|1\s+[^\s]+)\s+(?:from\s+(?:your\s+)?retirement\s+(?:area|pile)\s+)?to\s+(?:your\s+)?hand/i.test(
+      text
+    )
+  ) {
+    const typeMatch = text.match(/(?:choose|select|return)\s+(?:1|any)\s+(Item|Event|Character|Scene)/i);
     const inferredType = typeMatch ? typeMatch[1] : nameFilter ? 'Character' : undefined;
     return {
       kind: 'RECOVER_RETIREMENT',

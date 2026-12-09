@@ -30,7 +30,6 @@ export interface SceneCardInPlay {
   card: CardDefinition;
   isFaceUp: boolean;
   isExhausted: boolean;
-  isLockedFaceDown: boolean;
 }
 
 export interface StoryStageSlot {
@@ -233,8 +232,10 @@ export interface PlayerState {
   avatarUrl?: string | null;
   playmatUrl?: string | null;
   sleeveUrl?: string | null;
-  leader: CardDefinition | null;
-  leaderAbilityUsedThisTurn: boolean;
+  maneCharacter: CardDefinition | null;
+  maneAbilityUsedThisTurn: boolean;
+  leader?: CardDefinition | null;
+  leaderAbilityUsedThisTurn?: boolean;
   mainDeck: CardDefinition[];
   sceneDeck: CardDefinition[];
   hand: CardDefinition[];

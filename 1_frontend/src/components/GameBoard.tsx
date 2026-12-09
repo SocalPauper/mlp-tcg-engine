@@ -28,7 +28,6 @@ interface SceneCardInPlay {
   card: CardDefinition;
   isFaceUp: boolean;
   isExhausted: boolean;
-  isLockedFaceDown: boolean;
 }
 
 interface StoryStageSlot {
@@ -162,6 +161,8 @@ interface ActionLogEntry {
 interface PlayerState {
   id: '0' | '1';
   displayName: string;
+  maneCharacter?: CardDefinition | null;
+  maneAbilityUsedThisTurn?: boolean;
   leader: CardDefinition | null;
   leaderAbilityUsedThisTurn?: boolean;
   mainDeck: CardDefinition[];
@@ -275,12 +276,12 @@ export interface LiveGameState {
   debugTrace?: any[];
 }
 
-interface PowerBreakdownDetails {
+interface InspirationBreakdownDetails {
   cardName: string;
   laneName: string;
-  basePower: number;
+  baseInspiration: number;
   lines: { label: string; bonus: number; color: string }[];
-  totalPower: number;
+  totalInspiration: number;
 }
 
 interface GameBoardProps {
@@ -392,7 +393,7 @@ function hasAdventureTapAbility(slot: AdventureSlot): boolean {
 
 function hasManeActivatedAbility(card: CardDefinition | null): boolean {
   if (!card) return false;
-  return /Main Character Ability|Mane Ability|Once per turn|Activate\s*:/i.test(
+  return /Mane Character Ability|Main Character Ability|Mane Ability|Once per turn|Activate\s*:/i.test(
     cleanCardText(card.effectText)
   );
 }
@@ -462,27 +463,27 @@ function canAffordCardWithHarmony(
 
   const cost = getClientEffectiveCost(player, card, rival);
   if (cost === 0) return true;
-  const readyScenes = player.sceneArea.filter((s) => !s.isExhausted);
-  if (readyScenes.length < cost) return false;
+  const untappedScenes = player.sceneArea.filter((s) => !s.isExhausted);
+  if (untappedScenes.length < cost) return false;
   const el = String(card.element || 'Everyday').trim().toLowerCase();
   if (!el || el === 'everyday' || el === 'none') return true;
-  return readyScenes.some((s) => {
+  return untappedScenes.some((s) => {
     if (!s.isFaceUp) return true;
     const sEl = String(s.card.element || 'Everyday').trim().toLowerCase();
     return sEl === el || sEl === 'everyday' || sEl === 'none';
   });
 }
 
-function computeClientPowerDetails(
+function computeClientInspirationDetails(
   gameState: LiveGameState,
   player: PlayerState,
   laneKey: 'left' | 'center' | 'right'
-): PowerBreakdownDetails {
+): InspirationBreakdownDetails {
   const rivalId: '0' | '1' = player.id === '0' ? '1' : '0';
   const rival = gameState.players[rivalId];
   const slot = player.adventureArea[laneKey];
   const char = slot.character!;
-  const basePower = Number(char.power) || 0;
+  const baseInspiration = Number(char.power) || 0;
   const lines: { label: string; bonus: number; color: string }[] = [];
   const isOwnersTurn = gameState.turnPlayerId === player.id;
   const allLanes: ('left' | 'center' | 'right')[] = ['left', 'center', 'right'];
@@ -599,9 +600,10 @@ function computeClientPowerDetails(
     }
   }
 
-  if (player.leader) {
-    const lb = checkPassive(player.leader.effectText);
-    if (lb > 0) lines.push({ label: `Main Character (${player.leader.name})`, bonus: lb, color: '#fde047' });
+  const maneCard = player.maneCharacter || player.leader;
+  if (maneCard) {
+    const lb = checkPassive(maneCard.effectText);
+    if (lb > 0) lines.push({ label: `Mane Character (${maneCard.name})`, bonus: lb, color: '#fde047' });
   }
 
   for (const sc of player.sceneArea) {
@@ -624,13 +626,13 @@ function computeClientPowerDetails(
     });
   }
 
-  const totalPower = Math.max(0, basePower + lines.reduce((sum, l) => sum + l.bonus, 0));
+  const totalInspiration = Math.max(0, baseInspiration + lines.reduce((sum, l) => sum + l.bonus, 0));
   return {
     cardName: char.name,
     laneName: laneKey.toUpperCase(),
-    basePower,
+    baseInspiration,
     lines,
-    totalPower,
+    totalInspiration,
   };
 }
 
@@ -638,8 +640,7 @@ function checkSceneInspireEligibility(
   scene: SceneCardInPlay,
   targetChar: CardDefinition | null
 ): { eligible: boolean; reason?: string } {
-  if (Boolean(scene.isLockedFaceDown)) return { eligible: false, reason: 'First-Turn Locked Scene' };
-  if (scene.isFaceUp === false) return { eligible: false, reason: 'Already flipped face-down' };
+  if (scene.isFaceUp === false) return { eligible: false, reason: 'Face-down Scene cannot boost' };
   if (!targetChar) return { eligible: false, reason: 'No character in active lane' };
 
   const text = cleanCardText(scene.card.effectText);
@@ -693,7 +694,7 @@ export default function GameBoard({
     ownerName: string;
     cards: CardDefinition[];
   } | null>(null);
-  const [powerBreakdown, setPowerBreakdown] = useState<PowerBreakdownDetails | null>(null);
+  const [powerBreakdown, setPowerBreakdown] = useState<InspirationBreakdownDetails | null>(null);
   const [secondsLeft, setSecondsLeft] = useState<number>(180);
 
   const [isMuted, setIsMuted] = useState<boolean>(() => soundFX.isMuted());
@@ -861,6 +862,8 @@ export default function GameBoard({
 
   const me = gameState.players[mySeat];
   const opp = gameState.players[oppSeat];
+  const myMane = me.maneCharacter || me.leader || null;
+  const oppMane = opp.maneCharacter || opp.leader || null;
   const isMyTurn = !isSpectator && gameState.turnPlayerId === mySeat;
 
   const myOpenScenes = me.sceneArea.filter((s) => !Boolean(s.isExhausted)).length;
@@ -1037,6 +1040,7 @@ export default function GameBoard({
       players: {
         '0': {
           displayName: gameState.players['0'].displayName,
+          maneCharacter: gameState.players['0'].maneCharacter || gameState.players['0'].leader,
           leader: gameState.players['0'].leader,
           storyProgress: gameState.players['0'].storyProgress,
           storyStages: gameState.players['0'].storyStages,
@@ -1048,6 +1052,7 @@ export default function GameBoard({
         },
         '1': {
           displayName: gameState.players['1'].displayName,
+          maneCharacter: gameState.players['1'].maneCharacter || gameState.players['1'].leader,
           leader: gameState.players['1'].leader,
           storyProgress: gameState.players['1'].storyProgress,
           storyStages: gameState.players['1'].storyStages,
@@ -1417,8 +1422,8 @@ export default function GameBoard({
   const canActivateMyMane =
     isMyTurn &&
     gameState.phase === 'MAIN_PHASE' &&
-    !me.leaderAbilityUsedThisTurn &&
-    hasManeActivatedAbility(me.leader);
+    !(me.maneAbilityUsedThisTurn || me.leaderAbilityUsedThisTurn) &&
+    hasManeActivatedAbility(myMane);
 
   const currentActingCard: CardDefinition | null =
     hoveredActingCard ||
@@ -1426,7 +1431,7 @@ export default function GameBoard({
     gameState.pendingTarget?.sourceCard ||
     gameState.pendingHandChoice?.sourceCard ||
     gameState.lastActionBanner?.card ||
-    me.leader ||
+    myMane ||
     null;
 
   const currentActingCaption = hoveredActingCard
@@ -1605,9 +1610,9 @@ export default function GameBoard({
               spotlightBanner.lane === laneKey;
 
             const details = slot.character
-              ? computeClientPowerDetails(gameState, player, laneKey)
+              ? computeClientInspirationDetails(gameState, player, laneKey)
               : null;
-            const totalBonus = details ? details.totalPower - details.basePower : 0;
+            const totalBonus = details ? details.totalInspiration - details.baseInspiration : 0;
 
             return (
               <div
@@ -1651,7 +1656,7 @@ export default function GameBoard({
                         setPowerBreakdown(details);
                       }}
                     >
-                      <span>⚡ Inspo {details.totalPower}</span>
+                      <span>⚡ Inspo {details.totalInspiration}</span>
                       <span className="power-subscript-info">
                         {totalBonus > 0 ? `+${totalBonus} ⓘ` : 'ⓘ'}
                       </span>
@@ -1754,6 +1759,7 @@ export default function GameBoard({
     inDrawer = false,
     hideManeInTray = false
   ) => {
+    const maneCard = player.maneCharacter || player.leader || null;
     return (
       <div className="mid-story-retire-row">
         {!hideManeInTray && (
@@ -1761,13 +1767,13 @@ export default function GameBoard({
             className={`side-portrait-zone ${
               player.storyProgress === 0 ? 'mane-start-pointer' : ''
             }`}
-            title={`${player.displayName}'s Main Character (Story Progress: ${player.storyProgress}/4)`}
-            onClick={() => player.leader && setInspectedCard(player.leader)}
-            onContextMenu={(e) => handleContextMenu(e, player.leader)}
+            title={`${player.displayName}'s Mane Character (Story Progress: ${player.storyProgress}/4)`}
+            onClick={() => maneCard && setInspectedCard(maneCard)}
+            onContextMenu={(e) => handleContextMenu(e, maneCard)}
           >
             <img
-              src={player.leader?.imageUrl || CARD_BACK_URL}
-              alt={player.leader?.name || 'Main Character'}
+              src={maneCard?.imageUrl || CARD_BACK_URL}
+              alt={maneCard?.name || 'Mane Character'}
             />
             <span className="zone-caption">
               {player.storyProgress === 0 ? '👑 Mane (Start)' : 'Mane'}
@@ -1820,12 +1826,12 @@ export default function GameBoard({
                   </div>
                 )}
 
-                {isCurrentStoryPointer && player.leader?.imageUrl && (
+                {isCurrentStoryPointer && maneCard?.imageUrl && (
                   <div
                     className="story-mane-pointer"
                     title={`${player.displayName}'s current Story Stage (${st.stage}/4)`}
                   >
-                    <img src={player.leader.imageUrl} alt={player.leader.name} />
+                    <img src={maneCard.imageUrl} alt={maneCard.name} />
                   </div>
                 )}
 
@@ -1924,9 +1930,7 @@ export default function GameBoard({
                   ) : (
                     <>
                       <img src={CARD_BACK_URL} alt="Face-Down Scene" className="kayou-card-back-img" />
-                      <span className="scene-status-tag">
-                        {sc.isLockedFaceDown ? '🔒 Locked' : 'Face-Down'}
-                      </span>
+                      <span className="scene-status-tag">Face-Down</span>
                     </>
                   )}
                 </div>
@@ -1953,7 +1957,7 @@ export default function GameBoard({
   };
 
   const renderDesktopPlaymatHalf = (player: PlayerState, isOpponent: boolean) => {
-    const readyHarmony = player.sceneArea.filter((s) => !Boolean(s.isExhausted)).length;
+    const untappedHarmony = player.sceneArea.filter((s) => !Boolean(s.isExhausted)).length;
     const isPlayersTurn = gameState.turnPlayerId === player.id;
 
     const hudHeader = (
@@ -1973,7 +1977,7 @@ export default function GameBoard({
           )}
           <span className="hud-pill story-pill">📖 Story {player.storyProgress}/4</span>
           <span className="hud-pill">
-            🌈 Harmony {readyHarmony}/{player.sceneArea.length}
+            🌈 Harmony {untappedHarmony}/{player.sceneArea.length}
           </span>
           <span className="hud-pill">🃏 Hand {player.hand.length}</span>
         </div>
@@ -2016,7 +2020,7 @@ export default function GameBoard({
   };
 
   const renderMobileTrayContents = (player: PlayerState, isOpponent: boolean) => {
-    const readyHarmony = player.sceneArea.filter((s) => !Boolean(s.isExhausted)).length;
+    const untappedHarmony = player.sceneArea.filter((s) => !Boolean(s.isExhausted)).length;
     return (
       <>
         <div className="mobile-drawer-focus-row">
@@ -2026,7 +2030,7 @@ export default function GameBoard({
             </strong>
             <span className="mobile-mini-stat">📖 Story {player.storyProgress}/4</span>
             <span className="mobile-mini-stat">
-              🌈 Harmony {readyHarmony}/{player.sceneArea.length}
+              🌈 Harmony {untappedHarmony}/{player.sceneArea.length}
             </span>
           </div>
           <button
@@ -2046,7 +2050,7 @@ export default function GameBoard({
           {renderStoryAndRetireBand(player, isOpponent, true, true)}
 
           <div className="sidebar-pane-label" style={{ paddingLeft: '2px', marginTop: '2px' }}>
-            🌈 Force of Harmony / Scenes ({readyHarmony} Open / {player.sceneArea.length} Total)
+            🌈 Force of Harmony / Scenes ({untappedHarmony} Untapped / {player.sceneArea.length} Total)
           </div>
           {renderSceneAndDecksBand(player, true, true)}
         </div>
@@ -2115,6 +2119,7 @@ export default function GameBoard({
   };
 
   const winnerPlayer = gameState.winnerId ? gameState.players[gameState.winnerId] : null;
+  const winnerMane = winnerPlayer ? winnerPlayer.maneCharacter || winnerPlayer.leader || null : null;
   const actionLogs = gameState.actionLog || [];
   const debugTraces = gameState.debugTrace || [];
   const delayedTriggers = gameState.delayedTriggers || [];
@@ -2272,6 +2277,8 @@ export default function GameBoard({
         const chooserName = gameState.players[chooserId]?.displayName || 'Duelist';
         const isMyChoice =
           !isSpectator && chooserId === mySeat && !gameState.firstPlayerChosen;
+        const p0Mane = gameState.players['0'].maneCharacter || gameState.players['0'].leader;
+        const p1Mane = gameState.players['1'].maneCharacter || gameState.players['1'].leader;
 
         return (
           <div className="vs-intro-overlay">
@@ -2286,10 +2293,10 @@ export default function GameBoard({
                   {gameState.players['0'].displayName}
                 </div>
                 <img
-                  src={gameState.players['0'].leader?.imageUrl}
-                  alt={gameState.players['0'].leader?.name}
+                  src={p0Mane?.imageUrl}
+                  alt={p0Mane?.name}
                 />
-                <div className="vs-leader-name">{gameState.players['0'].leader?.name}</div>
+                <div className="vs-leader-name">{p0Mane?.name}</div>
               </div>
 
               <div className="spin-wheel-arena">
@@ -2315,10 +2322,10 @@ export default function GameBoard({
                   {gameState.players['1'].displayName}
                 </div>
                 <img
-                  src={gameState.players['1'].leader?.imageUrl}
-                  alt={gameState.players['1'].leader?.name}
+                  src={p1Mane?.imageUrl}
+                  alt={p1Mane?.name}
                 />
-                <div className="vs-leader-name">{gameState.players['1'].leader?.name}</div>
+                <div className="vs-leader-name">{p1Mane?.name}</div>
               </div>
             </div>
 
@@ -2539,10 +2546,10 @@ export default function GameBoard({
               }}
             >
               <span style={{ color: '#6ee7b7' }}>
-                ✨ Your Open Boost Scenes: <strong>{myEligibleBoostCount}</strong>
+                ✨ Your Untapped Boost Scenes: <strong>{myEligibleBoostCount}</strong>
               </span>
               <span style={{ color: '#fda4af' }}>
-                👑 Rival Open Boost Scenes: <strong>{oppEligibleBoostCount}</strong>
+                👑 Rival Untapped Boost Scenes: <strong>{oppEligibleBoostCount}</strong>
               </span>
             </div>
 
@@ -2612,7 +2619,7 @@ export default function GameBoard({
           }}
         >
           ⏳ Waiting for <strong>{opp.displayName}</strong>&apos;s boost decision (
-          <strong>{oppEligibleBoostCount}</strong> open boost scene
+          <strong>{oppEligibleBoostCount}</strong> untapped boost scene
           {oppEligibleBoostCount === 1 ? '' : 's'} available) • ⚡{' '}
           {gameState.contactState.attackerPower} vs ⚡ {gameState.contactState.defenderPower}
         </div>
@@ -3010,11 +3017,11 @@ export default function GameBoard({
             </p>
 
             <div className="victory-winner-card">
-              {winnerPlayer.leader?.imageUrl && (
-                <img src={winnerPlayer.leader.imageUrl} alt={winnerPlayer.leader.name} />
+              {winnerMane?.imageUrl && (
+                <img src={winnerMane.imageUrl} alt={winnerMane.name} />
               )}
               <strong style={{ fontSize: '18px', color: '#fde047' }}>
-                {winnerPlayer.leader?.name || winnerPlayer.displayName}
+                {winnerMane?.name || winnerPlayer.displayName}
               </strong>
             </div>
 
@@ -3129,7 +3136,7 @@ export default function GameBoard({
             >
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span>Base Character Inspiration:</span>
-                <strong>{powerBreakdown.basePower}</strong>
+                <strong>{powerBreakdown.baseInspiration}</strong>
               </div>
               {powerBreakdown.lines.map((line, idx) => (
                 <div
@@ -3152,7 +3159,7 @@ export default function GameBoard({
                 }}
               >
                 <span>Total Current Inspiration:</span>
-                <strong>⚡ {powerBreakdown.totalPower}</strong>
+                <strong>⚡ {powerBreakdown.totalInspiration}</strong>
               </div>
             </div>
             <button
@@ -3306,10 +3313,10 @@ export default function GameBoard({
           <div className="mobile-mane-header opp">
             <div className="mobile-mane-identity">
               <img
-                src={opp.leader?.imageUrl || CARD_BACK_URL}
-                alt={opp.leader?.name || 'Opponent Mane'}
+                src={oppMane?.imageUrl || CARD_BACK_URL}
+                alt={oppMane?.name || 'Opponent Mane Character'}
                 className="mobile-mane-card-thumb"
-                onClick={() => opp.leader && setInspectedCard(opp.leader)}
+                onClick={() => oppMane && setInspectedCard(oppMane)}
               />
               <div className="mobile-mane-text-col">
                 <div className="mobile-mane-name-row">
@@ -3509,10 +3516,10 @@ export default function GameBoard({
           <div className="mobile-mane-header self">
             <div className="mobile-mane-identity">
               <img
-                src={me.leader?.imageUrl || CARD_BACK_URL}
-                alt={me.leader?.name || 'Your Mane'}
+                src={myMane?.imageUrl || CARD_BACK_URL}
+                alt={myMane?.name || 'Your Mane Character'}
                 className="mobile-mane-card-thumb"
-                onClick={() => me.leader && setInspectedCard(me.leader)}
+                onClick={() => myMane && setInspectedCard(myMane)}
               />
               <div className="mobile-mane-text-col">
                 <div className="mobile-mane-name-row">
@@ -3606,11 +3613,11 @@ export default function GameBoard({
           <div className="col1-faceoff-sidebar">
             <div className={`sidebar-mane-box opp ${gameState.turnPlayerId === oppSeat ? 'active' : ''}`}>
               <img
-                src={opp.leader?.imageUrl || CARD_BACK_URL}
-                alt={opp.leader?.name || 'Opponent Mane'}
+                src={oppMane?.imageUrl || CARD_BACK_URL}
+                alt={oppMane?.name || 'Opponent Mane Character'}
                 className="sidebar-mane-card"
-                onMouseEnter={() => opp.leader && setHoveredActingCard(opp.leader)}
-                onContextMenu={(e) => handleContextMenu(e, opp.leader)}
+                onMouseEnter={() => oppMane && setHoveredActingCard(oppMane)}
+                onContextMenu={(e) => handleContextMenu(e, oppMane)}
               />
               <div className="sidebar-mane-meta">
                 <div className="sidebar-mane-title">👑 {opp.displayName}</div>
@@ -3677,11 +3684,11 @@ export default function GameBoard({
 
             <div className={`sidebar-mane-box self ${gameState.turnPlayerId === mySeat ? 'active' : ''}`}>
               <img
-                src={me.leader?.imageUrl || CARD_BACK_URL}
-                alt={me.leader?.name || 'Your Mane'}
+                src={myMane?.imageUrl || CARD_BACK_URL}
+                alt={myMane?.name || 'Your Mane Character'}
                 className="sidebar-mane-card"
-                onMouseEnter={() => me.leader && setHoveredActingCard(me.leader)}
-                onContextMenu={(e) => handleContextMenu(e, me.leader)}
+                onMouseEnter={() => myMane && setHoveredActingCard(myMane)}
+                onContextMenu={(e) => handleContextMenu(e, myMane)}
               />
               <div className="sidebar-mane-meta">
                 <div className="sidebar-mane-title">
@@ -3723,15 +3730,15 @@ export default function GameBoard({
                 <div className="center-harmony-hud-row">
                   <span
                     className="center-hud-pill self"
-                    title="Your untapped (open) Force of Harmony scenes out of total scenes in your Scene Area"
+                    title="Your untapped Force of Harmony scenes out of total scenes in your Scene Area"
                   >
-                    🌈 Your Harmony: <strong>{myOpenScenes}/{myTotalScenes}</strong> Open
+                    🌈 Your Harmony: <strong>{myOpenScenes}/{myTotalScenes}</strong> Untapped
                   </span>
                   <span
                     className="center-hud-pill opp"
-                    title="Opponent's untapped (open) Force of Harmony scenes out of total scenes in their Scene Area"
+                    title="Opponent's untapped Force of Harmony scenes out of total scenes in their Scene Area"
                   >
-                    👑 Rival Harmony: <strong>{oppOpenScenes}/{oppTotalScenes}</strong> Open
+                    👑 Rival Harmony: <strong>{oppOpenScenes}/{oppTotalScenes}</strong> Untapped
                   </span>
                   <span
                     className="center-hud-pill story"

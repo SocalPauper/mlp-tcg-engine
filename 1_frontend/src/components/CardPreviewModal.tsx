@@ -144,8 +144,9 @@ export default function CardPreviewModal({
   if (!card) return null;
 
   const imgSrc = card.image_url || card.imageUrl || '';
-  const rulesText = card.effect_text || card.effectText || 'No special effect text.';
-  const cardType = card.card_type || card.type || 'Card';
+  const rulesText = card.effect_text || card.effectText || 'No special ability text.';
+  const rawType = card.card_type || card.type || 'Card';
+  const cardType = /^main\s*character$/i.test(rawType.trim()) ? 'Mane Character' : rawType;
   const traitParts = String(card.traits || '')
     .split(/\s*[•,|]\s*/)
     .map((t) => t.trim())
@@ -297,7 +298,7 @@ export default function CardPreviewModal({
             {traitParts.length > 0 ? ` • ${traitParts.join(' • ')}` : ''}
             {' • '}
             {card.element || 'Everyday'} • Rarity: {card.rarity || 'C'}
-            {card.cost !== undefined ? ` • Cost: ${card.cost}` : ''}
+            {card.cost !== undefined ? ` • Force of Harmony: ${card.cost}` : ''}
             {card.power ? ` • Inspiration: ${card.power}` : ''}
           </div>
 

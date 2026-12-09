@@ -215,6 +215,8 @@ function createEmptyPlayer(id: '0' | '1', name: string): PlayerState {
   return {
     id,
     displayName: name,
+    maneCharacter: null,
+    maneAbilityUsedThisTurn: false,
     leader: null,
     leaderAbilityUsedThisTurn: false,
     mainDeck: [],
@@ -306,6 +308,8 @@ export function startSeatedMatch(
     return {
       id,
       displayName: name,
+      maneCharacter: deck.leader,
+      maneAbilityUsedThisTurn: false,
       leader: deck.leader,
       leaderAbilityUsedThisTurn: false,
       mainDeck: remainingMain,
@@ -523,7 +527,6 @@ export function resolveMulligan(
         card,
         isFaceUp: isFirst && idx === 0 ? false : true,
         isExhausted: false,
-        isLockedFaceDown: isFirst && idx === 0 ? true : false,
       }));
 
       return {
@@ -1183,7 +1186,7 @@ function buildPendingTargetFromParsed(
       sourceLane,
       effectAction: 'READY_FRIENDLY',
       value: 1,
-      promptText: `${sourceCard.name}: Select an exhausted Character to Ready (untap):`,
+      promptText: `${sourceCard.name}: Select a tapped Character to untap:`,
       validTargets,
       resumeAttackQueue,
       resumeEndTurnForPlayer,
@@ -1287,7 +1290,7 @@ function buildPendingHandChoiceFromParsed(
 
   if (parsed.kind === 'FLIP_SCENES_UP') {
     const validIndices = player.sceneArea
-      .map((sc, idx) => (!sc.isFaceUp && !sc.isLockedFaceDown ? idx : -1))
+      .map((sc, idx) => (!sc.isFaceUp ? idx : -1))
       .filter((idx) => idx !== -1);
     if (validIndices.length === 0) return null;
     const count = Math.min(parsed.amount, validIndices.length);
@@ -1481,6 +1484,34 @@ function executeParsedImmediateEffect(
   const player = state.players[playerId];
   const rival = state.players[oppId];
 
+  const millMatch = sanitizeCardText(sourceCard.effectText).match(
+    /send\s+the\s+top\s+(\d+)\s+cards?\s+of\s+(?:your\s+)?deck\s+to\s+(?:the\s+)?retirement\s+area/i
+  );
+  if (millMatch && parsed.kind === 'RECOVER_RETIREMENT') {
+    const millCount = Math.min(parseInt(millMatch[1], 10) || 0, player.mainDeck.length);
+    if (millCount > 0) {
+      const milledCards = player.mainDeck.slice(0, millCount);
+      const restDeck = player.mainDeck.slice(millCount);
+      return appendActionLog(
+        {
+          ...state,
+          players: {
+            ...state.players,
+            [playerId]: {
+              ...player,
+              mainDeck: restDeck,
+              retirement: [...player.retirement, ...milledCards],
+            },
+          },
+        },
+        player.displayName,
+        `sent the top ${millCount} card(s) of Main Deck to Retirement Area via ${sourceCard.name}.`,
+        'EFFECT',
+        sourceCard.name
+      );
+    }
+  }
+
   if (parsed.kind === 'COST_DISCOUNT_NEXT') {
     const next: KayouGameState = {
       ...state,
@@ -1531,7 +1562,7 @@ function executeParsedImmediateEffect(
           sceneDeck: player.sceneDeck.slice(1),
           sceneArea: [
             ...player.sceneArea,
-            { card: added, isFaceUp: false, isExhausted: true, isLockedFaceDown: false },
+            { card: added, isFaceUp: false, isExhausted: true },
           ],
         },
       },
@@ -3561,7 +3592,7 @@ export function resolveTargetSelection(
         },
       },
       me.displayName,
-      `readied (untapped) ${slot.character.name} (${slot.character.id}).`,
+      `untapped ${slot.character.name} (${slot.character.id}).`,
       'EFFECT',
       pending.sourceCard.name
     );
@@ -3634,10 +3665,10 @@ export function activateCharacterAdventureAbility(
   if (requiresRemoveSelfTreat && slot.treats <= 0) return state;
 
   const requiresTapScene = /Adventure\s*:\s*Tap\s+1\s+Scene\s*:/i.test(advClause);
-  const readySceneIdx = requiresTapScene
+  const untappedSceneIdx = requiresTapScene
     ? player.sceneArea.findIndex((sc) => !sc.isExhausted)
     : -1;
-  if (requiresTapScene && readySceneIdx === -1) return state;
+  if (requiresTapScene && untappedSceneIdx === -1) return state;
 
   const requiresDiscardCost = /Adventure\s*:\s*Tap,\s*discard\s+1\s+card\s*:/i.test(advClause);
   if (requiresDiscardCost && player.hand.length === 0) return state;
@@ -3646,8 +3677,8 @@ export function activateCharacterAdventureAbility(
   if (!parsed || parsed.kind === 'NONE_PASSIVE') return state;
 
   const nextScenes =
-    requiresTapScene && readySceneIdx !== -1
-      ? player.sceneArea.map((sc, idx) => (idx === readySceneIdx ? { ...sc, isExhausted: true } : sc))
+    requiresTapScene && untappedSceneIdx !== -1
+      ? player.sceneArea.map((sc, idx) => (idx === untappedSceneIdx ? { ...sc, isExhausted: true } : sc))
       : player.sceneArea;
 
   let workingState: KayouGameState = {
@@ -3730,10 +3761,12 @@ export function activateManeLeaderAbility(
 ): KayouGameState {
   if (state.phase !== 'MAIN_PHASE' || state.turnPlayerId !== playerId) return state;
   const player = state.players[playerId];
-  if (!player.leader || player.leaderAbilityUsedThisTurn) return state;
+  const maneCard = player.maneCharacter || player.leader;
+  const alreadyUsed = Boolean(player.maneAbilityUsedThisTurn || player.leaderAbilityUsedThisTurn);
+  if (!maneCard || alreadyUsed) return state;
 
-  const text = sanitizeCardText(player.leader.effectText);
-  if (!/Main Character Ability|Mane Ability|Once per turn|Activate\s*:/i.test(text)) return state;
+  const text = sanitizeCardText(maneCard.effectText);
+  if (!/Mane Character Ability|Mane Ability|Once per turn|Activate\s*:/i.test(text)) return state;
 
   let workingState: KayouGameState = {
     ...state,
@@ -3741,6 +3774,7 @@ export function activateManeLeaderAbility(
       ...state.players,
       [playerId]: {
         ...player,
+        maneAbilityUsedThisTurn: true,
         leaderAbilityUsedThisTurn: true,
       },
     },
@@ -3749,16 +3783,16 @@ export function activateManeLeaderAbility(
   workingState = appendActionLog(
     workingState,
     player.displayName,
-    `activated Main Character ability of ${player.leader.name} (${player.leader.id}).`,
+    `activated Mane Character ability of ${maneCard.name} (${maneCard.id}).`,
     'EFFECT',
-    player.leader.name
+    maneCard.name
   );
 
-  const parsed = parseActivatedCardEffect(player.leader);
-  workingState = executeParsedImmediateEffect(workingState, playerId, player.leader, parsed);
+  const parsed = parseActivatedCardEffect(maneCard);
+  workingState = executeParsedImmediateEffect(workingState, playerId, maneCard, parsed);
   if (workingState.phase === 'GAME_OVER') return workingState;
 
-  const handChoice = buildPendingHandChoiceFromParsed(workingState, playerId, player.leader, parsed);
+  const handChoice = buildPendingHandChoiceFromParsed(workingState, playerId, maneCard, parsed);
   if (handChoice) {
     return { ...workingState, phase: 'PENDING_HAND_CHOICE', pendingHandChoice: handChoice };
   }
@@ -3766,7 +3800,7 @@ export function activateManeLeaderAbility(
   const pending = buildPendingTargetFromParsed(
     workingState,
     playerId,
-    player.leader,
+    maneCard,
     parsed,
     'MANE_ABILITY'
   );
@@ -3781,11 +3815,8 @@ export function canSceneInspireCharacter(
   scene: SceneCardInPlay,
   targetCharacter: CardDefinition | null
 ): { eligible: boolean; boostAmount: number; reason?: string } {
-  if (scene.isLockedFaceDown) {
-    return { eligible: false, boostAmount: 0, reason: 'First-Turn Locked Scene' };
-  }
   if (!scene.isFaceUp) {
-    return { eligible: false, boostAmount: 0, reason: 'Already flipped face-down' };
+    return { eligible: false, boostAmount: 0, reason: 'Face-down Scene cannot boost' };
   }
   if (!targetCharacter) {
     return { eligible: false, boostAmount: 0, reason: 'No character in active lane' };
@@ -4779,11 +4810,12 @@ export function endTurn(state: KayouGameState, playerId: '0' | '1'): KayouGameSt
   const endingPlayerCheck = workingState.players[playerId];
   if (endingPlayerCheck.hand.length > 10) {
     const excess = endingPlayerCheck.hand.length - 10;
+    const fallbackActor = endingPlayerCheck.maneCharacter || endingPlayerCheck.leader || endingPlayerCheck.hand[0];
     return {
       ...workingState,
       phase: 'PENDING_HAND_CHOICE',
       pendingHandChoice: {
-        sourceCard: endingPlayerCheck.leader || endingPlayerCheck.hand[0],
+        sourceCard: fallbackActor,
         playerId,
         choiceType: 'END_PHASE_HAND_LIMIT',
         count: excess,
@@ -4831,7 +4863,7 @@ export function endTurn(state: KayouGameState, playerId: '0' | '1'): KayouGameSt
   const drawnMain = startingPlayer.mainDeck.slice(0, 1);
   const restMain = startingPlayer.mainDeck.slice(1);
 
-  const readiedExistingScenes: SceneCardInPlay[] = startingPlayer.sceneArea.map((s) => ({
+  const untappedExistingScenes: SceneCardInPlay[] = startingPlayer.sceneArea.map((s) => ({
     ...s,
     isExhausted: false,
   }));
@@ -4846,11 +4878,11 @@ export function endTurn(state: KayouGameState, playerId: '0' | '1'): KayouGameSt
     card: c,
     isFaceUp: true,
     isExhausted: false,
-    isLockedFaceDown: false,
   }));
 
   const updatedStartingPlayer: PlayerState = {
     ...startingPlayer,
+    maneAbilityUsedThisTurn: false,
     leaderAbilityUsedThisTurn: false,
     turnsTaken: newTurnsTaken,
     actedLanesThisTurn: [],
@@ -4858,7 +4890,7 @@ export function endTurn(state: KayouGameState, playerId: '0' | '1'): KayouGameSt
     mainDeck: restMain,
     hand: [...startingPlayer.hand, ...drawnMain],
     sceneDeck: restScene,
-    sceneArea: [...readiedExistingScenes, ...addedScenes],
+    sceneArea: [...untappedExistingScenes, ...addedScenes],
     adventureArea: {
       left: {
         ...startingPlayer.adventureArea.left,
