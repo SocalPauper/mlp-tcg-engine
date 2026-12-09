@@ -610,7 +610,6 @@ function triggerOnTreatChanged(
     totalBoost += parseInt(charMatch[1], 10) || 1;
   }
 
-  // Also check adorned Items (e.g., BP03-SPR23 Candy Bowl: Adorned Character gains "Adventure: When a 「Treat」 is put on this Character, this Character gets +2 Inspiration...")
   for (const item of slot.items || []) {
     const itemText = sanitizeCardText(item.effectText);
     const itemMatch = itemText.match(pattern);
@@ -662,7 +661,6 @@ function triggerOnPresentUnwrapped(
     const text = sanitizeCardText(slot.character.effectText);
     const isSelfOpener = openerLane === lane;
 
-    // 1. Self trigger on opening/unwrapping a Present (BP04-CR03 Pinkie Pie +1, BP04-CR05 Rainbow Dash +2)
     if (
       isSelfOpener &&
       /when\s+this\s+character\s+(?:opens|unwraps)\s+a\s+[｢\[「]?present[｣\]」]?/i.test(text)
@@ -697,7 +695,6 @@ function triggerOnPresentUnwrapped(
       }
     }
 
-    // 2. Global watcher when any Present is opened (BP04-CR02 Fluttershy: Whenever a 「Present」 is opened, this Character gets +1 Inspiration)
     if (/whenever\s+a\s+[｢\[「]?present[｣\]」]?\s+is\s+(?:opened|unwrapped)/i.test(text)) {
       const m = text.match(/\+(\d+)\s*Inspiration/i);
       if (m) {
@@ -729,8 +726,6 @@ function triggerOnPresentUnwrapped(
       }
     }
 
-    // 3. CMC Tribe watchers (BP04-SR08 Apple Bloom, BP04-SR09 Scootaloo, BP04-SR10 Sweetie Belle):
-    // "When any 「Earth Pony / Pegasus / Unicorn」 opens a 「Present」, choose 1 Character in your Adventure Area, it gets +2 Inspiration"
     const tribeMatch = text.match(
       /when\s+any\s+([｢\[「][^｣\]」]+[｣\]」])\s+(?:opens|unwraps)\s+a\s+[｢\[「]?present[｣\]」]?,\s*([\s\S]+)$/i
     );
@@ -764,7 +759,6 @@ function triggerBoardPlayWatchers(
     if (!watcher) continue;
     const text = sanitizeCardText(watcher.effectText);
 
-    // BP04-CR02 Fluttershy: "Whenever you play a Character from Hand to the Adventure Area, place 1 「Fluttershy's Present」 on that Character."
     if (
       eventKind === 'DEPLOYED_CHARACTER' &&
       /whenever\s+you\s+play\s+a\s+character\s+from\s+hand\s+to\s+(?:the\s+)?adventure\s+area,\s*place\s+1\s+[｢\[「]?[^｣\]」]*present[｣\]」]?\s+on\s+that\s+character/i.test(
@@ -805,7 +799,6 @@ function triggerBoardPlayWatchers(
       }
     }
 
-    // BP04-CR03 Pinkie Pie: "Whenever you adorn a Character with Item from your Hand, place 1 「Pinkie Pie's Present」 on that Character."
     if (
       eventKind === 'ADORNED_ITEM' &&
       /whenever\s+you\s+adorn\s+a\s+character\s+with\s+(?:an\s+)?item\s+from\s+your\s+hand,\s*place\s+1\s+[｢\[「]?[^｣\]」]*present[｣\]」]?\s+on\s+that\s+character/i.test(
@@ -2342,7 +2335,6 @@ function retireCharacterWithFarewell(
   const retiringItems = [...slot.items];
   const retiringPresents = [...slot.presents];
 
-  // BP04-CR09 Pinkie Pie: "Farewell: Move 1 「Present」 this Character has to another Character in your Adventure Area, that Character gets +1 Inspiration until the end of turn."
   const farewellMovePresent =
     retiringPresents.length > 0 &&
     /Farewell\s*:\s*Move\s+1\s+[｢\[「]?Present[｣\]」]?\s+this\s+Character\s+has\s+to\s+another\s+Character/i.test(
@@ -2540,7 +2532,6 @@ export function playCardFromHand(
       'PLAY!'
     );
 
-    // Check board watchers (e.g. BP04-CR02 Fluttershy placing a Present on newly played Characters)
     workingState = triggerBoardPlayWatchers(workingState, playerId, 'DEPLOYED_CHARACTER', lane);
 
     if (!/Appear\s*:/i.test(sanitizeCardText(card.effectText))) {
@@ -2611,7 +2602,6 @@ export function playCardFromHand(
       'INFO'
     );
 
-    // Check board watchers (e.g. BP04-CR03 Pinkie Pie placing a Present when adorning an Item)
     nextState = triggerBoardPlayWatchers(nextState, playerId, 'ADORNED_ITEM', lane);
 
     nextState = appendDebugTrace(nextState, {
@@ -2901,7 +2891,6 @@ export function resolveHandChoice(
       choice.sourceCard.name
     );
 
-    // BP04-CR04 Applejack: "Adventure: Whenever you untap a Scene card due to a card's effect, this Character gets +1 Inspiration until the end of turn."
     if (untappedNames.length > 0) {
       for (const l of ['left', 'center', 'right'] as const) {
         const slot = workingState.players[actingPlayerId].adventureArea[l];
@@ -3636,24 +3625,20 @@ export function activateCharacterAdventureAbility(
 
   if (!advClause || isReactiveAdventureClause(advClause)) return state;
 
-  // Check if activation requires tapping the Character (some [Treat for me] abilities don't require Tap!)
   const requiresTap = /Adventure\s*:\s*Tap/i.test(advClause);
   if (requiresTap && slot.isExhausted) return state;
 
-  // Check if activation requires removing 1 Treat from this Character ([Treat for me] cost)
   const requiresRemoveSelfTreat = /Remove\s+the\s+[｢\[「]?Treat[｣\]」]?\s+on\s+this\s+Character\s*:/i.test(
     advClause
   );
   if (requiresRemoveSelfTreat && slot.treats <= 0) return state;
 
-  // Check if activation requires tapping 1 Scene (BP04-CR04 Applejack)
   const requiresTapScene = /Adventure\s*:\s*Tap\s+1\s+Scene\s*:/i.test(advClause);
   const readySceneIdx = requiresTapScene
     ? player.sceneArea.findIndex((sc) => !sc.isExhausted)
     : -1;
   if (requiresTapScene && readySceneIdx === -1) return state;
 
-  // Check if activation requires discarding 1 card as cost (BP04-CR08 Fluttershy)
   const requiresDiscardCost = /Adventure\s*:\s*Tap,\s*discard\s+1\s+card\s*:/i.test(advClause);
   if (requiresDiscardCost && player.hand.length === 0) return state;
 
@@ -3796,9 +3781,6 @@ export function canSceneInspireCharacter(
   scene: SceneCardInPlay,
   targetCharacter: CardDefinition | null
 ): { eligible: boolean; boostAmount: number; reason?: string } {
-  if (scene.isExhausted) {
-    return { eligible: false, boostAmount: 0, reason: 'Already exhausted' };
-  }
   if (scene.isLockedFaceDown) {
     return { eligible: false, boostAmount: 0, reason: 'First-Turn Locked Scene' };
   }
@@ -3878,7 +3860,7 @@ export function canSceneInspireCharacter(
 function countEligibleBoostScenes(player: PlayerState, targetCharacter: CardDefinition | null): number {
   if (!targetCharacter) return 0;
   return player.sceneArea.filter(
-    (sc) => !sc.isExhausted && canSceneInspireCharacter(sc, targetCharacter).eligible
+    (sc) => canSceneInspireCharacter(sc, targetCharacter).eligible
   ).length;
 }
 
@@ -4087,12 +4069,12 @@ export function inspireInContact(
   const lane = state.contactState.activeLane;
   const currentSlot = player.adventureArea[lane];
 
-  if (!sceneItem || sceneItem.isExhausted) return state;
+  if (!sceneItem) return state;
   const check = canSceneInspireCharacter(sceneItem, currentSlot.character);
   if (!check.eligible) return state;
 
   const updatedSceneArea = player.sceneArea.map((s, idx) =>
-    idx === sceneIndex ? { ...s, isFaceUp: false, isExhausted: true } : s
+    idx === sceneIndex ? { ...s, isFaceUp: false } : s
   );
 
   const updatedSlot = {

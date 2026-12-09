@@ -636,15 +636,12 @@ function checkSceneInspireEligibility(
   scene: SceneCardInPlay,
   targetChar: CardDefinition | null
 ): { eligible: boolean; reason?: string } {
-  if (Boolean(scene.isExhausted)) return { eligible: false, reason: 'Already exhausted' };
   if (Boolean(scene.isLockedFaceDown)) return { eligible: false, reason: 'First-Turn Locked Scene' };
-  if (!scene.isFaceUp) return { eligible: false, reason: 'Face-down scene' };
+  if (scene.isFaceUp === false) return { eligible: false, reason: 'Already flipped face-down' };
   if (!targetChar) return { eligible: false, reason: 'No character in active lane' };
 
   const text = cleanCardText(scene.card.effectText);
-  const id = String(scene.card.id || '').toUpperCase();
-  const hasInspo =
-    /Inspo Boost|Inspiration Boost|\+\d+\s*Inspiration/i.test(text) || id.includes('-ER');
+  const hasInspo = /Inspo Boost|Inspiration Boost|\+\d+\s*Inspiration/i.test(text);
 
   if (!hasInspo) return { eligible: false, reason: 'No Inspiration Boost text on card' };
 
@@ -1382,10 +1379,10 @@ export default function GameBoard({
     : null;
 
   const myOpenEligibleBoostScenes = me.sceneArea.filter(
-    (sc) => !Boolean(sc.isExhausted) && checkSceneInspireEligibility(sc, myCharacterInClashLane).eligible
+    (sc) => checkSceneInspireEligibility(sc, myCharacterInClashLane).eligible
   ).length;
   const oppOpenEligibleBoostScenes = opp.sceneArea.filter(
-    (sc) => !Boolean(sc.isExhausted) && checkSceneInspireEligibility(sc, oppCharacterInClashLane).eligible
+    (sc) => checkSceneInspireEligibility(sc, oppCharacterInClashLane).eligible
   ).length;
 
   const formatTimer = (sec: number) => {
