@@ -1,7 +1,7 @@
 ﻿import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useAuth } from '../App';
 import { getApiBaseUrl, getWsBaseUrl } from '../config';
-import { fetchWithSWR } from '../utils/tabCache';
+import { fetchWithSWR, invalidateTabCache } from '../utils/tabCache';
 import { LiveGameState } from './GameBoard';
 import { LobbySnapshot } from './MatchLobbyView';
 import './MainHub.css';
@@ -212,11 +212,16 @@ function formatDuration(totalSeconds: number): string {
 }
 
 export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) {
-  const { user } = useAuth();
+  const { user, updateUserPoints, refreshUserSession } = useAuth();
   const isGuest = !user;
   const isAdmin = Boolean(user?.isAdmin === true || user?.is_admin === true);
   const isSafeMode = user?.isSafeMode ?? true;
   const canChat = Boolean(user && !isSafeMode && (user.isVerified || isAdmin));
+  const isAlphaTester = Boolean(user?.isAlphaTester === true || user?.is_alpha_tester === true);
+  const canClaimAlphaTester = Boolean(user && user.isVerified && !isAlphaTester);
+
+  const [showAlphaTesterModal, setShowAlphaTesterModal] = useState(false);
+  const [claimingAlphaTester, setClaimingAlphaTester] = useState(false);
 
   const storageKey = getLoadoutStorageKey(user?.id);
   const hydratedKeyRef = useRef<string>(storageKey);
@@ -282,6 +287,40 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
     () => user?.displayName || user?.username || `Pony_${Math.floor(100 + Math.random() * 900)}`
   );
   const activeDisplayName = user?.displayName || user?.username || playerDisplayName;
+
+  const handleClaimAlphaTester = async () => {
+    if (!canClaimAlphaTester || claimingAlphaTester) return;
+    setClaimingAlphaTester(true);
+    try {
+      const token = localStorage.getItem('token');
+      const res = await fetch(`${getApiBaseUrl()}/api/auth/claim-alpha-tester`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        alert(data.message || 'Could not activate Alpha Tester Mode.');
+        return;
+      }
+
+      updateUserPoints(data.reward_points ?? 1000000);
+      invalidateTabCache('collection:me');
+      invalidateTabCache('decks:stable');
+      invalidateTabCache('decks:list');
+      await refreshUserSession();
+      setShowAlphaTesterModal(false);
+      alert(
+        '🧪 Alpha Tester Mode Activated!\n\nYou have been granted 1,000,000 Pony Points and unlocked every card in the database.'
+      );
+    } catch (err: any) {
+      alert(err?.message || 'Network error activating Alpha Tester Mode.');
+    } finally {
+      setClaimingAlphaTester(false);
+    }
+  };
 
   // Reload per-user loadout whenever the signed-in user changes
   useEffect(() => {
@@ -935,7 +974,6 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
   };
 
   const getDeckById = (id: string) => availableDecks.find((d) => d.id === id);
-  const currentDeckObj = getDeckById(selectedDeck) || availableDecks[0];
 
   return (
     <div
@@ -960,6 +998,47 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
 
       <div className="hub-wireframe-layout">
         <div className="hub-left-stack">
+          {/* Temporary Alpha Tester Mode Grant Banner for Signed-Up & Verified Users */}
+          {(canClaimAlphaTester || isAlphaTester) && (
+            <div
+              className="cloud-panel"
+              style={{
+                background:
+                  'linear-gradient(135deg, rgba(16, 185, 129, 0.22) 0%, rgba(245, 158, 11, 0.24) 100%)',
+                borderColor: '#fde047',
+                padding: '18px 24px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '14px',
+              }}
+            >
+              <div>
+                <h3 style={{ margin: '0 0 4px', fontSize: '16.5px', color: '#fde047' }}>
+                  {isAlphaTester
+                    ? '🧪 Alpha Tester Mode Active'
+                    : '🧪 Alpha Playtester Grant Available!'}
+                </h3>
+                <p style={{ margin: 0, fontSize: '13px', color: '#f3e8ff' }}>
+                  {isAlphaTester
+                    ? 'Your account is flagged as an Alpha Tester with 1,000,000 Pony Points and full catalog access.'
+                    : 'Verified Alpha testers can claim 1,000,000 Pony Points and unlock every card in the database to test all decks & interactions.'}
+                </p>
+              </div>
+              {canClaimAlphaTester && (
+                <button
+                  type="button"
+                  className="mlp-cloud-btn"
+                  style={{ width: 'auto', padding: '11px 22px', fontSize: '14px' }}
+                  onClick={() => setShowAlphaTesterModal(true)}
+                >
+                  🧪 Activate Alpha Tester Mode
+                </button>
+              )}
+            </div>
+          )}
+
           <div className="cloud-panel">
             <h3>☁️ Matchmaking Control Center</h3>
 
@@ -1341,6 +1420,86 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
           )}
         </div>
       </div>
+
+      {/* ALPHA TESTER MODE DISCLAIMER & GRANT MODAL */}
+      {showAlphaTesterModal && (
+        <div
+          className="hub-modal-backdrop"
+          onClick={() => !claimingAlphaTester && setShowAlphaTesterModal(false)}
+        >
+          <div
+            className="hub-picker-modal"
+            style={{ maxWidth: '520px' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3
+              style={{
+                margin: '0 0 10px',
+                color: '#fde047',
+                fontFamily: 'Nunito, sans-serif',
+                fontWeight: 900,
+                fontSize: '21px',
+              }}
+            >
+              🧪 Alpha Playtester Grant &amp; Reset Notice
+            </h3>
+            <p style={{ fontSize: '14px', color: '#f3e8ff', lineHeight: 1.55, margin: '0 0 12px' }}>
+              Activating <strong>Alpha Tester Mode</strong> will immediately grant your account:
+            </p>
+            <ul
+              style={{
+                margin: '0 0 14px 20px',
+                padding: 0,
+                color: '#6ee7b7',
+                fontSize: '13.5px',
+                fontWeight: 800,
+                lineHeight: 1.6,
+              }}
+            >
+              <li>🪙 1,000,000 Pony Points</li>
+              <li>🃏 Complete Playset Access to Every Card in the Database</li>
+            </ul>
+            <div
+              style={{
+                background: 'rgba(244, 63, 94, 0.16)',
+                border: '1.5px solid #fb7185',
+                borderRadius: '14px',
+                padding: '12px 14px',
+                fontSize: '13px',
+                color: '#fecdd3',
+                lineHeight: 1.5,
+                marginBottom: '18px',
+              }}
+            >
+              <strong>⚠️ Alpha Reset Acknowledgment:</strong> By proceeding, you acknowledge that
+              your account is being flagged for <strong>Alpha Testing</strong>, and any Pony Points,
+              unlocked cards, or progression earned during the initial Alpha period will likely be{' '}
+              <strong>erased / reset</strong> when Alpha testing concludes.
+            </div>
+            <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="mlp-cloud-btn secondary small-pill"
+                disabled={claimingAlphaTester}
+                onClick={() => setShowAlphaTesterModal(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="mlp-cloud-btn small-pill"
+                style={{ padding: '10px 22px' }}
+                disabled={claimingAlphaTester}
+                onClick={handleClaimAlphaTester}
+              >
+                {claimingAlphaTester
+                  ? 'Activating Alpha Mode...'
+                  : '✅ I Understand — Activate Alpha Tester Mode'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* REDESIGNED 1–3 DECK LOADOUT PICKER */}
       {showDeckPickerModal && (

@@ -100,6 +100,7 @@ export interface PendingTargetSelection {
     lane: LaneKey;
   }[];
   selectedFromLane?: LaneKey;
+  remainingTargetSelections?: number;
   resumeAttackQueue?: LaneKey[] | null;
   resumeEndTurnForPlayer?: '0' | '1' | null;
 }
@@ -229,6 +230,9 @@ export interface DebugTraceEntry {
 export interface PlayerState {
   id: '0' | '1';
   displayName: string;
+  avatarUrl?: string | null;
+  playmatUrl?: string | null;
+  sleeveUrl?: string | null;
   leader: CardDefinition | null;
   leaderAbilityUsedThisTurn: boolean;
   mainDeck: CardDefinition[];
@@ -271,6 +275,10 @@ export interface ContactPhaseState {
   laneQueue: LaneKey[];
   promptPlayerId: '0' | '1';
   consecutivePasses: number;
+  attackerBoostUsed: boolean;
+  defenderBoostUsed: boolean;
+  attackerEligibleBoostScenes: number;
+  defenderEligibleBoostScenes: number;
   attackerPower: number;
   defenderPower: number;
 }

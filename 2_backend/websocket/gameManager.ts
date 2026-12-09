@@ -568,9 +568,11 @@ export class GameManager {
 
     for (const [upId, needed] of neededCounts.entries()) {
       const meta = catalog.metaByUpperId.get(upId);
+      const cardType = catalog.typeByUpperId.get(upId) || '';
       const rar = meta?.rarity || 'C';
       const isFreePool =
-        (['C', 'U', 'R', 'SPR'].includes(rar) && !upId.endsWith('-S')) ||
+        (!upId.endsWith('-S') && ['scene', 'item', 'event'].includes(cardType)) ||
+        (['C', 'U', 'R', 'SPR', 'ER'].includes(rar) && !upId.endsWith('-S')) ||
         (meta?.element.toLowerCase() === 'everyday' && !upId.endsWith('-S'));
       if (isFreePool) continue;
 
@@ -1336,6 +1338,7 @@ export class GameManager {
 
   private launchSeatedRoomMatch(room: GameRoom) {
     if (!room.seats['0']?.hydratedDeck || !room.seats['1']?.hydratedDeck) return;
+    const prevPlayers = room.state.players;
     room.lastActivityAt = Date.now();
     room.rewardsGranted = false;
     room.rankedRecorded = false;
@@ -1351,12 +1354,18 @@ export class GameManager {
       room.seats['1'].displayName
     );
     room.state.roomId = room.roomCode;
+    for (const s of ['0', '1'] as const) {
+      room.state.players[s].avatarUrl = prevPlayers[s]?.avatarUrl || null;
+      room.state.players[s].playmatUrl = prevPlayers[s]?.playmatUrl || null;
+      room.state.players[s].sleeveUrl = prevPlayers[s]?.sleeveUrl || null;
+    }
     this.syncSeriesState(room);
     this.resetTurnTimer(room);
   }
 
   private startNextBo3Game(room: GameRoom) {
     const series = room.state.seriesState;
+    const prevPlayers = room.state.players;
     if (!series || !room.seats['0']?.hydratedDeck || !room.seats['1']?.hydratedDeck) return;
     if (room.turnTimer) {
       clearTimeout(room.turnTimer);
@@ -1386,6 +1395,11 @@ export class GameManager {
         deckboxSummaries: series.deckboxSummaries,
       },
     };
+    for (const s of ['0', '1'] as const) {
+      room.state.players[s].avatarUrl = prevPlayers[s]?.avatarUrl || null;
+      room.state.players[s].playmatUrl = prevPlayers[s]?.playmatUrl || null;
+      room.state.players[s].sleeveUrl = prevPlayers[s]?.sleeveUrl || null;
+    }
     room.lastActivityAt = Date.now();
     this.resetTurnTimer(room);
   }
@@ -1418,6 +1432,24 @@ export class GameManager {
     room.state.players[seat].displayName = displayName;
     room.state.players[seat].leader = seatConn.hydratedDeck?.leader || null;
     room.state.players[seat].isConnected = true;
+
+    if (userId) {
+      try {
+        const cosRes = await pool.query(
+          `SELECT avatar_url, equipped_playmat_url, equipped_sleeve_url
+           FROM auth.users WHERE id = $1 LIMIT 1`,
+          [userId]
+        );
+        if (cosRes.rows[0]) {
+          room.state.players[seat].avatarUrl = cosRes.rows[0].avatar_url || null;
+          room.state.players[seat].playmatUrl = cosRes.rows[0].equipped_playmat_url || null;
+          room.state.players[seat].sleeveUrl = cosRes.rows[0].equipped_sleeve_url || null;
+        }
+      } catch {
+        // Ignore if cosmetic columns are not yet created
+      }
+    }
+
     this.syncSeriesState(room);
 
     if (

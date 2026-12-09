@@ -75,7 +75,7 @@ async function getCardLookupMap() {
   }
 
   const res = await pool.query(
-    `SELECT id, name, card_type, element, rarity, image_url FROM game.cards;`
+    `SELECT id, name, card_type, element, rarity, image_url, traits FROM game.cards;`
   );
   const map = new Map<string, any>();
   for (const row of res.rows) {
@@ -83,6 +83,18 @@ async function getCardLookupMap() {
   }
   routeCache.set(CARD_LOOKUP_CACHE_KEY, map, CARD_LOOKUP_TTL_MS);
   return map;
+}
+
+function isEverydayCardRecord(card: any): boolean {
+  if (!card) return false;
+  const el = String(card.element || '').trim().toLowerCase();
+  const traits = String(card.traits || '').trim().toLowerCase();
+  return (
+    el === 'everyday' ||
+    traits.includes('everyday') ||
+    /everyday/i.test(String(card.name || '')) ||
+    /-EV/i.test(String(card.id || ''))
+  );
 }
 
 // Rules v1.3.0 (102.1.0 - 102.1.2): Max 4 copies per base ID (ignoring ※ and -S stamps), unlimited for "Everyday"
@@ -100,11 +112,7 @@ function validateRulesV130Deck(
   for (const rawId of [...storyIds, ...sceneIds, ...mainIds]) {
     const card = cardMap.get(String(rawId).toLowerCase());
     if (!card) continue;
-    const isEveryday =
-      String(card.element || '').toLowerCase() === 'everyday' ||
-      /everyday/i.test(String(card.name || '')) ||
-      /-EV/i.test(String(card.id || ''));
-    if (isEveryday) continue;
+    if (isEverydayCardRecord(card)) continue;
 
     const canonicalId = String(card.id)
       .replace(/^※/, '')
@@ -117,6 +125,35 @@ function validateRulesV130Deck(
     counts.set(canonicalId, nextCount);
   }
   return null;
+}
+
+function computeDeckDraftStatus(params: {
+  cardMap: Map<string, any>;
+  maneId: string | null;
+  storyIds: string[];
+  sceneIds: string[];
+  mainIds: string[];
+  clientDraftFlag?: boolean;
+}): boolean {
+  if (params.clientDraftFlag === true) return true;
+  if (!params.maneId) return true;
+  if (params.storyIds.length !== 4) return true;
+  if (params.sceneIds.length !== 15) return true;
+  if (params.mainIds.length !== 50) return true;
+
+  const maneCard = params.cardMap.get(String(params.maneId).toLowerCase());
+  const maneEl = String(maneCard?.element || '').trim().toLowerCase();
+  if (maneEl) {
+    for (const rawId of params.mainIds) {
+      const c = params.cardMap.get(String(rawId).toLowerCase());
+      if (!c || isEverydayCardRecord(c)) continue;
+      const cEl = String(c.element || '').trim().toLowerCase();
+      if (cEl && cEl !== 'none' && cEl !== maneEl) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 function findRealManeCard(cardMap: any, maneId: string | null, ponyHint?: string) {
@@ -159,6 +196,7 @@ async function buildStarterDecks(cardMap: Map<string, any>) {
       ...starter,
       is_starter: true,
       is_public: false,
+      is_draft: false,
       mane_character: realMane ? realMane.id : starter.mane_character,
       mane_image_url: realMane?.image_url || starter.mane_image_url,
       deck_banner_url: realMane?.image_url || starter.mane_image_url,
@@ -194,6 +232,21 @@ function normalizeDeckRow(row: any, cardMap: Map<string, any>) {
     parsedMane = parsedMane.id || parsedMane.card_id || null;
   }
 
+  const storyDeck = row.story_deck || parsedCards.story_deck || parsedCards.stories || [];
+  const sceneDeck = row.scene_deck || parsedCards.scene_deck || parsedCards.scenes || [];
+  const mainDeck = row.main_deck || parsedCards.main_deck || parsedCards.main || [];
+
+  const isDraft = Boolean(
+    parsedCards.is_draft ||
+      computeDeckDraftStatus({
+        cardMap,
+        maneId: parsedMane,
+        storyIds: Array.isArray(storyDeck) ? storyDeck : [],
+        sceneIds: Array.isArray(sceneDeck) ? sceneDeck : [],
+        mainIds: Array.isArray(mainDeck) ? mainDeck : [],
+      })
+  );
+
   const realMane = findRealManeCard(cardMap, parsedMane);
   const resolvedBanner =
     parsedCards.deck_banner_url || row.deck_banner_url || realMane?.image_url || null;
@@ -202,16 +255,17 @@ function normalizeDeckRow(row: any, cardMap: Map<string, any>) {
     ...row,
     author_id: row.author_id ? String(row.author_id) : null,
     is_starter: Boolean(row.is_starter),
-    is_public: Boolean(row.is_public),
+    is_public: isDraft ? false : Boolean(row.is_public),
+    is_draft: isDraft,
     element: row.element || realMane?.element || 'Unaligned',
     mane_character: parsedMane || null,
     mane_image_url: resolvedBanner,
     deck_banner_url: resolvedBanner,
     banner_crop_position: parsedCards.banner_crop_position || row.banner_crop_position || '50% 25%',
     banner_zoom: Number(parsedCards.banner_zoom || 100),
-    story_deck: row.story_deck || parsedCards.story_deck || parsedCards.stories || [],
-    scene_deck: row.scene_deck || parsedCards.scene_deck || parsedCards.scenes || [],
-    main_deck: row.main_deck || parsedCards.main_deck || parsedCards.main || [],
+    story_deck: storyDeck,
+    scene_deck: sceneDeck,
+    main_deck: mainDeck,
   };
 }
 
@@ -270,7 +324,10 @@ router.get('/decks', async (req, res) => {
     }
 
     const result = await pool.query(dbQuery, params);
-    const userDecks = result.rows.map((r: any) => normalizeDeckRow(r, cardMap));
+    const userDecks = result.rows
+      .map((r: any) => normalizeDeckRow(r, cardMap))
+      .filter((d: any) => (scope === 'COMMUNITY' ? d.is_public && !d.is_draft : true));
+
     const fullList = [...starters, ...userDecks];
     const output = includeFull ? fullList : fullList.map(toSlimDeckItem);
 
@@ -327,6 +384,8 @@ router.post('/decks', authenticateToken, async (req: AuthenticatedRequest, res) 
     name,
     is_public,
     isPublic,
+    is_draft,
+    isDraft,
     mane_character,
     mane,
     deck_banner_url,
@@ -340,15 +399,14 @@ router.post('/decks', authenticateToken, async (req: AuthenticatedRequest, res) 
     main,
   } = req.body;
 
-  const resolvedPublic = Boolean(is_public ?? isPublic ?? false);
   const resolvedMane =
     typeof mane_character === 'string'
       ? mane_character
       : mane_character?.id || mane?.id || (typeof mane === 'string' ? mane : null);
 
-  const resolvedStories = story_deck || stories || [];
-  const resolvedScenes = scene_deck || scenes || [];
-  const resolvedMain = main_deck || main || [];
+  const resolvedStories = Array.isArray(story_deck || stories) ? story_deck || stories : [];
+  const resolvedScenes = Array.isArray(scene_deck || scenes) ? scene_deck || scenes : [];
+  const resolvedMain = Array.isArray(main_deck || main) ? main_deck || main : [];
 
   const deckId = `deck-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 
@@ -371,6 +429,17 @@ router.post('/decks', authenticateToken, async (req: AuthenticatedRequest, res) 
       return res.status(400).json({ success: false, message: validationErr });
     }
 
+    const finalDraft = computeDeckDraftStatus({
+      cardMap,
+      maneId: resolvedMane,
+      storyIds: resolvedStories,
+      sceneIds: resolvedScenes,
+      mainIds: resolvedMain,
+      clientDraftFlag: Boolean(is_draft ?? isDraft),
+    });
+
+    const resolvedPublic = finalDraft ? false : Boolean(is_public ?? isPublic ?? false);
+
     const query = `
       INSERT INTO auth.decks (id, name, author, author_id, is_public, mane_character, cards)
       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb)
@@ -384,6 +453,7 @@ router.post('/decks', authenticateToken, async (req: AuthenticatedRequest, res) 
       resolvedPublic,
       resolvedMane ? JSON.stringify({ id: resolvedMane }) : null,
       JSON.stringify({
+        is_draft: finalDraft,
         story_deck: resolvedStories,
         scene_deck: resolvedScenes,
         main_deck: resolvedMain,
@@ -420,6 +490,8 @@ router.put('/decks/:id', authenticateToken, async (req: AuthenticatedRequest, re
     name,
     is_public,
     isPublic,
+    is_draft,
+    isDraft,
     mane_character,
     mane,
     deck_banner_url,
@@ -433,15 +505,14 @@ router.put('/decks/:id', authenticateToken, async (req: AuthenticatedRequest, re
     main,
   } = req.body;
 
-  const resolvedPublic = Boolean(is_public ?? isPublic ?? false);
   const resolvedMane =
     typeof mane_character === 'string'
       ? mane_character
       : mane_character?.id || mane?.id || (typeof mane === 'string' ? mane : null);
 
-  const resolvedStories = story_deck || stories || [];
-  const resolvedScenes = scene_deck || scenes || [];
-  const resolvedMain = main_deck || main || [];
+  const resolvedStories = Array.isArray(story_deck || stories) ? story_deck || stories : [];
+  const resolvedScenes = Array.isArray(scene_deck || scenes) ? scene_deck || scenes : [];
+  const resolvedMain = Array.isArray(main_deck || main) ? main_deck || main : [];
 
   try {
     const ownerCheck = await pool.query(
@@ -469,6 +540,17 @@ router.put('/decks/:id', authenticateToken, async (req: AuthenticatedRequest, re
       return res.status(400).json({ success: false, message: validationErr });
     }
 
+    const finalDraft = computeDeckDraftStatus({
+      cardMap,
+      maneId: resolvedMane,
+      storyIds: resolvedStories,
+      sceneIds: resolvedScenes,
+      mainIds: resolvedMain,
+      clientDraftFlag: Boolean(is_draft ?? isDraft),
+    });
+
+    const resolvedPublic = finalDraft ? false : Boolean(is_public ?? isPublic ?? false);
+
     const query = `
       UPDATE auth.decks
       SET name = $1,
@@ -483,6 +565,7 @@ router.put('/decks/:id', authenticateToken, async (req: AuthenticatedRequest, re
       resolvedPublic,
       resolvedMane ? JSON.stringify({ id: resolvedMane }) : null,
       JSON.stringify({
+        is_draft: finalDraft,
         story_deck: resolvedStories,
         scene_deck: resolvedScenes,
         main_deck: resolvedMain,

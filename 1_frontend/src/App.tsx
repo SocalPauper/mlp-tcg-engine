@@ -32,6 +32,8 @@ interface User {
   isVerified: boolean;
   isAdmin?: boolean;
   is_admin?: boolean;
+  isAlphaTester?: boolean;
+  is_alpha_tester?: boolean;
   reward_points?: number;
 }
 
@@ -43,6 +45,7 @@ interface AuthContextType {
   logout: () => Promise<void>;
   register: (formData: any) => Promise<void>;
   updateUserPoints: (newPoints: number) => void;
+  refreshUserSession: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -82,39 +85,43 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
 
-  useEffect(() => {
-    const verifyLiveSession = async () => {
-      const token = localStorage.getItem('token');
-      const apiBase = getApiBaseUrl();
-      try {
-        const data = await fetchWithSWR<{ user?: User }>(
-          `${AUTH_ME_TAB_CACHE_KEY}:${apiBase}:${token || 'guest'}`,
-          async () => {
-            const res = await axios.get(`${apiBase}/api/auth/me`, {
-              headers: token ? { Authorization: `Bearer ${token}` } : {},
-            });
-            return res.data;
+  const verifyLiveSession = async (skipCache = false) => {
+    const token = localStorage.getItem('token');
+    const apiBase = getApiBaseUrl();
+    if (skipCache) {
+      invalidateTabCache(AUTH_ME_TAB_CACHE_KEY);
+    }
+    try {
+      const data = await fetchWithSWR<{ user?: User }>(
+        `${AUTH_ME_TAB_CACHE_KEY}:${apiBase}:${token || 'guest'}`,
+        async () => {
+          const res = await axios.get(`${apiBase}/api/auth/me`, {
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
+          });
+          return res.data;
+        },
+        {
+          maxAgeMs: skipCache ? 0 : 10_000,
+          onBackgroundUpdate: (freshData) => {
+            if (freshData?.user) {
+              setUser(freshData.user);
+            }
           },
-          {
-            maxAgeMs: 10_000,
-            onBackgroundUpdate: (freshData) => {
-              if (freshData?.user) {
-                setUser(freshData.user);
-              }
-            },
-          }
-        );
-        if (data?.user) {
-          setUser(data.user);
-        } else {
-          setUser(null);
         }
-      } catch {
+      );
+      if (data?.user) {
+        setUser(data.user);
+      } else {
         setUser(null);
-      } finally {
-        setLoading(false);
       }
-    };
+    } catch {
+      setUser(null);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
     verifyLiveSession();
   }, []);
 
@@ -150,9 +157,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser((prev) => (prev ? { ...prev, reward_points: newPoints } : prev));
   };
 
+  const refreshUserSession = async () => {
+    await verifyLiveSession(true);
+  };
+
   return (
     <AuthContext.Provider
-      value={{ user, isAuthenticated: !!user, loading, login, logout, register, updateUserPoints }}
+      value={{
+        user,
+        isAuthenticated: !!user,
+        loading,
+        login,
+        logout,
+        register,
+        updateUserPoints,
+        refreshUserSession,
+      }}
     >
       {children}
     </AuthContext.Provider>
@@ -289,6 +309,9 @@ function AppContent() {
   const [builderConfig, setBuilderConfig] = useState<{ id: string | null; mode: BuilderMode } | null>(
     null
   );
+  const [isBuilderDirty, setIsBuilderDirty] = useState<boolean>(false);
+  const [pendingNavTab, setPendingNavTab] = useState<string | null>(null);
+  const builderSaveAndLeaveRef = useRef<(() => Promise<boolean>) | null>(null);
 
   const [activeMatch, setActiveMatch] = useState<{
     ws: WebSocket;
@@ -526,13 +549,15 @@ function AppContent() {
     window.location.reload();
   };
 
-  const handleTabChange = (tab: string) => {
+  const executeTabChange = (tab: string) => {
     if (tab === 'admin' && !isAdmin) {
       return;
     }
     if (activeMatch) {
       handleLeaveMatch();
     }
+    setIsBuilderDirty(false);
+    setPendingNavTab(null);
     setCurrentTab(tab);
     window.location.hash = tab;
     if (tab !== 'stable') {
@@ -540,11 +565,21 @@ function AppContent() {
     }
   };
 
+  const handleTabChange = (tab: string) => {
+    if (tab === 'admin' && !isAdmin) return;
+    if (currentTab === 'stable' && builderConfig && isBuilderDirty && tab !== 'stable') {
+      setPendingNavTab(tab);
+      return;
+    }
+    executeTabChange(tab);
+  };
+
   const openDeckInStable = (deckId: string, mode: BuilderMode) => {
     if (mode === 'COPY' && !user) {
       setShowAuthModal(true);
       return;
     }
+    setIsBuilderDirty(false);
     setCurrentTab('stable');
     window.location.hash = 'stable';
     setBuilderConfig({ id: deckId, mode });
@@ -641,12 +676,22 @@ function AppContent() {
                       <DeckBuilder
                         deckId={builderConfig.id}
                         mode={builderConfig.mode}
-                        onClose={() => setBuilderConfig(null)}
+                        onDirtyChange={setIsBuilderDirty}
+                        registerSaveHandler={(fn) => {
+                          builderSaveAndLeaveRef.current = fn;
+                        }}
+                        onClose={() => {
+                          setIsBuilderDirty(false);
+                          setBuilderConfig(null);
+                        }}
                       />
                     ) : (
                       <StableHub
                         currentUserId={user?.id?.toString() || ''}
-                        onOpenBuilder={(id, mode) => setBuilderConfig({ id, mode })}
+                        onOpenBuilder={(id, mode) => {
+                          setIsBuilderDirty(false);
+                          setBuilderConfig({ id, mode });
+                        }}
                       />
                     ))}
                   {currentTab === 'collection' && (
@@ -674,6 +719,55 @@ function AppContent() {
           />
         </Routes>
       </main>
+
+      {pendingNavTab && (
+        <div
+          className="inspector-overlay"
+          style={{ pointerEvents: 'auto', zIndex: 12000 }}
+          onClick={() => setPendingNavTab(null)}
+        >
+          <div className="crop-modal-container" onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ marginTop: 0, color: '#fde047' }}>⚠️ Unsaved Deck Changes</h3>
+            <p style={{ fontSize: '13.5px', lineHeight: 1.5, marginTop: 0 }}>
+              You have unsaved changes in your deck editor. Would you like to save your deck before leaving?
+            </p>
+            <div className="deck-actions-bar">
+              <button
+                type="button"
+                className="action-btn save-btn"
+                onClick={async () => {
+                  const target = pendingNavTab;
+                  if (builderSaveAndLeaveRef.current) {
+                    const ok = await builderSaveAndLeaveRef.current();
+                    if (ok && target) executeTabChange(target);
+                  } else if (target) {
+                    executeTabChange(target);
+                  }
+                }}
+              >
+                💾 Save &amp; Leave
+              </button>
+              <button
+                type="button"
+                className="action-btn clear-btn"
+                onClick={() => {
+                  const target = pendingNavTab;
+                  if (target) executeTabChange(target);
+                }}
+              >
+                Discard Changes
+              </button>
+              <button
+                type="button"
+                className="action-btn import-btn"
+                onClick={() => setPendingNavTab(null)}
+              >
+                Keep Editing
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showAuthModal && (
         <AuthModal

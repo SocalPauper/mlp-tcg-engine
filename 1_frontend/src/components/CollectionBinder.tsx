@@ -164,18 +164,19 @@ export default function CollectionBinder({ onBackToStable }: CollectionBinderPro
     }
     if (isShiningCard(card)) return 0;
 
-    const defaultQty = String(card.card_type || '').toLowerCase().includes('mane') ? 1 : 4;
+    const type = String(card.card_type || '').trim().toLowerCase();
+    const defaultQty = type.includes('mane') ? 1 : 4;
+    if (type === 'scene' || type === 'item' || type === 'event') return 4;
+
     if (/^SD/i.test(card.id) || /^SD/i.test(card.set_code || '')) return defaultQty;
     const rarity = String(card.rarity || 'C').toUpperCase();
-    if (['C', 'U', 'SPR', 'ER'].includes(rarity)) return defaultQty;
+    if (['C', 'U', 'R', 'SPR', 'ER'].includes(rarity)) return defaultQty;
 
-    const isEverydayScene =
-      card.card_type === 'Scene' &&
-      (!card.element ||
-        card.element.toLowerCase() === 'everyday' ||
-        /everyday/i.test(card.name || '') ||
-        /-EV/i.test(card.id));
-    if (isEverydayScene) return 4;
+    const isEveryday =
+      String(card.element || '').trim().toLowerCase() === 'everyday' ||
+      /everyday/i.test(card.name || '') ||
+      /-EV/i.test(card.id);
+    if (isEveryday) return 4;
 
     return 0;
   };

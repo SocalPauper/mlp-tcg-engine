@@ -17,9 +17,12 @@ export function isCharacterExhaustedForIntervention(slot?: AdventureSlot | null)
 }
 
 export function isReactiveAdventureClause(clauseText?: string): boolean {
-  const text = sanitizeCardText(clauseText).replace(/^(?<!un)\btap\s*:\s*/i, '').trim();
+  const text = sanitizeCardText(clauseText)
+    .replace(/^\[Treat for (?:you|me)\]\s*/i, '')
+    .replace(/^(?<!un)\btap\s*(?:,\s*remove\s+the\s+treat\s+on\s+this\s+character)?\s*:\s*/i, '')
+    .trim();
   if (!text) return false;
-  return /^(?:at\s+the\s+end\s+of|when\s+(?:this\s+character|it)\s+intervenes\s+(?:the\s+)?plan)/i.test(
+  return /^(?:at\s+the\s+end\s+of|when\s+(?:this\s+character|it|a\s+[｢\[「]?treat[｣\]」]?|any\s+[｢\[「]?)|whenever\s+)/i.test(
     text
   );
 }
@@ -31,7 +34,7 @@ export function sanitizeCardText(raw?: string): string {
     .replace(/<ref\b[^>]*\/?>/gi, ' ')
     .replace(/\{\{[^}]*$/g, '')
     .replace(/\{\{|\}\}/g, '')
-    .replace(/\s*\[(?!Game Win\])[^\]]+\]/gi, '')
+    .replace(/\s*\[(?!Game Win\]|Treat for you\]|Treat for me\])[^\]]+\]/gi, '')
     .replace(/\bonly\s+only\b/gi, 'Only')
     .replace(/[ \t]+/g, ' ')
     .replace(/\s*\n\s*/g, '\n')
@@ -42,7 +45,13 @@ export function extractBracketKeywords(raw?: string): string[] {
   const text = sanitizeCardText(raw);
   if (!text) return [];
   const matches = Array.from(text.matchAll(/[｢\[「]([^｣\]」]+)[｣\]」]/g));
-  return matches.map((m) => m[1].trim()).filter(Boolean);
+  return matches
+    .map((m) => m[1].trim())
+    .filter(
+      (kw) =>
+        Boolean(kw) &&
+        !/^(?:Treat|Present|Treat for you|Treat for me|Game Win|.+?'s Present)$/i.test(kw)
+    );
 }
 
 export function detectEffectKeywords(raw?: string): string[] {
@@ -126,10 +135,18 @@ export function extractItemGrantedAdventureClause(slot: AdventureSlot): {
 } | null {
   for (const item of slot.items || []) {
     const text = sanitizeCardText(item.effectText);
-    const granted = text.match(/adorned\s+character\s+gains\s*:?\s*"([^"]+)"/i);
-    if (granted && /adventure\s*:/i.test(granted[1])) {
-      const inner = extractTriggerClause(granted[1], 'Adventure') || granted[1];
-      return { sourceCard: item, clause: inner };
+    const matches = Array.from(
+      text.matchAll(
+        /(?:\[Treat for (?:you|me)\]\s*)?adorned\s+character\s+gains\s*:?\s*"([^"]+)"/gi
+      )
+    );
+    for (const m of matches) {
+      if (/adventure\s*:/i.test(m[1])) {
+        const inner = extractTriggerClause(m[1], 'Adventure') || m[1];
+        if (!isReactiveAdventureClause(inner)) {
+          return { sourceCard: item, clause: inner };
+        }
+      }
     }
   }
   return null;
@@ -321,7 +338,7 @@ export function evaluateScalingMultiplier(
   }
 
   if (
-    /for\s+each\s+character\s+that\s+has\s+had\s+a\s+treat\s+in\s+your\s+and\s+your\s+rival'?s\s+adventure\s+areas?/i.test(
+    /for\s+each\s+character\s+that\s+has\s+had\s+a\s+[｢\[「]?treat[｣\]」]?\s+in\s+your\s+and\s+your\s+rival'?s\s+adventure\s+areas?/i.test(
       text
     )
   ) {
@@ -336,7 +353,11 @@ export function evaluateScalingMultiplier(
     return mine + theirs;
   }
 
-  if (/for\s+each\s+character\s+that\s+has\s+had\s+a\s+treat\s+in\s+your\s+adventure\s+area/i.test(text)) {
+  if (
+    /for\s+each\s+character\s+that\s+has\s+had\s+a\s+[｢\[「]?treat[｣\]」]?\s+in\s+your\s+adventure\s+area/i.test(
+      text
+    )
+  ) {
     return allLanes.filter(
       (l) => ownerPlayer.adventureArea[l].character !== null && ownerPlayer.adventureArea[l].hadTreat
     ).length;
@@ -373,7 +394,11 @@ export function evaluateScalingMultiplier(
     return rivalPlayer.storyStages.filter((s) => s.planCard !== null && !s.isPlanRevealed).length;
   }
 
-  if (/for\s+each\s+present\s+in\s+your\s+and\s+your\s+rival'?s\s+adventure\s+areas?/i.test(text)) {
+  if (
+    /for\s+each\s+[｢\[「]?present[｣\]」]?\s+in\s+your\s+and\s+your\s+rival'?s\s+adventure\s+areas?/i.test(
+      text
+    )
+  ) {
     const mine = allLanes.reduce((acc, l) => acc + (ownerPlayer.adventureArea[l].presents?.length || 0), 0);
     const theirs = rivalPlayer
       ? allLanes.reduce((acc, l) => acc + (rivalPlayer.adventureArea[l].presents?.length || 0), 0)
@@ -504,12 +529,22 @@ function doesPassiveTextApplyToCharacter(
   }
 
   if (/while adorned with an item/i.test(text) && slot && slot.items.length === 0) return 0;
-  if (/while (?:it has|adorned with|this character has) (?:a )?treat/i.test(text) && slot && slot.treats <= 0)
+  if (
+    /while (?:it has|adorned with|this character has) (?:a )?[｢\[「]?treat[｣\]」]?/i.test(text) &&
+    slot &&
+    slot.treats <= 0
+  )
     return 0;
-  if (/while (?:it has|adorned with) (?:a )?present/i.test(text) && slot && slot.presents.length === 0)
+  if (
+    /while (?:it has|adorned with) (?:a )?[｢\[「]?present[｣\]」]?/i.test(text) &&
+    slot &&
+    slot.presents.length === 0
+  )
     return 0;
-  if (/each character that has had a treat/i.test(text) && slot && !slot.hadTreat) return 0;
-  if (/each character that has had a present/i.test(text) && slot && !slot.hadPresent) return 0;
+  if (/each character that has had a [｢\[「]?treat[｣\]」]?/i.test(text) && slot && !slot.hadTreat)
+    return 0;
+  if (/each character that has had a [｢\[「]?present[｣\]」]?/i.test(text) && slot && !slot.hadPresent)
+    return 0;
 
   if (/this\s+character\s+gets/i.test(text) && !isSelfCard && !isAttachedItem) return 0;
   if (/adorned\s+character\s+gets/i.test(text) && !isAttachedItem) return 0;
@@ -531,7 +566,11 @@ function doesPassiveTextApplyToCharacter(
 
   if (!isContinuousAdventure && !isSelfCard && !isAttachedItem) {
     const charBracketMatch = text.match(/[｢\[「]([^｣\]」]+)[｣\]」]/);
-    if (charBracketMatch && !matchesCardKeywordExact(character, charBracketMatch[1], true)) {
+    if (
+      charBracketMatch &&
+      !/^(?:Treat|Present|.+?'s Present)$/i.test(charBracketMatch[1].trim()) &&
+      !matchesCardKeywordExact(character, charBracketMatch[1], true)
+    ) {
       return 0;
     }
   }
@@ -610,7 +649,7 @@ export function calculateLanePowerBreakdown(
     if (!otherSlot.character) continue;
 
     const otherCharText = sanitizeCardText(otherSlot.character.effectText);
-    if (/each\s+character\s+that\s+has\s+had\s+a\s+(?:treat|present)/i.test(otherCharText)) {
+    if (/each\s+character\s+that\s+has\s+had\s+a\s+[｢\[「]?(?:treat|present)[｣\]」]?/i.test(otherCharText)) {
       const auraBonus = doesPassiveTextApplyToCharacter(
         otherCharText,
         character,
@@ -656,7 +695,7 @@ export function calculateLanePowerBreakdown(
     if (!rSlot.character) continue;
     const rText = sanitizeCardText(rSlot.character.effectText);
     const debuffAura = rText.match(
-      /while\s+this\s+character\s+has\s+a\s+treat,\s*each\s+character\s+in\s+rival'?s\s+adventure\s+area\s+gets\s*-(\d+)\s*(?:Inspiration|Power)/i
+      /while\s+this\s+character\s+has\s+a\s+[｢\[「]?treat[｣\]」]?,\s*each\s+character\s+in\s+rival'?s\s+adventure\s+area\s+gets\s*-(\d+)\s*(?:Inspiration|Power)/i
     );
     if (debuffAura && rSlot.treats > 0) {
       const penalty = parseInt(debuffAura[1], 10) || 1;
@@ -899,7 +938,7 @@ export function evaluateBoardCondition(
   if (handMinMatch) return player.hand.length >= (parseInt(handMinMatch[1], 10) || 1);
 
   if (
-    /there\s+is\s+(?:any|a|an)\s+character\s+that\s+has\s+had\s+a\s+treat\s+in\s+your\s+adventure\s+area/i.test(
+    /there\s+is\s+(?:any|a|an)\s+character\s+that\s+has\s+had\s+a\s+[｢\[「]?treat[｣\]」]?\s+in\s+your\s+adventure\s+area/i.test(
       cond
     )
   ) {
@@ -1025,11 +1064,16 @@ export interface ParsedActivatedEffect {
     | 'DELIVER_PRESENT'
     | 'UNWRAP_PRESENT';
   amount: number;
+  targetCount?: number;
   secondaryAmount?: number;
   maxLimit?: number;
   isSelfOnly?: boolean;
+  excludeSelf?: boolean;
   isGlobal?: boolean;
   requiresChoice?: boolean;
+  requireNoTreat?: boolean;
+  requireHadTreat?: boolean;
+  requireNoPresent?: boolean;
   targetSide?: 'SELF' | 'OPPONENT' | 'ANY';
   requiredTypeFilter?: string;
   requiredNameFilter?: string;
@@ -1051,16 +1095,34 @@ export function extractTriggerClause(
   if (!text) return null;
 
   const escaped = triggerType.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const lines = text.split(/\r?\n/);
+
+  if (triggerType === 'Adventure') {
+    for (const rawLine of lines) {
+      const m = rawLine.match(
+        /^(?:\[Treat for (?:you|me)\]\s*)?Adventure\s*(?:(?<!un)\btap(?:,\s*remove\s+the\s+treat\s+on\s+this\s+character)?\s*:|:)\s*([\s\S]+)$/i
+      );
+      if (m) {
+        const candidate = rawLine.trim();
+        if (!isReactiveAdventureClause(m[1])) {
+          return candidate;
+        }
+      }
+    }
+  }
+
   const regex = new RegExp(
-    `${escaped}\\s*(?:(?<!un)\\btap\\s*:|:)\\s*([\\s\\S]*?)(?=(?:\\n|\\r|(?:Appear|Farewell|Adventure|Inspo Boost|Inspiration Boost|Pre-Plan|Mane Ability|Activate|Treat for you!|Deliver Present|Unwrap Present)\\s*(?:(?<!un)\\btap\\s*:|:)|$))`,
+    `(?:\\[Treat for (?:you|me)\\]\\s*)?${escaped}\\s*(?:(?<!un)\\btap(?:,\\s*remove\\s+the\\s+treat\\s+on\\s+this\\s+character)?\\s*:|:)\\s*([\\s\\S]*?)(?=(?:\\n|\\r|(?:\\[Treat for (?:you|me)\\]\\s*)?(?:Appear|Farewell|Adventure|Inspo Boost|Inspiration Boost|Pre-Plan|Mane Ability|Activate)\\s*(?:(?<!un)\\btap\\s*:|:)|$))`,
     'i'
   );
   const match = text.match(regex);
-  return match ? match[1].trim() : null;
+  return match ? match[0].trim() : null;
 }
 
 export function splitCompoundClauses(rawText?: string): string[] {
-  let text = sanitizeCardText(rawText);
+  let text = sanitizeCardText(rawText)
+    .replace(/^\[Treat for (?:you|me)\]\s*/i, '')
+    .trim();
   if (!text) return [];
   text = text.replace(/^only\s+(?:(?:use|play|activate)\s+)?when\s+[^.]+\.\s*/i, '').trim();
   if (!text) return [];
@@ -1076,6 +1138,46 @@ export function splitCompoundClauses(rawText?: string): string[] {
 
   const expanded: string[] = [];
   for (const s of sentences) {
+    const trickOrTreat = s.match(
+      /^(choose\s+1\s+[｢\[「][^｣\]」]+[｣\]」]\s+in\s+your\s+adventure\s+area,\s*it\s+gets\s*\+\d+\s*Inspiration\s+until\s+the\s+end\s+of\s+turn)\s*,\s*(put\s+\d+\s+[｢\[「]?treat[｣\]」]?\s+on\s+it\.?)$/i
+    );
+    if (trickOrTreat) {
+      expanded.push(`${trickOrTreat[1]}.`, trickOrTreat[2]);
+      continue;
+    }
+
+    const candyTasting = s.match(
+      /^(choose\s+1\s+character\s+that\s+has\s+had\s+a\s+[｢\[「]?treat[｣\]」]?\s+in\s+your\s+adventure\s+area,\s*it\s+gets\s*\+\d+\s*Inspiration\s+until\s+the\s+end\s+of\s+turn)\s*,\s*(remove\s+the\s+[｢\[「]?treat[｣\]」]?\s+on\s+(?:this|that)\s+character\.?)$/i
+    );
+    if (candyTasting) {
+      expanded.push(`${candyTasting[1]}.`, candyTasting[2]);
+      continue;
+    }
+
+    const unwrapAndBuff = s.match(
+      /^(this\s+character\s+gets\s*\+\d+\s*Inspiration\s+until\s+the\s+end\s+of\s+turn)\s*,\s*((?:unwrap|open)\s+1\s+[｢\[「]?present[｣\]」]?\s+this\s+character\s+has\.?)$/i
+    );
+    if (unwrapAndBuff) {
+      expanded.push(`${unwrapAndBuff[1]}.`, unwrapAndBuff[2]);
+      continue;
+    }
+
+    const presentThenUntap = s.match(
+      /^(choose\s+1\s+character\s+in\s+rival'?s\s+adventure\s+area\s+without\s+a\s+[｢\[「]?present[｣\]」]?,\s*it\s+gets\s+1\s+[｢\[「][^｣\]」]+[｣\]」])\s*,\s*(choose\s+1\s+scene\s+in\s+your\s+scene\s+area,\s*untap\s+it\.?)$/i
+    );
+    if (presentThenUntap) {
+      expanded.push(`${presentThenUntap[1]}.`, presentThenUntap[2]);
+      continue;
+    }
+
+    const debuffThenBuffSelf = s.match(
+      /^(choose\s+1\s+character\s+in\s+rival'?s\s+adventure\s+area,\s*it\s+gets\s*-\d+\s*Inspiration\s+until\s+the\s+end\s+of\s+turn)\s*,\s*(this\s+character\s+gets\s*\+\d+\s*Inspiration\s+until\s+the\s+end\s+of\s+turn\.?)$/i
+    );
+    if (debuffThenBuffSelf) {
+      expanded.push(`${debuffThenBuffSelf[1]}.`, debuffThenBuffSelf[2]);
+      continue;
+    }
+
     const drawThenChoose = s.match(/^(draw\s+(?:\d+|a|an)\s+cards?)\s*,\s*(choose\s+[\s\S]+)$/i);
     if (drawThenChoose) {
       expanded.push(drawThenChoose[1].trim(), drawThenChoose[2].trim());
@@ -1090,7 +1192,12 @@ export function parseEffectClause(clauseText?: string): ParsedActivatedEffect | 
   let text = sanitizeCardText(clauseText);
   if (!text) return null;
 
-  text = text.replace(/^(?<!un)\btap\s*:\s*/i, '').trim();
+  text = text
+    .replace(/^\[Treat for (?:you|me)\]\s*/i, '')
+    .replace(/^(?:Appear|Farewell|Adventure|Pre-Plan)\s*:\s*/i, '')
+    .replace(/^(?<!un)\btap(?:,\s*remove\s+the\s+treat\s+on\s+this\s+character)?\s*:\s*/i, '')
+    .replace(/^remove\s+the\s+[｢\[「]?treat[｣\]」]?\s+on\s+this\s+character\s*:\s*/i, '')
+    .trim();
 
   if (/^while\b/i.test(text)) {
     return { kind: 'NONE_PASSIVE', amount: 0 };
@@ -1263,29 +1370,39 @@ export function parseEffectClause(clauseText?: string): ParsedActivatedEffect | 
     };
   }
 
-  if (/remove\s+the\s+treat/i.test(text)) {
+  if (/remove\s+the\s+[｢\[「]?treat[｣\]」]?/i.test(text)) {
     return { kind: 'REMOVE_TREAT', amount: 1, requiresChoice: true };
   }
 
-  if (/treat for you!|put\s+\d+\s+treat/i.test(text)) {
-    const countMatch = text.match(/put\s+(\d+)\s+treat/i);
-    const isGlobal = /each\s+/i.test(text);
-    const targetSide: 'SELF' | 'OPPONENT' | 'ANY' = /rival'?s\s+adventure/i.test(text)
-      ? 'OPPONENT'
-      : /your\s+adventure/i.test(text)
-      ? 'SELF'
-      : 'ANY';
+  if (/(?:put|place)\s+\d+\s+[｢\[「]?treat[｣\]」]?/i.test(text)) {
+    const countMatch = text.match(/(?:put|place)\s+(\d+)\s+[｢\[「]?treat[｣\]」]?/i);
+    const targetCountMatch = text.match(/choose\s+(?:up\s+to\s+)?(\d+)/i);
+    const isGlobal = /\beach\s+/i.test(text);
+    const excludeSelf = /other\s+[｢\[「]?/i.test(text);
+    const targetSide: 'SELF' | 'OPPONENT' | 'ANY' =
+      /your\s+and\s+your\s+rival'?s\s+adventure/i.test(text)
+        ? 'ANY'
+        : /rival'?s\s+adventure/i.test(text)
+        ? 'OPPONENT'
+        : /your\s+adventure/i.test(text)
+        ? 'SELF'
+        : 'ANY';
     return {
       kind: 'TREAT_FOR_YOU',
       amount: countMatch ? parseInt(countMatch[1], 10) : 1,
+      targetCount: targetCountMatch ? parseInt(targetCountMatch[1], 10) : 1,
       isGlobal,
+      excludeSelf,
       targetSide,
       requiredNameFilter: nameFilter,
       requiresChoice: !isGlobal,
     };
   }
 
-  if (/unwrap\s+(?:1\s+)?present/i.test(text)) {
+  if (/(?:unwrap|open)\s+(?:1\s+)?[｢\[「]?present[｣\]」]?/i.test(text)) {
+    const isSelfOnly = /(?:unwrap|open)\s+(?:1\s+)?[｢\[「]?present[｣\]」]?\s+this\s+character\s+has/i.test(
+      text
+    );
     const targetSide: 'SELF' | 'OPPONENT' | 'ANY' = /rival'?s\s+adventure/i.test(text)
       ? 'OPPONENT'
       : /your\s+adventure/i.test(text)
@@ -1294,31 +1411,38 @@ export function parseEffectClause(clauseText?: string): ParsedActivatedEffect | 
     return {
       kind: 'UNWRAP_PRESENT',
       amount: 1,
+      isSelfOnly,
       targetSide,
       requiredNameFilter: nameFilter,
-      requiresChoice: true,
+      requiresChoice: !isSelfOnly,
     };
   }
 
-  if (/deliver\s+present|put\s+(?:\d+|[｢\[「][^｣\]」]+[｣\]」])\s*present/i.test(text)) {
-    const countMatch = text.match(/put\s+(\d+)\s+present/i);
-    const isGlobal = /each\s+/i.test(text);
-    const targetSide: 'SELF' | 'OPPONENT' | 'ANY' = /rival'?s\s+adventure/i.test(text)
-      ? 'OPPONENT'
-      : /your\s+adventure/i.test(text)
-      ? 'SELF'
-      : 'ANY';
+  if (/(?:put|place|get[s]?)\s+(?:\d+|[｢\[「][^｣\]」]+[｣\]」])\s*[｢\[「]?present[｣\]」]?/i.test(text)) {
+    const isGlobal = /\b(?:each|every)\s+/i.test(text);
+    const targetCountMatch = text.match(/choose\s+(?:up\s+to\s+)?(\d+)/i);
+    const requireNoPresent = /without\s+a\s+[｢\[「]?present[｣\]」]?/i.test(text);
+    const targetSide: 'SELF' | 'OPPONENT' | 'ANY' =
+      /both\s+player'?s\s+adventure/i.test(text)
+        ? 'ANY'
+        : /rival'?s\s+adventure/i.test(text)
+        ? 'OPPONENT'
+        : /your\s+adventure/i.test(text)
+        ? 'SELF'
+        : 'ANY';
     return {
       kind: 'DELIVER_PRESENT',
-      amount: countMatch ? parseInt(countMatch[1], 10) : 1,
+      amount: 1,
+      targetCount: targetCountMatch ? parseInt(targetCountMatch[1], 10) : 1,
       isGlobal,
+      requireNoPresent,
       targetSide,
       requiredNameFilter: nameFilter,
       requiresChoice: !isGlobal,
     };
   }
 
-  if (/switch(?:es)?\s+positions/i.test(text)) {
+  if (/switch(?:es)?\s+positions|swap\s+positions/i.test(text)) {
     const targetSide: 'SELF' | 'OPPONENT' = /rival'?s\s+adventure/i.test(text) ? 'OPPONENT' : 'SELF';
     return {
       kind: 'SWITCH_POSITIONS',
@@ -1344,6 +1468,7 @@ export function parseEffectClause(clauseText?: string): ParsedActivatedEffect | 
     return {
       kind: 'TARGET_DEBUFF_OPPONENT',
       amount: parseInt(debuffMatch[1], 10) || 1,
+      requireNoTreat: /that\s+has\s+no\s+[｢\[「]?treat[｣\]」]?/i.test(text),
       requiresChoice: true,
     };
   }
@@ -1369,7 +1494,7 @@ export function parseEffectClause(clauseText?: string): ParsedActivatedEffect | 
     return { kind: 'TARGET_READY_FRIENDLY', amount: 1, requiresChoice: true };
   }
 
-  if (/retirement\s+(?:area|pile)/i.test(text) && /add\s+(?:it|them)\s+to\s+(?:your\s+)?hand/i.test(text)) {
+  if (/retirement\s+(?:area|pile)/i.test(text) && /(?:add|move)\s+(?:it|them)\s+to\s+(?:your\s+)?hand/i.test(text)) {
     const typeMatch = text.match(/(?:choose|select)\s+(?:1|any)\s+(Item|Event|Character|Scene)/i);
     const inferredType = typeMatch ? typeMatch[1] : nameFilter ? 'Character' : undefined;
     return {
@@ -1390,12 +1515,13 @@ export function parseEffectClause(clauseText?: string): ParsedActivatedEffect | 
   }
 
   const globalMatch = text.match(
-    /(?:all|each)\s+(?:of\s+)?(?:your\s+)?(?:characters?(?:\s+that\s+has\s+had\s+a\s+treat)?|[｢\[「][^｣\]」]+[｣\]」])\s+(?:in\s+your\s+adventure\s+area\s+)?get[s]?\s*\+(\d+)/i
+    /(?:all|each)\s+(?:of\s+)?(?:your\s+)?(?:characters?(?:\s+that\s+has\s+had\s+a\s+[｢\[「]?treat[｣\]」]?)?|[｢\[「][^｣\]」]+[｣\]」])\s+(?:in\s+your\s+adventure\s+area\s+)?get[s]?\s*\+(\d+)/i
   );
   if (globalMatch) {
     return {
       kind: 'GLOBAL_BUFF_FRIENDLY',
       amount: parseInt(globalMatch[1], 10) || 1,
+      requireHadTreat: /that\s+has\s+had\s+a\s+[｢\[「]?treat[｣\]」]?/i.test(text),
       requiredNameFilter: nameFilter,
     };
   }
@@ -1414,12 +1540,16 @@ export function parseEffectClause(clauseText?: string): ParsedActivatedEffect | 
         requiresChoice: true,
       };
     }
+    const requireHadTreat = /that\s+has\s+had\s+a\s+[｢\[「]?treat[｣\]」]?/i.test(text);
     const isTargeted =
-      /choose|select|target|1\s+of\s+your|another/i.test(text) || allBrackets.length > 0;
+      /choose|select|target|1\s+of\s+your|another/i.test(text) ||
+      requireHadTreat ||
+      allBrackets.length > 0;
     return {
       kind: 'TARGET_BUFF_POWER',
       amount: parseInt(buffMatch[1], 10) || 1,
       isSelfOnly: !isTargeted,
+      requireHadTreat,
       requiredNameFilter: nameFilter,
       requiresChoice: isTargeted,
     };

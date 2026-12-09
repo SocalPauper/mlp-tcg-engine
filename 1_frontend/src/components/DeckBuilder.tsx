@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { API_BASE_URL } from '../config';
 import { invalidateTabCache } from '../utils/tabCache';
 import {
@@ -34,6 +34,8 @@ interface DeckBuilderProps {
   deckId: string | null;
   mode: BuilderMode;
   onClose: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
+  registerSaveHandler?: (handler: (() => Promise<boolean>) | null) => void;
 }
 
 type BuilderStep = 'MANE' | 'SCENE' | 'STORY' | 'MAIN' | 'SHOWCASE';
@@ -67,16 +69,16 @@ function classifyCard(card: Card): 'MANE' | 'STORY' | 'SCENE' | 'MAIN' {
   const id = String(card.id || '').toUpperCase();
   if (type.includes('mane') || type.includes('maincharacter')) return 'MANE';
   if (type === 'story') return 'STORY';
-  if (type === 'scene' || id.includes('-ER')) return 'SCENE';
+  if (type === 'scene' || id.includes('-ER') || id.includes('-EV')) return 'SCENE';
   return 'MAIN';
 }
 
 function isEverydayCard(card: Card): boolean {
   const el = String(card.element || '').trim().toLowerCase();
+  const traits = String(card.traits || '').trim().toLowerCase();
   return (
-    !el ||
     el === 'everyday' ||
-    el === 'none' ||
+    traits.includes('everyday') ||
     /everyday/i.test(card.name || '') ||
     /-EV/i.test(card.id || '')
   );
@@ -91,14 +93,17 @@ function canonicalCardId(id: string): string {
 
 function isFreePoolCard(card: Card): boolean {
   if (isShiningCard(card)) return false;
+  const type = String(card.card_type || '').trim().toLowerCase();
+  if (type === 'scene' || type === 'item' || type === 'event') return true;
+
   const id = String(card.id || '').toUpperCase();
   const setCode = String(card.set_code || '').toUpperCase();
   if (/^SD/i.test(id) || /^SD/i.test(setCode)) return true;
 
   const rarity = String(card.rarity || 'C').toUpperCase();
-  if (['C', 'U', 'SPR', 'ER'].includes(rarity)) return true;
+  if (['C', 'U', 'R', 'SPR', 'ER'].includes(rarity)) return true;
 
-  if (classifyCard(card) === 'SCENE' && isEverydayCard(card)) return true;
+  if (isEverydayCard(card)) return true;
   return false;
 }
 
@@ -144,7 +149,13 @@ function getStoryGroupKey(card: Card): { key: string; title: string } {
   };
 }
 
-export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps) {
+export default function DeckBuilder({
+  deckId,
+  mode,
+  onClose,
+  onDirtyChange,
+  registerSaveHandler,
+}: DeckBuilderProps) {
   const [activeMode, setActiveMode] = useState<BuilderMode>(mode);
   const [activeDeckId, setActiveDeckId] = useState<string | null>(
     mode === 'COPY' ? null : deckId
@@ -170,6 +181,10 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
   const [bannerCrop, setBannerCrop] = useState<string>('50% 25%');
   const [bannerZoom, setBannerZoom] = useState<number>(100);
 
+  // Unsaved tracking
+  const initialSnapshotRef = useRef<string>('');
+  const [showUnsavedModal, setShowUnsavedModal] = useState<boolean>(false);
+
   // Navigation & Filters
   const [activeStep, setActiveStep] = useState<BuilderStep>(
     mode === 'VIEW' ? 'SHOWCASE' : 'MANE'
@@ -191,6 +206,26 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
   const [showImportModal, setShowImportModal] = useState<boolean>(false);
   const [importInput, setImportInput] = useState<string>('');
   const [showExportModal, setShowExportModal] = useState<boolean>(false);
+
+  const buildSnapshotString = useCallback(
+    (params: {
+      name: string;
+      pub: boolean;
+      maneId: string | null;
+      stories: string[];
+      scenes: string[];
+      main: string[];
+    }) =>
+      JSON.stringify({
+        name: params.name.trim(),
+        pub: params.pub,
+        maneId: params.maneId || '',
+        stories: params.stories,
+        scenes: params.scenes,
+        main: params.main,
+      }),
+    []
+  );
 
   useEffect(() => {
     setActiveMode(mode);
@@ -257,16 +292,21 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
               ? mapById.get(String(rawManeId).toUpperCase()) || null
               : null;
 
-            setDeckName(
+            const loadedName =
               mode === 'COPY'
                 ? `${deckData.name || 'Deck'} (Copy)`
-                : deckData.name || 'Untitled Deck'
-            );
-            setIsPublic(mode === 'EDIT' ? Boolean(deckData.is_public) : false);
+                : deckData.name || 'Untitled Deck';
+            const loadedPublic = mode === 'EDIT' ? Boolean(deckData.is_public) : false;
+            const loadedStories = toSafeStringArray(deckData.story_deck);
+            const loadedScenes = toSafeStringArray(deckData.scene_deck);
+            const loadedMain = toSafeStringArray(deckData.main_deck);
+
+            setDeckName(loadedName);
+            setIsPublic(loadedPublic);
             setManeCard(resolvedMane);
-            setStoryIds(toSafeStringArray(deckData.story_deck));
-            setSceneIds(toSafeStringArray(deckData.scene_deck));
-            setMainIds(toSafeStringArray(deckData.main_deck));
+            setStoryIds(loadedStories);
+            setSceneIds(loadedScenes);
+            setMainIds(loadedMain);
             setBannerUrl(
               deckData.deck_banner_url ||
                 deckData.mane_image_url ||
@@ -275,10 +315,32 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
             );
             setBannerCrop(deckData.banner_crop_position || '50% 25%');
             setBannerZoom(Number(deckData.banner_zoom || 100));
+
+            initialSnapshotRef.current =
+              mode === 'COPY'
+                ? '__UNSAVED_COPY__'
+                : buildSnapshotString({
+                    name: loadedName,
+                    pub: loadedPublic,
+                    maneId: resolvedMane?.id || null,
+                    stories: loadedStories,
+                    scenes: loadedScenes,
+                    main: loadedMain,
+                  });
+
             if (mode === 'VIEW') {
               setActiveStep('SHOWCASE');
             }
           }
+        } else {
+          initialSnapshotRef.current = buildSnapshotString({
+            name: 'My Sparkle Deck',
+            pub: false,
+            maneId: null,
+            stories: [],
+            scenes: [],
+            main: [],
+          });
         }
       } catch (err) {
         console.error('Error initializing DeckBuilder:', err);
@@ -291,7 +353,7 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
     return () => {
       active = false;
     };
-  }, [deckId, mode]);
+  }, [deckId, mode, buildSnapshotString]);
 
   const cardMap = useMemo(() => {
     const m = new Map<string, Card>();
@@ -307,6 +369,43 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
   const safeStoryIds = Array.isArray(storyIds) ? storyIds : [];
   const safeSceneIds = Array.isArray(sceneIds) ? sceneIds : [];
   const safeMainIds = Array.isArray(mainIds) ? mainIds : [];
+
+  const isDirty = useMemo(() => {
+    if (loading || isViewOnly) return false;
+    const currentSnap = buildSnapshotString({
+      name: deckName,
+      pub: isPublic,
+      maneId: maneCard?.id || null,
+      stories: safeStoryIds,
+      scenes: safeSceneIds,
+      main: safeMainIds,
+    });
+    return initialSnapshotRef.current !== '' && currentSnap !== initialSnapshotRef.current;
+  }, [
+    loading,
+    isViewOnly,
+    deckName,
+    isPublic,
+    maneCard,
+    safeStoryIds,
+    safeSceneIds,
+    safeMainIds,
+    buildSnapshotString,
+  ]);
+
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
+
+  useEffect(() => {
+    if (!isDirty) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [isDirty]);
 
   function isCardLocked(card: Card): boolean {
     if (isFreePoolCard(card)) return false;
@@ -387,10 +486,9 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
         return false;
       }
 
-      // Attribute filtering:
-      // - In Guided Mode: filter Scenes and Main Deck to Main Character's attribute + Everyday
-      // - In Free Mode: still enforce Main Deck attribute + Everyday when Main Character is set
-      if (maneCard?.element && (activeStep === 'MAIN' || (isGuidedMode && activeStep === 'SCENE'))) {
+      // Guided Mode filters Scenes and Main Deck to Main Character's attribute + Everyday.
+      // Free Mode (isGuidedMode === false) exposes ALL cards of the selected category.
+      if (isGuidedMode && maneCard?.element && (activeStep === 'MAIN' || activeStep === 'SCENE')) {
         if (!isEverydayCard(card)) {
           const cardEl = String(card.element || '').trim().toLowerCase();
           if (cardEl !== String(maneCard.element).trim().toLowerCase()) {
@@ -534,6 +632,38 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
     return total;
   }, [maneCard, groupedStories, groupedScenes, groupedMain, ownedCounts]);
 
+  // Real-time deck legality & Draft evaluation
+  const deckValidation = useMemo(() => {
+    const issues: string[] = [];
+    if (!maneCard) issues.push('Missing Main Character (0/1)');
+    if (safeSceneIds.length !== 15) issues.push(`Scenes ${safeSceneIds.length}/15`);
+    if (safeStoryIds.length !== 4) issues.push(`Story ${safeStoryIds.length}/4`);
+    if (safeMainIds.length !== 50) issues.push(`Main Deck ${safeMainIds.length}/50`);
+    if (wishlistCount > 0) issues.push(`${wishlistCount} uncollected Wishlist card(s)`);
+
+    if (maneCard?.element) {
+      const targetEl = String(maneCard.element).trim().toLowerCase();
+      let offElementCount = 0;
+      for (const rawId of safeMainIds) {
+        const c = cardMap.get(String(rawId).toUpperCase());
+        if (!c || isEverydayCard(c)) continue;
+        const cEl = String(c.element || '').trim().toLowerCase();
+        if (cEl && cEl !== 'none' && cEl !== targetEl) {
+          offElementCount += 1;
+        }
+      }
+      if (offElementCount > 0) {
+        issues.push(`${offElementCount} off-element Main card(s)`);
+      }
+    }
+
+    return {
+      isValid: issues.length === 0,
+      isDraft: issues.length > 0,
+      issues,
+    };
+  }, [maneCard, safeSceneIds, safeStoryIds, safeMainIds, wishlistCount, cardMap]);
+
   // Main Deck ratio breakdown for Guided Mode
   const mainRatioStats = useMemo(() => {
     let characters = 0;
@@ -652,7 +782,7 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
     const notes: string[] = ['Deck imported!'];
     if (importedWishlistCards > 0) {
       notes.push(
-        `${importedWishlistCards} locked card(s) added as Wishlist (🔒) — they will auto-verify once unlocked.`
+        `${importedWishlistCards} locked card(s) added as Wishlist (🔒) — saved as a Draft until unlocked.`
       );
     }
     if (missingIds.length > 0) {
@@ -661,62 +791,118 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
     alert(notes.join('\n'));
   }
 
-  async function handleSave() {
-    if (isViewOnly) return;
-    if (!maneCard) {
-      alert('Please select a Main Character first.');
-      return;
-    }
-
-    setSaving(true);
-    try {
-      const token = localStorage.getItem('token');
-      const isUpdate =
-        activeMode === 'EDIT' &&
-        Boolean(activeDeckId) &&
-        !String(activeDeckId).startsWith('starter-');
-      const url = isUpdate
-        ? `${API_BASE_URL}/api/decks/${encodeURIComponent(activeDeckId!)}`
-        : `${API_BASE_URL}/api/decks`;
-
-      const res = await fetch(url, {
-        method: isUpdate ? 'PUT' : 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
-          name: deckName.trim() || 'My Sparkle Deck',
-          is_public: isPublic,
-          mane_character: maneCard.id,
-          deck_banner_url: bannerUrl || maneCard.image_url || null,
-          banner_crop_position: bannerCrop,
-          banner_zoom: bannerZoom,
-          story_deck: safeStoryIds,
-          scene_deck: safeSceneIds,
-          main_deck: safeMainIds,
-        }),
-      });
-
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data.message || 'Failed to save deck.');
+  const performSave = useCallback(
+    async (closeAfterSave: boolean): Promise<boolean> => {
+      if (isViewOnly) return true;
+      if (!maneCard) {
+        alert('Please select a Main Character first before saving (even for a Draft).');
+        return false;
       }
 
-      invalidateTabCache('decks:list');
-      invalidateTabCache('decks:community');
-      alert(
-        wishlistCount > 0
-          ? `Deck saved with ${wishlistCount} Wishlist card(s)! Revisit the editor after unlocking them to verify.`
-          : 'Deck saved!'
-      );
-      onClose();
-    } catch (err: any) {
-      alert(err?.message || 'Error saving deck.');
-    } finally {
-      setSaving(false);
+      setSaving(true);
+      try {
+        const token = localStorage.getItem('token');
+        const isUpdate =
+          activeMode === 'EDIT' &&
+          Boolean(activeDeckId) &&
+          !String(activeDeckId).startsWith('starter-');
+        const url = isUpdate
+          ? `${API_BASE_URL}/api/decks/${encodeURIComponent(activeDeckId!)}`
+          : `${API_BASE_URL}/api/decks`;
+
+        const savingAsDraft = deckValidation.isDraft;
+        const effectivePublic = savingAsDraft ? false : isPublic;
+
+        const res = await fetch(url, {
+          method: isUpdate ? 'PUT' : 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({
+            name: deckName.trim() || 'My Sparkle Deck',
+            is_public: effectivePublic,
+            is_draft: savingAsDraft,
+            mane_character: maneCard.id,
+            deck_banner_url: bannerUrl || maneCard.image_url || null,
+            banner_crop_position: bannerCrop,
+            banner_zoom: bannerZoom,
+            story_deck: safeStoryIds,
+            scene_deck: safeSceneIds,
+            main_deck: safeMainIds,
+          }),
+        });
+
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.message || 'Failed to save deck.');
+        }
+
+        initialSnapshotRef.current = buildSnapshotString({
+          name: deckName,
+          pub: effectivePublic,
+          maneId: maneCard.id,
+          stories: safeStoryIds,
+          scenes: safeSceneIds,
+          main: safeMainIds,
+        });
+        onDirtyChange?.(false);
+
+        invalidateTabCache('decks:stable');
+        invalidateTabCache('decks:list');
+        invalidateTabCache('decks:community');
+
+        if (savingAsDraft) {
+          alert(
+            `Saved as a 📝 Draft Deck (${deckValidation.issues.join(' • ')}). Complete all 70 cards and unlock any Wishlist cards to mark it Valid!`
+          );
+        } else {
+          alert('✅ Valid Deck saved!');
+        }
+
+        if (closeAfterSave) {
+          onClose();
+        }
+        return true;
+      } catch (err: any) {
+        alert(err?.message || 'Error saving deck.');
+        return false;
+      } finally {
+        setSaving(false);
+      }
+    },
+    [
+      isViewOnly,
+      maneCard,
+      activeMode,
+      activeDeckId,
+      deckValidation,
+      isPublic,
+      deckName,
+      bannerUrl,
+      bannerCrop,
+      bannerZoom,
+      safeStoryIds,
+      safeSceneIds,
+      safeMainIds,
+      buildSnapshotString,
+      onDirtyChange,
+      onClose,
+    ]
+  );
+
+  useEffect(() => {
+    registerSaveHandler?.(() => performSave(false));
+    return () => registerSaveHandler?.(null);
+  }, [registerSaveHandler, performSave]);
+
+  const handleRequestClose = () => {
+    if (!isViewOnly && isDirty) {
+      setShowUnsavedModal(true);
+      return;
     }
-  }
+    onClose();
+  };
 
   const openStoryInspector = (cards: Card[], startIndex = 0) => {
     setInspectedStoryGroup(cards);
@@ -733,13 +919,48 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
   const toggleZone = (zone: string) =>
     setCollapsedZones((prev) => ({ ...prev, [zone]: !prev[zone] }));
 
+  const totalDeckCards =
+    (maneCard ? 1 : 0) + safeStoryIds.length + safeSceneIds.length + safeMainIds.length;
+
   return (
     <div className="deck-builder-container">
       {/* Left Section: Catalog or Full Deck Showcase */}
       <div className="card-library-section">
         <div className="library-sticky-header">
+          {/* Live Valid Deck / Draft Status Banner */}
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '8px',
+              padding: '8px 14px',
+              marginBottom: '10px',
+              borderRadius: '14px',
+              fontSize: '12.5px',
+              fontWeight: 900,
+              background: deckValidation.isValid
+                ? 'rgba(16, 185, 129, 0.18)'
+                : 'rgba(245, 158, 11, 0.16)',
+              border: deckValidation.isValid
+                ? '1.5px solid #34d399'
+                : '1.5px solid #fbbf24',
+              color: deckValidation.isValid ? '#6ee7b7' : '#fde68a',
+            }}
+          >
+            <span>
+              {deckValidation.isValid
+                ? `✅ Valid Deck (${totalDeckCards}/70) — Ready for Matchmaking!`
+                : `📝 Draft Deck (${totalDeckCards}/70) — ${deckValidation.issues.join(' • ')}`}
+            </span>
+            {!isViewOnly && isDirty && (
+              <span style={{ color: '#fda4af', fontSize: '11.5px' }}>● Unsaved Changes</span>
+            )}
+          </div>
+
           <div className="phase-tracker">
-            <button type="button" className="phase-btn" onClick={onClose}>
+            <button type="button" className="phase-btn" onClick={handleRequestClose}>
               ← Stable
             </button>
             {!isViewOnly && (
@@ -782,7 +1003,7 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
               className={`phase-btn showcase-tab-btn ${activeStep === 'SHOWCASE' ? 'active' : ''}`}
               onClick={() => setActiveStep('SHOWCASE')}
             >
-              ✨ Showcase ({(maneCard ? 1 : 0) + safeStoryIds.length + safeSceneIds.length + safeMainIds.length})
+              ✨ Showcase ({totalDeckCards})
             </button>
           </div>
 
@@ -803,7 +1024,7 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
                   checked={isGuidedMode}
                   onChange={(e) => setIsGuidedMode(e.target.checked)}
                 />
-                {isGuidedMode ? '🧭 Guided Builder: ON' : '🛠️ Free Mode: ON'}
+                {isGuidedMode ? '🧭 Guided Builder: ON' : '🛠️ Free Mode: ON (All Cards Exposed)'}
               </label>
 
               {isGuidedMode && activeStep === 'MAIN' && (
@@ -827,7 +1048,13 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
 
               {isGuidedMode && activeStep === 'SCENE' && maneCard && (
                 <span style={{ fontSize: '12px', fontWeight: 800, color: 'var(--ui-highlight)' }}>
-                  Showing {maneCard.element} + Everyday Scenes (pick up to 15)
+                  Showing {maneCard.element} + Everyday Scenes (unlimited Everyday up to 15)
+                </span>
+              )}
+
+              {!isGuidedMode && activeStep !== 'SHOWCASE' && (
+                <span style={{ fontSize: '12px', fontWeight: 800, color: '#93c5fd' }}>
+                  Free Mode: Showing all {activeStep.toLowerCase()} cards across every element
                 </span>
               )}
 
@@ -920,8 +1147,10 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
               <div>
                 <h2 className="showcase-deck-title">{deckName}</h2>
                 <div className="showcase-deck-subtitle">
-                  {deckElement} • {(maneCard ? 1 : 0) + safeStoryIds.length + safeSceneIds.length + safeMainIds.length} Total Cards
-                  {wishlistCount > 0 ? ` • 🔒 ${wishlistCount} Wishlist` : ' • ✅ All Cards Owned'}
+                  {deckElement} • {totalDeckCards}/70 Total Cards
+                  {deckValidation.isValid
+                    ? ' • ✅ Valid Deck'
+                    : ` • 📝 Draft (${deckValidation.issues.join(' • ')})`}
                 </div>
               </div>
             </div>
@@ -1085,6 +1314,7 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
           <div className="card-grid">
             {filteredCatalog.map((card) => {
               const locked = isCardLocked(card);
+              const everyday = isEverydayCard(card);
 
               return (
                 <div
@@ -1097,7 +1327,9 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
                   }}
                   title={
                     locked
-                      ? `${card.name} (Locked — clicking adds as Wishlist card)`
+                      ? `${card.name} (Locked — clicking adds as Wishlist Draft card)`
+                      : everyday
+                      ? `${card.name} (${formatDisplayCardId(card.id)} — Everyday: unlimited copies up to 15)`
                       : `${card.name} (${formatDisplayCardId(card.id)})`
                   }
                 >
@@ -1140,7 +1372,7 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
               border: '1px solid rgba(253, 164, 175, 0.4)',
             }}
           >
-            🔒 {wishlistCount} Wishlist card(s) — auto-verifies when unlocked!
+            🔒 {wishlistCount} Wishlist card(s) — saved as a Draft until unlocked!
           </div>
         )}
 
@@ -1149,13 +1381,18 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
             <label className="visibility-switch">
               <input
                 type="checkbox"
-                checked={isPublic}
+                checked={!deckValidation.isDraft && isPublic}
+                disabled={deckValidation.isDraft}
                 onChange={(e) => setIsPublic(e.target.checked)}
               />
               <span className="slider" />
             </label>
             <span className="visibility-label">
-              {isPublic ? 'Public (Visible in Community)' : 'Private (Only You)'}
+              {deckValidation.isDraft
+                ? 'Private Draft (Complete 70 valid cards to publish)'
+                : isPublic
+                ? 'Public (Visible in Community)'
+                : 'Private (Only You)'}
             </span>
           </div>
         )}
@@ -1292,10 +1529,14 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
               <button
                 type="button"
                 className="action-btn save-btn"
-                onClick={handleSave}
+                onClick={() => performSave(true)}
                 disabled={saving}
               >
-                {saving ? 'Saving...' : 'Save'}
+                {saving
+                  ? 'Saving...'
+                  : deckValidation.isDraft
+                  ? 'Save Draft'
+                  : 'Save Valid Deck'}
               </button>
               <button
                 type="button"
@@ -1336,6 +1577,53 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
           </button>
         </div>
       </div>
+
+      {/* Unsaved Changes Prompt when clicking ← Stable */}
+      {showUnsavedModal && (
+        <div
+          className="inspector-overlay"
+          style={{ pointerEvents: 'auto' }}
+          onClick={() => setShowUnsavedModal(false)}
+        >
+          <div className="crop-modal-container" onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ marginTop: 0, color: '#fde047' }}>⚠️ Unsaved Deck Changes</h3>
+            <p style={{ fontSize: '13.5px', lineHeight: 1.5, marginTop: 0 }}>
+              You have unsaved changes to <strong>{deckName}</strong>. Would you like to save before returning to The Stable?
+            </p>
+            <div className="deck-actions-bar">
+              <button
+                type="button"
+                className="action-btn save-btn"
+                disabled={saving}
+                onClick={async () => {
+                  setShowUnsavedModal(false);
+                  await performSave(true);
+                }}
+              >
+                {deckValidation.isDraft ? '💾 Save Draft & Leave' : '💾 Save & Leave'}
+              </button>
+              <button
+                type="button"
+                className="action-btn clear-btn"
+                onClick={() => {
+                  setShowUnsavedModal(false);
+                  onDirtyChange?.(false);
+                  onClose();
+                }}
+              >
+                Discard Changes
+              </button>
+              <button
+                type="button"
+                className="action-btn import-btn"
+                onClick={() => setShowUnsavedModal(false)}
+              >
+                Keep Editing
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Card Inspector Modal (with Story Stage Arrows) */}
       {inspectedCard && (
@@ -1445,15 +1733,15 @@ export default function DeckBuilder({ deckId, mode, onClose }: DeckBuilderProps)
             <h3 style={{ marginTop: 0 }}>Import Deck List</h3>
             <p style={{ fontSize: '12.5px', color: 'var(--ui-text-muted)', marginTop: 0 }}>
               Supports PonyRec format, Shining variants (<code>※BP04-RR06</code> /{' '}
-              <code>BP04-RR06-S</code>), and Scene Day/Night suffixes. Unowned cards are added as
-              🔒 Wishlist.
+              <code>BP04-RR06-S</code>), and Scene Day/Night suffixes. Unowned cards are saved as a
+              📝 Draft with 🔒 Wishlist tags.
             </p>
             <textarea
               className="input-bubble"
               rows={10}
               value={importInput}
               onChange={(e) => setImportInput(e.target.value)}
-              placeholder={`1x ※BP04-RR06\n15x SD01-ER01\n4x BP04-C01`}
+              placeholder={`1x ※BP04-RR06\n15x BP04-ER01\n4x BP04-C01`}
               style={{ width: '100%', marginBottom: '14px' }}
             />
             <div className="deck-actions-bar">

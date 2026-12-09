@@ -17,6 +17,23 @@ function invalidateShopUserCache(userId: string | number) {
   routeCache.invalidate(`auth:me:${String(userId)}`);
 }
 
+// Exclude free-pool cards (all non-Shining Scenes, Items, Events, C/U/R/SPR/ER, SD01, Tokens)
+const PACK_ELIGIBLE_SQL = `
+  LOWER(COALESCE(card_type, '')) <> 'token'
+  AND NOT (
+    LOWER(COALESCE(card_type, '')) IN ('scene', 'item', 'event')
+    AND id NOT ILIKE '%-S'
+  )
+  AND NOT (
+    (
+      rarity IN ('C', 'U', 'R', 'SPR', 'ER')
+      OR id ILIKE 'SD01%'
+      OR LOWER(COALESCE(element, '')) = 'everyday'
+    )
+    AND id NOT ILIKE '%-S'
+  )
+`;
+
 interface PackTierConfig {
   name: string;
   badge: string;
@@ -40,7 +57,7 @@ const PACK_TIERS: Record<string, PackTierConfig> = {
     cardsPerPack: 3,
     category: 'GENERAL',
     description:
-      '3 high-rarity cards (SR, ER, UR, CR, GR & Shining -S). Includes 10-pack CR+ pity guarantee!',
+      '3 high-rarity chase cards (SR, UR, CR, GR & Shining -S). Includes 10-pack CR+ pity guarantee!',
     rates: { SR: 0.65, UR: 0.22, CR: 0.08, SHINING: 0.03, GR: 0.02 },
   },
   SHINING: {
@@ -243,6 +260,7 @@ async function drawSingleChaseCard(client: any, bucket: string, characterFilter?
         `SELECT id, name, card_type, element, rarity, cost, power, effect_text, image_url
          FROM game.cards
          WHERE id ILIKE '%-S'
+           AND LOWER(COALESCE(card_type, '')) <> 'token'
            AND (name ILIKE $1 OR traits ILIKE $1 OR effect_text ILIKE $1)
          ORDER BY RANDOM() LIMIT 1`,
         [pattern]
@@ -251,7 +269,9 @@ async function drawSingleChaseCard(client: any, bucket: string, characterFilter?
       cardRes = await client.query(
         `SELECT id, name, card_type, element, rarity, cost, power, effect_text, image_url
          FROM game.cards
-         WHERE rarity = $1 AND id NOT ILIKE '%-S'
+         WHERE rarity = $1
+           AND id NOT ILIKE '%-S'
+           AND ${PACK_ELIGIBLE_SQL}
            AND (name ILIKE $2 OR traits ILIKE $2 OR effect_text ILIKE $2)
          ORDER BY RANDOM() LIMIT 1`,
         [bucket, pattern]
@@ -262,7 +282,8 @@ async function drawSingleChaseCard(client: any, bucket: string, characterFilter?
       cardRes = await client.query(
         `SELECT id, name, card_type, element, rarity, cost, power, effect_text, image_url
          FROM game.cards
-         WHERE (rarity IN ('SR', 'SSR', 'UR', 'GR', 'CR', 'DR') OR id ILIKE '%-S')
+         WHERE (rarity IN ('SR', 'SSR', 'UR', 'GR', 'CR', 'DR', 'RR') OR id ILIKE '%-S')
+           AND ${PACK_ELIGIBLE_SQL}
            AND (name ILIKE $1 OR traits ILIKE $1 OR effect_text ILIKE $1)
          ORDER BY RANDOM() LIMIT 1`,
         [pattern]
@@ -273,9 +294,9 @@ async function drawSingleChaseCard(client: any, bucket: string, characterFilter?
       cardRes = await client.query(
         `SELECT id, name, card_type, element, rarity, cost, power, effect_text, image_url
          FROM game.cards
-         WHERE name ILIKE $1 OR traits ILIKE $1 OR effect_text ILIKE $1
-         ORDER BY RANDOM() LIMIT 1`,
-        [pattern]
+         WHERE (rarity IN ('SR', 'SSR', 'UR', 'GR', 'CR', 'DR', 'RR') OR id ILIKE '%-S')
+           AND ${PACK_ELIGIBLE_SQL}
+         ORDER BY RANDOM() LIMIT 1`
       );
     }
     return cardRes.rows[0];
@@ -286,13 +307,16 @@ async function drawSingleChaseCard(client: any, bucket: string, characterFilter?
       `SELECT id, name, card_type, element, rarity, cost, power, effect_text, image_url
        FROM game.cards
        WHERE id ILIKE '%-S'
+         AND LOWER(COALESCE(card_type, '')) <> 'token'
        ORDER BY RANDOM() LIMIT 1`
     );
   } else {
     cardRes = await client.query(
       `SELECT id, name, card_type, element, rarity, cost, power, effect_text, image_url
        FROM game.cards
-       WHERE rarity = $1 AND id NOT ILIKE '%-S'
+       WHERE rarity = $1
+         AND id NOT ILIKE '%-S'
+         AND ${PACK_ELIGIBLE_SQL}
        ORDER BY RANDOM() LIMIT 1`,
       [bucket]
     );
@@ -302,7 +326,8 @@ async function drawSingleChaseCard(client: any, bucket: string, characterFilter?
     cardRes = await client.query(
       `SELECT id, name, card_type, element, rarity, cost, power, effect_text, image_url
        FROM game.cards
-       WHERE rarity IN ('SR', 'SSR', 'UR', 'GR', 'CR', 'DR') OR id ILIKE '%-S'
+       WHERE (rarity IN ('SR', 'SSR', 'UR', 'GR', 'CR', 'DR', 'RR') OR id ILIKE '%-S')
+         AND ${PACK_ELIGIBLE_SQL}
        ORDER BY RANDOM() LIMIT 1`
     );
   }
@@ -339,7 +364,6 @@ router.get('/status', authenticateToken, async (req: AuthenticatedRequest, res) 
     );
 
     if (dealsRes.rows.length < 4) {
-      // Self-heal weekly_shop_deals sequence if out of sync so all 4 easels insert cleanly
       await client
         .query(
           `DO $$
@@ -356,10 +380,10 @@ router.get('/status', authenticateToken, async (req: AuthenticatedRequest, res) 
         .catch(() => {});
 
       const slotSpecs = [
-        { query: `rarity = 'SR' AND id NOT ILIKE '%-S'`, price: 150 },
-        { query: `rarity = 'UR' AND id NOT ILIKE '%-S'`, price: 300 },
-        { query: `(rarity = 'CR' OR id ILIKE '%-S')`, price: 450 },
-        { query: `rarity = 'GR'`, price: 600 },
+        { query: `rarity = 'SR' AND id NOT ILIKE '%-S' AND ${PACK_ELIGIBLE_SQL}`, price: 150 },
+        { query: `rarity = 'UR' AND id NOT ILIKE '%-S' AND ${PACK_ELIGIBLE_SQL}`, price: 300 },
+        { query: `(rarity = 'CR' OR id ILIKE '%-S') AND ${PACK_ELIGIBLE_SQL}`, price: 450 },
+        { query: `rarity = 'GR' AND ${PACK_ELIGIBLE_SQL}`, price: 600 },
       ];
 
       const existingSlots = new Set<number>(
@@ -379,7 +403,7 @@ router.get('/status', authenticateToken, async (req: AuthenticatedRequest, res) 
         );
         if (pickRes.rows.length === 0) {
           pickRes = await client.query(
-            `SELECT id FROM game.cards WHERE rarity IN ('SR', 'UR', 'CR', 'GR', 'DR') ORDER BY RANDOM() LIMIT 5`
+            `SELECT id FROM game.cards WHERE rarity IN ('SR', 'UR', 'CR', 'GR', 'DR', 'RR') AND ${PACK_ELIGIBLE_SQL} ORDER BY RANDOM() LIMIT 5`
           );
         }
         const pickedRow = pickRes.rows.find((r: any) => !chosenIds.has(String(r.id))) || pickRes.rows[0];
@@ -468,7 +492,6 @@ router.post('/buy-pack', authenticateToken, async (req: AuthenticatedRequest, re
       `Purchased ${packConfig.name}`
     );
 
-    // Lock and load player's current collection so 5th+ copies auto-refund accurately across multi-card pulls
     const ownedRows = await client.query(
       'SELECT card_id, quantity FROM auth.user_cards WHERE user_id = $1 FOR UPDATE',
       [userId]

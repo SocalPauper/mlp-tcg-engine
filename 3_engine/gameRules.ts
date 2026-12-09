@@ -598,16 +598,29 @@ function triggerOnTreatChanged(
   const slot = player.adventureArea[lane];
   if (!slot.character) return state;
 
-  const text = sanitizeCardText(slot.character.effectText);
   const pattern =
     kind === 'PLACED'
-      ? /when\s+a\s+treat\s+is\s+put\s+on\s+this\s+character,\s*(?:this\s+character|it)\s+gets\s*\+(\d+)\s*Inspiration/i
-      : /when\s+a\s+treat\s+on\s+this\s+character\s+is\s+removed,\s*(?:this\s+character|it)\s+gets\s*\+(\d+)\s*Inspiration/i;
+      ? /when\s+a\s+[｢\[「]?treat[｣\]」]?\s+is\s+put\s+on\s+this\s+character,\s*(?:this\s+character|it)\s+gets\s*\+(\d+)\s*Inspiration/i
+      : /when\s+a\s+[｢\[「]?treat[｣\]」]?\s+on\s+this\s+character\s+is\s+removed,\s*(?:this\s+character|it)\s+gets\s*\+(\d+)\s*Inspiration/i;
 
-  const match = text.match(pattern);
-  if (!match) return state;
+  let totalBoost = 0;
+  const charText = sanitizeCardText(slot.character.effectText);
+  const charMatch = charText.match(pattern);
+  if (charMatch) {
+    totalBoost += parseInt(charMatch[1], 10) || 1;
+  }
 
-  const boost = parseInt(match[1], 10) || 1;
+  // Also check adorned Items (e.g., BP03-SPR23 Candy Bowl: Adorned Character gains "Adventure: When a 「Treat」 is put on this Character, this Character gets +2 Inspiration...")
+  for (const item of slot.items || []) {
+    const itemText = sanitizeCardText(item.effectText);
+    const itemMatch = itemText.match(pattern);
+    if (itemMatch) {
+      totalBoost += parseInt(itemMatch[1], 10) || 1;
+    }
+  }
+
+  if (totalBoost <= 0) return state;
+
   const next: KayouGameState = {
     ...state,
     players: {
@@ -618,7 +631,7 @@ function triggerOnTreatChanged(
           ...player.adventureArea,
           [lane]: {
             ...slot,
-            inspoBoost: slot.inspoBoost + boost,
+            inspoBoost: slot.inspoBoost + totalBoost,
           },
         },
       },
@@ -627,7 +640,7 @@ function triggerOnTreatChanged(
   return appendActionLog(
     next,
     player.displayName,
-    `${slot.character.name} (${slot.character.id}) gained +${boost} Inspiration when a Treat was ${kind.toLowerCase()}!`,
+    `${slot.character.name} (${slot.character.id}) gained +${totalBoost} Inspiration when a Treat was ${kind.toLowerCase()}!`,
     'EFFECT',
     slot.character.name
   );
@@ -635,20 +648,29 @@ function triggerOnTreatChanged(
 
 function triggerOnPresentUnwrapped(
   state: KayouGameState,
-  unwrapperPlayerId: '0' | '1'
+  unwrapperPlayerId: '0' | '1',
+  openerLane?: LaneKey
 ): KayouGameState {
   let workingState = { ...state };
+  const openerChar = openerLane
+    ? workingState.players[unwrapperPlayerId].adventureArea[openerLane]?.character
+    : null;
 
   for (const lane of ['left', 'center', 'right'] as const) {
     const slot = workingState.players[unwrapperPlayerId].adventureArea[lane];
     if (!slot.character) continue;
     const text = sanitizeCardText(slot.character.effectText);
-    if (/when (?:a|the) present.*is unwrapped|each time.*present.*is unwrapped/i.test(text)) {
-      const boostMatch = text.match(/\+(\d+)\s*Inspiration/i);
-      if (boostMatch) {
-        const boost = parseInt(boostMatch[1], 10) || 1;
+    const isSelfOpener = openerLane === lane;
+
+    // 1. Self trigger on opening/unwrapping a Present (BP04-CR03 Pinkie Pie +1, BP04-CR05 Rainbow Dash +2)
+    if (
+      isSelfOpener &&
+      /when\s+this\s+character\s+(?:opens|unwraps)\s+a\s+[｢\[「]?present[｣\]」]?/i.test(text)
+    ) {
+      const m = text.match(/\+(\d+)\s*Inspiration/i);
+      if (m) {
+        const boost = parseInt(m[1], 10) || 1;
         const p = workingState.players[unwrapperPlayerId];
-        const targetSlot = p.adventureArea[lane];
         workingState = {
           ...workingState,
           players: {
@@ -658,8 +680,8 @@ function triggerOnPresentUnwrapped(
               adventureArea: {
                 ...p.adventureArea,
                 [lane]: {
-                  ...targetSlot,
-                  inspoBoost: targetSlot.inspoBoost + boost,
+                  ...p.adventureArea[lane],
+                  inspoBoost: p.adventureArea[lane].inspoBoost + boost,
                 },
               },
             },
@@ -668,10 +690,159 @@ function triggerOnPresentUnwrapped(
         workingState = appendActionLog(
           workingState,
           p.displayName,
-          `${slot.character.name} (${slot.character.id}) gained +${boost} Inspiration from unwrapping a Present!`,
+          `${slot.character.name} (${slot.character.id}) gained +${boost} Inspiration from opening a Present!`,
           'EFFECT',
           slot.character.name
         );
+      }
+    }
+
+    // 2. Global watcher when any Present is opened (BP04-CR02 Fluttershy: Whenever a 「Present」 is opened, this Character gets +1 Inspiration)
+    if (/whenever\s+a\s+[｢\[「]?present[｣\]」]?\s+is\s+(?:opened|unwrapped)/i.test(text)) {
+      const m = text.match(/\+(\d+)\s*Inspiration/i);
+      if (m) {
+        const boost = parseInt(m[1], 10) || 1;
+        const p = workingState.players[unwrapperPlayerId];
+        workingState = {
+          ...workingState,
+          players: {
+            ...workingState.players,
+            [unwrapperPlayerId]: {
+              ...p,
+              adventureArea: {
+                ...p.adventureArea,
+                [lane]: {
+                  ...p.adventureArea[lane],
+                  inspoBoost: p.adventureArea[lane].inspoBoost + boost,
+                },
+              },
+            },
+          },
+        };
+        workingState = appendActionLog(
+          workingState,
+          p.displayName,
+          `${slot.character.name} (${slot.character.id}) gained +${boost} Inspiration whenever a Present is opened!`,
+          'EFFECT',
+          slot.character.name
+        );
+      }
+    }
+
+    // 3. CMC Tribe watchers (BP04-SR08 Apple Bloom, BP04-SR09 Scootaloo, BP04-SR10 Sweetie Belle):
+    // "When any 「Earth Pony / Pegasus / Unicorn」 opens a 「Present」, choose 1 Character in your Adventure Area, it gets +2 Inspiration"
+    const tribeMatch = text.match(
+      /when\s+any\s+([｢\[「][^｣\]」]+[｣\]」])\s+(?:opens|unwraps)\s+a\s+[｢\[「]?present[｣\]」]?,\s*([\s\S]+)$/i
+    );
+    if (tribeMatch && openerChar && matchesCardKeywordExact(openerChar, tribeMatch[1], true)) {
+      workingState = enqueueEffectItem(workingState, {
+        ownerId: unwrapperPlayerId,
+        sourceCard: slot.character,
+        sourceLane: lane,
+        triggerType: 'Adventure',
+        effectClause: tribeMatch[2].trim(),
+      });
+    }
+  }
+
+  return workingState;
+}
+
+function triggerBoardPlayWatchers(
+  state: KayouGameState,
+  playerId: '0' | '1',
+  eventKind: 'DEPLOYED_CHARACTER' | 'ADORNED_ITEM',
+  targetLane: LaneKey
+): KayouGameState {
+  let workingState = { ...state };
+  const player = workingState.players[playerId];
+  const targetSlot = player.adventureArea[targetLane];
+  if (!targetSlot.character) return workingState;
+
+  for (const lane of ['left', 'center', 'right'] as const) {
+    const watcher = workingState.players[playerId].adventureArea[lane].character;
+    if (!watcher) continue;
+    const text = sanitizeCardText(watcher.effectText);
+
+    // BP04-CR02 Fluttershy: "Whenever you play a Character from Hand to the Adventure Area, place 1 「Fluttershy's Present」 on that Character."
+    if (
+      eventKind === 'DEPLOYED_CHARACTER' &&
+      /whenever\s+you\s+play\s+a\s+character\s+from\s+hand\s+to\s+(?:the\s+)?adventure\s+area,\s*place\s+1\s+[｢\[「]?[^｣\]」]*present[｣\]」]?\s+on\s+that\s+character/i.test(
+        text
+      )
+    ) {
+      const p = workingState.players[playerId];
+      if (p.mainDeck.length > 0) {
+        const presentCard = p.mainDeck[0];
+        const tSlot = p.adventureArea[targetLane];
+        if (tSlot.character) {
+          workingState = {
+            ...workingState,
+            players: {
+              ...workingState.players,
+              [playerId]: {
+                ...p,
+                mainDeck: p.mainDeck.slice(1),
+                adventureArea: {
+                  ...p.adventureArea,
+                  [targetLane]: {
+                    ...tSlot,
+                    presents: [...tSlot.presents, presentCard],
+                    hadPresent: true,
+                  },
+                },
+              },
+            },
+          };
+          workingState = appendActionLog(
+            workingState,
+            p.displayName,
+            `${watcher.name} placed 1 Present on ${tSlot.character.name}!`,
+            'EFFECT',
+            watcher.name
+          );
+        }
+      }
+    }
+
+    // BP04-CR03 Pinkie Pie: "Whenever you adorn a Character with Item from your Hand, place 1 「Pinkie Pie's Present」 on that Character."
+    if (
+      eventKind === 'ADORNED_ITEM' &&
+      /whenever\s+you\s+adorn\s+a\s+character\s+with\s+(?:an\s+)?item\s+from\s+your\s+hand,\s*place\s+1\s+[｢\[「]?[^｣\]」]*present[｣\]」]?\s+on\s+that\s+character/i.test(
+        text
+      )
+    ) {
+      const p = workingState.players[playerId];
+      if (p.mainDeck.length > 0) {
+        const presentCard = p.mainDeck[0];
+        const tSlot = p.adventureArea[targetLane];
+        if (tSlot.character) {
+          workingState = {
+            ...workingState,
+            players: {
+              ...workingState.players,
+              [playerId]: {
+                ...p,
+                mainDeck: p.mainDeck.slice(1),
+                adventureArea: {
+                  ...p.adventureArea,
+                  [targetLane]: {
+                    ...tSlot,
+                    presents: [...tSlot.presents, presentCard],
+                    hadPresent: true,
+                  },
+                },
+              },
+            },
+          };
+          workingState = appendActionLog(
+            workingState,
+            p.displayName,
+            `${watcher.name} placed 1 Present on ${tSlot.character.name}!`,
+            'EFFECT',
+            watcher.name
+          );
+        }
       }
     }
   }
@@ -720,7 +891,7 @@ function buildPendingTargetFromParsed(
       effectAction: 'BUFF_TWO_TARGETS',
       value: parsed.amount,
       secondaryNameFilter: parsed.secondaryNameFilter,
-      promptText: `${sourceCard.name}: Select ã€Œ${parsed.requiredNameFilter}ã€ to grant +${parsed.amount} Inspiration (1 of 2):`,
+      promptText: `${sourceCard.name}: Select 「${parsed.requiredNameFilter}」 to grant +${parsed.amount} Inspiration (1 of 2):`,
       validTargets: firstTargets,
       resumeAttackQueue,
       resumeEndTurnForPlayer,
@@ -757,11 +928,12 @@ function buildPendingTargetFromParsed(
 
   if (parsed.kind === 'TARGET_BUFF_POWER' && !parsed.isSelfOnly) {
     const validTargets = allLanes
-      .filter(
-        (l) =>
-          me.adventureArea[l].character !== null &&
-          matchesFilter(me.adventureArea[l].character!, parsed.requiredNameFilter)
-      )
+      .filter((l) => {
+        const slot = me.adventureArea[l];
+        if (!slot.character) return false;
+        if (parsed.requireHadTreat && !slot.hadTreat) return false;
+        return matchesFilter(slot.character, parsed.requiredNameFilter);
+      })
       .map((l) => ({ owner: 'SELF' as const, lane: l }));
     if (validTargets.length === 0) return null;
     return {
@@ -772,7 +944,11 @@ function buildPendingTargetFromParsed(
       effectAction: 'BUFF_POWER',
       value: parsed.amount,
       promptText: `${sourceCard.name}: Select ${
-        parsed.requiredNameFilter ? `ã€Œ${parsed.requiredNameFilter}ã€` : 'one of your Characters'
+        parsed.requireHadTreat
+          ? 'a Character that has had a Treat'
+          : parsed.requiredNameFilter
+          ? `「${parsed.requiredNameFilter}」`
+          : 'one of your Characters'
       } to grant +${parsed.amount} Inspiration:`,
       validTargets,
       resumeAttackQueue,
@@ -782,7 +958,12 @@ function buildPendingTargetFromParsed(
 
   if (parsed.kind === 'TARGET_DEBUFF_OPPONENT') {
     const validTargets = allLanes
-      .filter((l) => opp.adventureArea[l].character !== null)
+      .filter((l) => {
+        const slot = opp.adventureArea[l];
+        if (!slot.character) return false;
+        if (parsed.requireNoTreat && slot.treats > 0) return false;
+        return true;
+      })
       .map((l) => ({ owner: 'OPPONENT' as const, lane: l }));
     if (validTargets.length === 0) return null;
     return {
@@ -792,7 +973,9 @@ function buildPendingTargetFromParsed(
       sourceLane,
       effectAction: 'DEBUFF_OPPONENT',
       value: parsed.amount,
-      promptText: `${sourceCard.name}: Select an opponent's Character to give -${parsed.amount} Inspiration:`,
+      promptText: `${sourceCard.name}: Select an opponent's Character${
+        parsed.requireNoTreat ? ' with no Treat' : ''
+      } to give -${parsed.amount} Inspiration:`,
       validTargets,
       resumeAttackQueue,
       resumeEndTurnForPlayer,
@@ -822,6 +1005,7 @@ function buildPendingTargetFromParsed(
     const targets: { owner: 'SELF' | 'OPPONENT'; lane: LaneKey }[] = [];
     if (parsed.targetSide !== 'OPPONENT') {
       for (const l of allLanes) {
+        if (parsed.excludeSelf && sourceLane === l) continue;
         if (
           me.adventureArea[l].character &&
           matchesFilter(me.adventureArea[l].character!, parsed.requiredNameFilter)
@@ -841,6 +1025,10 @@ function buildPendingTargetFromParsed(
       }
     }
     if (targets.length === 0) return null;
+    const extraCount =
+      parsed.targetCount && parsed.targetCount > 1 && targets.length > 1
+        ? parsed.targetCount - 1
+        : 0;
     return {
       playerId,
       sourceCard,
@@ -848,7 +1036,10 @@ function buildPendingTargetFromParsed(
       sourceLane,
       effectAction: 'TREAT_CHARACTER',
       value: parsed.amount,
-      promptText: `Treat for you! (${sourceCard.name}) Select a Character to receive ${parsed.amount} Treat:`,
+      remainingTargetSelections: extraCount,
+      promptText: `Treat for you! (${sourceCard.name}) Select ${
+        extraCount > 0 ? 'first ' : ''
+      }Character to receive ${parsed.amount} Treat:`,
       validTargets: targets,
       resumeAttackQueue,
       resumeEndTurnForPlayer,
@@ -859,8 +1050,53 @@ function buildPendingTargetFromParsed(
     const targets: { owner: 'SELF' | 'OPPONENT'; lane: LaneKey }[] = [];
     if (parsed.targetSide !== 'OPPONENT') {
       for (const l of allLanes) {
+        const slot = me.adventureArea[l];
+        if (!slot.character) continue;
+        if (parsed.requireNoPresent && slot.presents.length > 0) continue;
+        if (matchesFilter(slot.character, parsed.requiredNameFilter)) {
+          targets.push({ owner: 'SELF', lane: l });
+        }
+      }
+    }
+    if (parsed.targetSide !== 'SELF') {
+      for (const l of allLanes) {
+        const slot = opp.adventureArea[l];
+        if (!slot.character) continue;
+        if (parsed.requireNoPresent && slot.presents.length > 0) continue;
+        if (matchesFilter(slot.character, parsed.requiredNameFilter)) {
+          targets.push({ owner: 'OPPONENT', lane: l });
+        }
+      }
+    }
+    if (targets.length === 0) return null;
+    const extraCount =
+      parsed.targetCount && parsed.targetCount > 1 && targets.length > 1
+        ? parsed.targetCount - 1
+        : 0;
+    return {
+      playerId,
+      sourceCard,
+      sourceOrigin,
+      sourceLane,
+      effectAction: 'DELIVER_PRESENT',
+      value: parsed.amount,
+      remainingTargetSelections: extraCount,
+      promptText: `Deliver Present (${sourceCard.name}): Select ${
+        extraCount > 0 ? 'first ' : ''
+      }Character to receive a Present:`,
+      validTargets: targets,
+      resumeAttackQueue,
+      resumeEndTurnForPlayer,
+    };
+  }
+
+  if (parsed.kind === 'UNWRAP_PRESENT' && !parsed.isSelfOnly) {
+    const targets: { owner: 'SELF' | 'OPPONENT'; lane: LaneKey }[] = [];
+    if (parsed.targetSide !== 'OPPONENT') {
+      for (const l of allLanes) {
         if (
           me.adventureArea[l].character &&
+          me.adventureArea[l].presents.length > 0 &&
           matchesFilter(me.adventureArea[l].character!, parsed.requiredNameFilter)
         ) {
           targets.push({ owner: 'SELF', lane: l });
@@ -871,39 +1107,9 @@ function buildPendingTargetFromParsed(
       for (const l of allLanes) {
         if (
           opp.adventureArea[l].character &&
+          opp.adventureArea[l].presents.length > 0 &&
           matchesFilter(opp.adventureArea[l].character!, parsed.requiredNameFilter)
         ) {
-          targets.push({ owner: 'OPPONENT', lane: l });
-        }
-      }
-    }
-    if (targets.length === 0) return null;
-    return {
-      playerId,
-      sourceCard,
-      sourceOrigin,
-      sourceLane,
-      effectAction: 'DELIVER_PRESENT',
-      value: parsed.amount,
-      promptText: `Deliver Present (${sourceCard.name}): Select a Character to receive a Present:`,
-      validTargets: targets,
-      resumeAttackQueue,
-      resumeEndTurnForPlayer,
-    };
-  }
-
-  if (parsed.kind === 'UNWRAP_PRESENT') {
-    const targets: { owner: 'SELF' | 'OPPONENT'; lane: LaneKey }[] = [];
-    if (parsed.targetSide !== 'OPPONENT') {
-      for (const l of allLanes) {
-        if (me.adventureArea[l].character && me.adventureArea[l].presents.length > 0) {
-          targets.push({ owner: 'SELF', lane: l });
-        }
-      }
-    }
-    if (parsed.targetSide !== 'SELF') {
-      for (const l of allLanes) {
-        if (opp.adventureArea[l].character && opp.adventureArea[l].presents.length > 0) {
           targets.push({ owner: 'OPPONENT', lane: l });
         }
       }
@@ -1034,7 +1240,7 @@ function buildPendingHandChoiceFromParsed(
       playerId,
       choiceType: 'TOP_OR_BOTTOM_DECK',
       count: 1,
-      promptText: `${sourceCard.name}: Revealed top card (${topCard.name} â€¢ ${topCard.id}). Put it at the Top or Bottom of your Main Deck?`,
+      promptText: `${sourceCard.name}: Revealed top card (${topCard.name} • ${topCard.id}). Put it at the Top or Bottom of your Main Deck?`,
       candidateCards: [topCard],
       validIndices: [0],
       resumeAttackQueue,
@@ -1224,7 +1430,7 @@ function buildPendingHandChoiceFromParsed(
       count: 1,
       promptText: `${sourceCard.name}: Choose 1 ${
         parsed.requiredNameFilter
-          ? `ã€Œ${parsed.requiredNameFilter}ã€`
+          ? `「${parsed.requiredNameFilter}」`
           : parsed.requiredTypeFilter || 'card'
       } from your Retirement Area to add to your Hand:`,
       candidateCards: player.retirement,
@@ -1253,10 +1459,10 @@ function buildPendingHandChoiceFromParsed(
       count: validIndices.length > 0 ? 1 : 0,
       promptText:
         validIndices.length > 0
-          ? `${sourceCard.name}: Revealed top ${revealed.length} cards â€” choose 1 matching ${
+          ? `${sourceCard.name}: Revealed top ${revealed.length} cards — choose 1 matching ${
               parsed.requiredNameFilter || parsed.requiredTypeFilter || 'card'
             } to add to your Hand:`
-          : `${sourceCard.name}: Revealed top ${revealed.length} cards â€” no matching ${
+          : `${sourceCard.name}: Revealed top ${revealed.length} cards — no matching ${
               parsed.requiredNameFilter || parsed.requiredTypeFilter || 'card'
             } found (move rest to Retirement Area).`,
       candidateCards: revealed,
@@ -1427,30 +1633,44 @@ function executeParsedImmediateEffect(
   }
 
   if (parsed.kind === 'TREAT_FOR_YOU' && parsed.isGlobal) {
-    const adv = player.adventureArea;
-    const applyTreat = (slot: AdventureSlot): AdventureSlot =>
-      slot.character && matchesFilter(slot.character, parsed.requiredNameFilter)
-        ? { ...slot, treats: slot.treats + parsed.amount, hadTreat: true }
-        : slot;
+    let working = { ...state };
+    const sidesToApply: ('0' | '1')[] =
+      parsed.targetSide === 'ANY'
+        ? [playerId, oppId]
+        : parsed.targetSide === 'OPPONENT'
+        ? [oppId]
+        : [playerId];
 
-    const next = {
-      ...state,
-      players: {
-        ...state.players,
-        [playerId]: {
-          ...player,
-          adventureArea: {
-            left: applyTreat(adv.left),
-            center: applyTreat(adv.center),
-            right: applyTreat(adv.right),
-          },
-        },
-      },
-    };
+    for (const pid of sidesToApply) {
+      for (const lane of ['left', 'center', 'right'] as const) {
+        const slot = working.players[pid].adventureArea[lane];
+        if (slot.character && matchesFilter(slot.character, parsed.requiredNameFilter)) {
+          working = {
+            ...working,
+            players: {
+              ...working.players,
+              [pid]: {
+                ...working.players[pid],
+                adventureArea: {
+                  ...working.players[pid].adventureArea,
+                  [lane]: {
+                    ...slot,
+                    treats: slot.treats + parsed.amount,
+                    hadTreat: true,
+                  },
+                },
+              },
+            },
+          };
+          working = triggerOnTreatChanged(working, pid, lane, 'PLACED');
+        }
+      }
+    }
+
     return appendActionLog(
-      next,
+      working,
       player.displayName,
-      `placed ${parsed.amount} Treat on matching Characters via ${sourceCard.name} (${sourceCard.id}).`,
+      `placed ${parsed.amount} Treat on each matching Character via ${sourceCard.name} (${sourceCard.id}).`,
       'EFFECT',
       sourceCard.name
     );
@@ -1458,34 +1678,45 @@ function executeParsedImmediateEffect(
 
   if (parsed.kind === 'DELIVER_PRESENT' && parsed.isGlobal) {
     let deck = [...player.mainDeck];
-    const adv = { ...player.adventureArea };
+    const sidesToApply: ('0' | '1')[] =
+      parsed.targetSide === 'ANY'
+        ? [playerId, oppId]
+        : parsed.targetSide === 'OPPONENT'
+        ? [oppId]
+        : [playerId];
 
-    for (const lane of ['left', 'center', 'right'] as const) {
-      const slot = adv[lane];
-      if (
-        slot.character &&
-        matchesFilter(slot.character, parsed.requiredNameFilter) &&
-        deck.length > 0
-      ) {
-        const presentCard = deck.shift()!;
-        adv[lane] = {
-          ...slot,
-          presents: [...slot.presents, presentCard],
-          hadPresent: true,
-        };
+    const updatedPlayers = { ...state.players };
+    for (const pid of sidesToApply) {
+      const adv = { ...updatedPlayers[pid].adventureArea };
+      for (const lane of ['left', 'center', 'right'] as const) {
+        const slot = adv[lane];
+        if (
+          slot.character &&
+          matchesFilter(slot.character, parsed.requiredNameFilter) &&
+          deck.length > 0
+        ) {
+          const presentCard = deck.shift()!;
+          adv[lane] = {
+            ...slot,
+            presents: [...slot.presents, presentCard],
+            hadPresent: true,
+          };
+        }
       }
+      updatedPlayers[pid] = {
+        ...updatedPlayers[pid],
+        adventureArea: adv,
+      };
     }
 
-    const next = {
+    updatedPlayers[playerId] = {
+      ...updatedPlayers[playerId],
+      mainDeck: deck,
+    };
+
+    const next: KayouGameState = {
       ...state,
-      players: {
-        ...state.players,
-        [playerId]: {
-          ...player,
-          mainDeck: deck,
-          adventureArea: adv,
-        },
-      },
+      players: updatedPlayers,
     };
     return appendActionLog(
       next,
@@ -1496,16 +1727,52 @@ function executeParsedImmediateEffect(
     );
   }
 
+  if (parsed.kind === 'UNWRAP_PRESENT' && parsed.isSelfOnly && sourceLane) {
+    const slot = player.adventureArea[sourceLane];
+    if (!slot.character || slot.presents.length === 0) return state;
+
+    const unwrappedCard = slot.presents[0];
+    const remainingPresents = slot.presents.slice(1);
+
+    let next: KayouGameState = {
+      ...state,
+      players: {
+        ...state.players,
+        [playerId]: {
+          ...player,
+          retirement: [...player.retirement, unwrappedCard],
+          adventureArea: {
+            ...player.adventureArea,
+            [sourceLane]: {
+              ...slot,
+              presents: remainingPresents,
+            },
+          },
+        },
+      },
+    };
+    next = appendActionLog(
+      next,
+      player.displayName,
+      `${slot.character.name} unwrapped 1 Present!`,
+      'EFFECT',
+      sourceCard.name
+    );
+    return triggerOnPresentUnwrapped(next, playerId, sourceLane);
+  }
+
   if (parsed.kind === 'GLOBAL_BUFF_FRIENDLY') {
     const scale = /for\s+each/i.test(sourceCard.effectText || '')
       ? evaluateScalingMultiplier(sourceCard.effectText || '', player, rival)
       : 1;
     const boost = Math.max(0, parsed.amount * scale);
     const adv = player.adventureArea;
-    const applyBuff = (slot: AdventureSlot): AdventureSlot =>
-      slot.character && matchesFilter(slot.character, parsed.requiredNameFilter)
-        ? { ...slot, inspoBoost: slot.inspoBoost + boost }
-        : slot;
+    const applyBuff = (slot: AdventureSlot): AdventureSlot => {
+      if (!slot.character) return slot;
+      if (parsed.requireHadTreat && !slot.hadTreat) return slot;
+      if (!matchesFilter(slot.character, parsed.requiredNameFilter)) return slot;
+      return { ...slot, inspoBoost: slot.inspoBoost + boost };
+    };
 
     let next = {
       ...state,
@@ -1631,7 +1898,7 @@ function scheduleDelayedTrigger(
     workingState,
     ownerId,
     'DELAYED_TRIGGER',
-    `${sourceCard.name} â€” Trigger Queued!`,
+    `${sourceCard.name} — Trigger Queued!`,
     fullDesc,
     sourceCard,
     sourceLane,
@@ -1749,7 +2016,7 @@ function resolveSingleTriggeredClause(
     const skipped = appendActionLog(
       state,
       actorName,
-      `*EFFECT* ${triggerType} (${card.name} â€¢ ${card.id}): condition not met (${condMatch[1]}).`,
+      `*EFFECT* ${triggerType} (${card.name} • ${card.id}): condition not met (${condMatch[1]}).`,
       'EFFECT',
       card.name
     );
@@ -1789,7 +2056,7 @@ function resolveSingleTriggeredClause(
     workingState,
     playerId,
     'TRIGGER_KEYWORD',
-    `${card.name} â€” ${triggerType.toUpperCase()}!`,
+    `${card.name} — ${triggerType.toUpperCase()}!`,
     subText,
     card,
     lane,
@@ -1830,7 +2097,7 @@ function resolveSingleTriggeredClause(
       workingState = appendActionLog(
         workingState,
         actorName,
-        `revealed top ${revealedCount} cards via ${card.name} (${card.id}) â€” no matching card found; moved revealed cards to Retirement Area.`,
+        `revealed top ${revealedCount} cards via ${card.name} (${card.id}) — no matching card found; moved revealed cards to Retirement Area.`,
         'EFFECT',
         card.name
       );
@@ -1878,7 +2145,7 @@ function resolveSingleTriggeredClause(
     workingState = appendActionLog(
       workingState,
       actorName,
-      `*EFFECT* ${triggerType} (${card.name} â€¢ ${card.id}): Main Deck is empty; no cards to reveal.`,
+      `*EFFECT* ${triggerType} (${card.name} • ${card.id}): Main Deck is empty; no cards to reveal.`,
       'EFFECT',
       card.name
     );
@@ -1938,7 +2205,7 @@ function resolveSingleTriggeredClause(
     workingState = appendActionLog(
       workingState,
       actorName,
-      `*EFFECT* ${triggerType} (${card.name} â€¢ ${card.id}): no valid target available (${subText}).`,
+      `*EFFECT* ${triggerType} (${card.name} • ${card.id}): no valid target available (${subText}).`,
       'EFFECT',
       card.name
     );
@@ -2075,6 +2342,14 @@ function retireCharacterWithFarewell(
   const retiringItems = [...slot.items];
   const retiringPresents = [...slot.presents];
 
+  // BP04-CR09 Pinkie Pie: "Farewell: Move 1 「Present」 this Character has to another Character in your Adventure Area, that Character gets +1 Inspiration until the end of turn."
+  const farewellMovePresent =
+    retiringPresents.length > 0 &&
+    /Farewell\s*:\s*Move\s+1\s+[｢\[「]?Present[｣\]」]?\s+this\s+Character\s+has\s+to\s+another\s+Character/i.test(
+      sanitizeCardText(retiringChar.effectText)
+    );
+  const transferPresent = farewellMovePresent ? retiringPresents.shift()! : null;
+
   let workingState: KayouGameState = {
     ...state,
     players: {
@@ -2090,6 +2365,53 @@ function retireCharacterWithFarewell(
     },
   };
 
+  if (transferPresent) {
+    const recipientLane = (['left', 'center', 'right'] as LaneKey[]).find(
+      (l) => l !== lane && workingState.players[playerId].adventureArea[l].character !== null
+    );
+    if (recipientLane) {
+      const pAfter = workingState.players[playerId];
+      const recSlot = pAfter.adventureArea[recipientLane];
+      workingState = {
+        ...workingState,
+        players: {
+          ...workingState.players,
+          [playerId]: {
+            ...pAfter,
+            adventureArea: {
+              ...pAfter.adventureArea,
+              [recipientLane]: {
+                ...recSlot,
+                presents: [...recSlot.presents, transferPresent],
+                hadPresent: true,
+                inspoBoost: recSlot.inspoBoost + 1,
+              },
+            },
+          },
+        },
+      };
+      workingState = appendActionLog(
+        workingState,
+        pAfter.displayName,
+        `${retiringChar.name}'s Farewell moved 1 Present to ${recSlot.character?.name} (+1 Inspiration)!`,
+        'EFFECT',
+        retiringChar.name
+      );
+    } else {
+      const pAfter = workingState.players[playerId];
+      workingState = {
+        ...workingState,
+        players: {
+          ...workingState.players,
+          [playerId]: {
+            ...pAfter,
+            retirement: [...pAfter.retirement, transferPresent],
+          },
+        },
+      };
+    }
+  }
+
   workingState = triggerCardFlight(workingState, playerId, 'RETIRE', 1, retiringChar.name);
   workingState = appendActionLog(
     workingState,
@@ -2099,14 +2421,16 @@ function retireCharacterWithFarewell(
     retiringChar.name
   );
 
-  workingState = executeAppearOrFarewellEffect(
-    workingState,
-    playerId,
-    retiringChar,
-    lane,
-    'Farewell',
-    deferToQueue
-  );
+  if (!transferPresent) {
+    workingState = executeAppearOrFarewellEffect(
+      workingState,
+      playerId,
+      retiringChar,
+      lane,
+      'Farewell',
+      deferToQueue
+    );
+  }
   return workingState;
 }
 
@@ -2216,6 +2540,9 @@ export function playCardFromHand(
       'PLAY!'
     );
 
+    // Check board watchers (e.g. BP04-CR02 Fluttershy placing a Present on newly played Characters)
+    workingState = triggerBoardPlayWatchers(workingState, playerId, 'DEPLOYED_CHARACTER', lane);
+
     if (!/Appear\s*:/i.test(sanitizeCardText(card.effectText))) {
       workingState = appendDebugTrace(workingState, {
         actor: player.displayName,
@@ -2283,6 +2610,9 @@ export function playCardFromHand(
       `I adorn ${currentSlot.character.name} with ${card.name}!`,
       'INFO'
     );
+
+    // Check board watchers (e.g. BP04-CR03 Pinkie Pie placing a Present when adorning an Item)
+    nextState = triggerBoardPlayWatchers(nextState, playerId, 'ADORNED_ITEM', lane);
 
     nextState = appendDebugTrace(nextState, {
       actor: player.displayName,
@@ -2537,7 +2867,7 @@ export function resolveHandChoice(
     workingState = appendActionLog(
       workingState,
       player.displayName,
-      `looked at top card (${topCard?.name} â€¢ ${topCard?.id}) via ${choice.sourceCard.name} and placed it on the ${destLabel} of Main Deck.`,
+      `looked at top card (${topCard?.name} • ${topCard?.id}) via ${choice.sourceCard.name} and placed it on the ${destLabel} of Main Deck.`,
       'EFFECT',
       choice.sourceCard.name
     );
@@ -2570,6 +2900,37 @@ export function resolveHandChoice(
       'EFFECT',
       choice.sourceCard.name
     );
+
+    // BP04-CR04 Applejack: "Adventure: Whenever you untap a Scene card due to a card's effect, this Character gets +1 Inspiration until the end of turn."
+    if (untappedNames.length > 0) {
+      for (const l of ['left', 'center', 'right'] as const) {
+        const slot = workingState.players[actingPlayerId].adventureArea[l];
+        if (
+          slot.character &&
+          /whenever\s+you\s+untap\s+a\s+scene\s+card\s+due\s+to\s+a\s+card'?s\s+effect/i.test(
+            sanitizeCardText(slot.character.effectText)
+          )
+        ) {
+          const pNow = workingState.players[actingPlayerId];
+          workingState = {
+            ...workingState,
+            players: {
+              ...workingState.players,
+              [actingPlayerId]: {
+                ...pNow,
+                adventureArea: {
+                  ...pNow.adventureArea,
+                  [l]: {
+                    ...pNow.adventureArea[l],
+                    inspoBoost: pNow.adventureArea[l].inspoBoost + untappedNames.length,
+                  },
+                },
+              },
+            },
+          };
+        }
+      }
+    }
   } else if (
     choice.choiceType === 'DISCARD_FROM_HAND' ||
     choice.choiceType === 'DISCARD_THEN_DRAW' ||
@@ -2757,7 +3118,7 @@ export function resolveTargetSelection(
             ...pending,
             playerId: actingPlayerId,
             selectedFromLane: targetLane,
-            promptText: `${pending.sourceCard.name}: Select ã€Œ${pending.secondaryNameFilter}ã€ to grant +${pending.value} Inspiration (2 of 2):`,
+            promptText: `${pending.sourceCard.name}: Select 「${pending.secondaryNameFilter}」 to grant +${pending.value} Inspiration (2 of 2):`,
             validTargets: secondTargets,
           },
         };
@@ -3048,6 +3409,26 @@ export function resolveTargetSelection(
       pending.sourceCard.name
     );
     next = triggerOnTreatChanged(next, targetPlayerId, targetLane, 'PLACED');
+
+    const extraNeeded = pending.remainingTargetSelections || 0;
+    if (extraNeeded > 0) {
+      const remainingTargets = pending.validTargets.filter(
+        (t) => !(t.owner === targetOwner && t.lane === targetLane)
+      );
+      if (remainingTargets.length > 0) {
+        return {
+          ...next,
+          phase: 'PENDING_TARGET',
+          pendingTarget: {
+            ...pending,
+            remainingTargetSelections: extraNeeded - 1,
+            promptText: `Treat for you! (${pending.sourceCard.name}) Select next Character to receive ${pending.value} Treat:`,
+            validTargets: remainingTargets,
+          },
+        };
+      }
+    }
+
     return finishAndResume(next);
   }
 
@@ -3101,6 +3482,26 @@ export function resolveTargetSelection(
       'EFFECT',
       pending.sourceCard.name
     );
+
+    const extraNeeded = pending.remainingTargetSelections || 0;
+    if (extraNeeded > 0) {
+      const remainingTargets = pending.validTargets.filter(
+        (t) => !(t.owner === targetOwner && t.lane === targetLane)
+      );
+      if (remainingTargets.length > 0 && next.players[actingPlayerId].mainDeck.length > 0) {
+        return {
+          ...next,
+          phase: 'PENDING_TARGET',
+          pendingTarget: {
+            ...pending,
+            remainingTargetSelections: extraNeeded - 1,
+            promptText: `Deliver Present (${pending.sourceCard.name}): Select next Character to receive a Present:`,
+            validTargets: remainingTargets,
+          },
+        };
+      }
+    }
+
     return finishAndResume(next);
   }
 
@@ -3142,7 +3543,7 @@ export function resolveTargetSelection(
       pending.sourceCard.name
     );
 
-    updatedState = triggerOnPresentUnwrapped(updatedState, targetPlayerId);
+    updatedState = triggerOnPresentUnwrapped(updatedState, targetPlayerId, targetLane);
     return finishAndResume(updatedState);
   }
 
@@ -3217,7 +3618,7 @@ export function activateCharacterAdventureAbility(
 
   const player = state.players[playerId];
   const slot = player.adventureArea[lane];
-  if (!slot.character || slot.isExhausted) return state;
+  if (!slot.character) return state;
 
   const charText = sanitizeCardText(slot.character.effectText);
   let sourceCard = slot.character;
@@ -3234,8 +3635,35 @@ export function activateCharacterAdventureAbility(
   }
 
   if (!advClause || isReactiveAdventureClause(advClause)) return state;
+
+  // Check if activation requires tapping the Character (some [Treat for me] abilities don't require Tap!)
+  const requiresTap = /Adventure\s*:\s*Tap/i.test(advClause);
+  if (requiresTap && slot.isExhausted) return state;
+
+  // Check if activation requires removing 1 Treat from this Character ([Treat for me] cost)
+  const requiresRemoveSelfTreat = /Remove\s+the\s+[｢\[「]?Treat[｣\]」]?\s+on\s+this\s+Character\s*:/i.test(
+    advClause
+  );
+  if (requiresRemoveSelfTreat && slot.treats <= 0) return state;
+
+  // Check if activation requires tapping 1 Scene (BP04-CR04 Applejack)
+  const requiresTapScene = /Adventure\s*:\s*Tap\s+1\s+Scene\s*:/i.test(advClause);
+  const readySceneIdx = requiresTapScene
+    ? player.sceneArea.findIndex((sc) => !sc.isExhausted)
+    : -1;
+  if (requiresTapScene && readySceneIdx === -1) return state;
+
+  // Check if activation requires discarding 1 card as cost (BP04-CR08 Fluttershy)
+  const requiresDiscardCost = /Adventure\s*:\s*Tap,\s*discard\s+1\s+card\s*:/i.test(advClause);
+  if (requiresDiscardCost && player.hand.length === 0) return state;
+
   const parsed = parseEffectClause(advClause);
   if (!parsed || parsed.kind === 'NONE_PASSIVE') return state;
+
+  const nextScenes =
+    requiresTapScene && readySceneIdx !== -1
+      ? player.sceneArea.map((sc, idx) => (idx === readySceneIdx ? { ...sc, isExhausted: true } : sc))
+      : player.sceneArea;
 
   let workingState: KayouGameState = {
     ...state,
@@ -3243,16 +3671,22 @@ export function activateCharacterAdventureAbility(
       ...state.players,
       [playerId]: {
         ...player,
+        sceneArea: nextScenes,
         adventureArea: {
           ...player.adventureArea,
           [lane]: {
             ...slot,
-            isExhausted: true,
+            isExhausted: requiresTap ? true : slot.isExhausted,
+            treats: requiresRemoveSelfTreat ? Math.max(0, slot.treats - 1) : slot.treats,
           },
         },
       },
     },
   };
+
+  if (requiresRemoveSelfTreat) {
+    workingState = triggerOnTreatChanged(workingState, playerId, lane, 'REMOVED');
+  }
 
   workingState = appendActionLog(
     workingState,
@@ -3261,6 +3695,24 @@ export function activateCharacterAdventureAbility(
     'EFFECT',
     sourceCard.name
   );
+
+  if (requiresDiscardCost) {
+    workingState = enqueueEffectItem(workingState, {
+      ownerId: playerId,
+      sourceCard,
+      sourceLane: lane,
+      triggerType: 'Adventure',
+      effectClause: advClause.replace(/^Adventure\s*:\s*Tap,\s*discard\s+1\s+card\s*:\s*/i, ''),
+    });
+    return resolveSingleTriggeredClause(
+      workingState,
+      playerId,
+      sourceCard,
+      lane,
+      'Adventure',
+      'Discard 1 card from your hand.'
+    );
+  }
 
   const clauses = splitCompoundClauses(advClause);
   for (let i = 1; i < clauses.length; i++) {
@@ -3344,6 +3796,9 @@ export function canSceneInspireCharacter(
   scene: SceneCardInPlay,
   targetCharacter: CardDefinition | null
 ): { eligible: boolean; boostAmount: number; reason?: string } {
+  if (scene.isExhausted) {
+    return { eligible: false, boostAmount: 0, reason: 'Already exhausted' };
+  }
   if (scene.isLockedFaceDown) {
     return { eligible: false, boostAmount: 0, reason: 'First-Turn Locked Scene' };
   }
@@ -3377,13 +3832,13 @@ export function canSceneInspireCharacter(
 
   const actualCharName = String(targetCharacter.name || '').toLowerCase();
 
-  const charBracketMatch = text.match(/[ï½¢\[ã€Œ]([^ï½£\]ã€]+)[ï½£\]ã€]/);
+  const charBracketMatch = text.match(/[｢\[「]([^｣\]」]+)[｣\]」]/);
   if (charBracketMatch) {
     if (!matchesCardKeywordExact(targetCharacter, charBracketMatch[1])) {
       return {
         eligible: false,
         boostAmount: 0,
-        reason: `Only boosts ã€Œ${charBracketMatch[1].trim()}ã€`,
+        reason: `Only boosts 「${charBracketMatch[1].trim()}」`,
       };
     }
   } else {
@@ -3420,6 +3875,13 @@ export function canSceneInspireCharacter(
   return { eligible: true, boostAmount };
 }
 
+function countEligibleBoostScenes(player: PlayerState, targetCharacter: CardDefinition | null): number {
+  if (!targetCharacter) return 0;
+  return player.sceneArea.filter(
+    (sc) => !sc.isExhausted && canSceneInspireCharacter(sc, targetCharacter).eligible
+  ).length;
+}
+
 export function startContactPhase(state: KayouGameState, playerId: '0' | '1'): KayouGameState {
   if (state.phase !== 'MAIN_PHASE' || state.turnPlayerId !== playerId) return state;
   const attacker = state.players[playerId];
@@ -3442,7 +3904,7 @@ export function startContactPhase(state: KayouGameState, playerId: '0' | '1'): K
   let loggedState = appendActionLog(
     state,
     attacker.displayName,
-    `entered Contact Phase (Left â†’ Right): ${activeAttackLanes.map((l) => l.toUpperCase()).join(' â†’ ')}.`,
+    `entered Contact Phase (Left → Right): ${activeAttackLanes.map((l) => l.toUpperCase()).join(' → ')}.`,
     'CLASH'
   );
 
@@ -3475,6 +3937,9 @@ function advanceToNextAttackLane(
 
     if (defSlot.character) {
       const defTotal = calculateLanePowerBreakdown(state, defenderId, lane).totalPower;
+      const attackerEligibleBoostScenes = countEligibleBoostScenes(attacker, atkSlot.character);
+      const defenderEligibleBoostScenes = countEligibleBoostScenes(defender, defSlot.character);
+
       return {
         ...state,
         phase: 'CONTACT_INSPIRE',
@@ -3483,6 +3948,10 @@ function advanceToNextAttackLane(
           laneQueue: remaining,
           promptPlayerId: attackerId,
           consecutivePasses: 0,
+          attackerBoostUsed: false,
+          defenderBoostUsed: false,
+          attackerEligibleBoostScenes,
+          defenderEligibleBoostScenes,
           attackerPower: atkTotal,
           defenderPower: defTotal,
         },
@@ -3497,6 +3966,10 @@ function advanceToNextAttackLane(
         laneQueue: remaining,
         promptPlayerId: attackerId,
         consecutivePasses: 0,
+        attackerBoostUsed: false,
+        defenderBoostUsed: false,
+        attackerEligibleBoostScenes: 0,
+        defenderEligibleBoostScenes: 0,
         attackerPower: atkTotal,
         defenderPower: 0,
       },
@@ -3513,90 +3986,8 @@ function advanceToNextAttackLane(
   );
 }
 
-export function inspireInContact(
-  state: KayouGameState,
-  playerId: '0' | '1',
-  sceneIndex: number
-): KayouGameState {
-  if (state.phase !== 'CONTACT_INSPIRE' || !state.contactState) return state;
-  if (state.contactState.promptPlayerId !== playerId) return state;
-
-  const player = state.players[playerId];
-  const sceneItem = player.sceneArea[sceneIndex];
-  const lane = state.contactState.activeLane;
-  const currentSlot = player.adventureArea[lane];
-
-  if (!sceneItem) return state;
-  const check = canSceneInspireCharacter(sceneItem, currentSlot.character);
-  if (!check.eligible) return state;
-
-  const updatedSceneArea = player.sceneArea.map((s, idx) =>
-    idx === sceneIndex ? { ...s, isFaceUp: false } : s
-  );
-
-  const updatedSlot = {
-    ...currentSlot,
-    inspoBoost: currentSlot.inspoBoost + check.boostAmount,
-  };
-
-  let updatedState: KayouGameState = {
-    ...state,
-    players: {
-      ...state.players,
-      [playerId]: {
-        ...player,
-        sceneArea: updatedSceneArea,
-        adventureArea: {
-          ...player.adventureArea,
-          [lane]: updatedSlot,
-        },
-      },
-    },
-  };
-
-  updatedState = appendActionLog(
-    updatedState,
-    player.displayName,
-    `used Inspiration Boost (${sceneItem.card.name} â€¢ ${sceneItem.card.id}) for +${check.boostAmount} Inspiration in ${lane.toUpperCase()} lane.`,
-    'CLASH',
-    sceneItem.card.name
-  );
-
-  const attackerId = state.turnPlayerId;
-  const defenderId: '0' | '1' = attackerId === '0' ? '1' : '0';
-
-  return {
-    ...updatedState,
-    contactState: {
-      ...state.contactState,
-      promptPlayerId: playerId,
-      consecutivePasses: 0,
-      attackerPower: calculateLanePowerBreakdown(updatedState, attackerId, lane).totalPower,
-      defenderPower: calculateLanePowerBreakdown(updatedState, defenderId, lane).totalPower,
-    },
-  };
-}
-
-export function passInspireInContact(
-  state: KayouGameState,
-  playerId: '0' | '1'
-): KayouGameState {
-  if (state.phase !== 'CONTACT_INSPIRE' || !state.contactState) return state;
-  if (state.contactState.promptPlayerId !== playerId) return state;
-
-  const newPasses = state.contactState.consecutivePasses + 1;
-  const nextPrompt: '0' | '1' = playerId === '0' ? '1' : '0';
-
-  if (newPasses < 2) {
-    return {
-      ...state,
-      contactState: {
-        ...state.contactState,
-        promptPlayerId: nextPrompt,
-        consecutivePasses: newPasses,
-      },
-    };
-  }
+function finalizeContactLaneResolution(state: KayouGameState): KayouGameState {
+  if (!state.contactState) return state;
 
   const attackerId = state.turnPlayerId;
   const defenderId: '0' | '1' = attackerId === '0' ? '1' : '0';
@@ -3633,7 +4024,7 @@ export function passInspireInContact(
   let workingState = appendActionLog(
     state,
     atkPlayer.displayName,
-    `${lane.toUpperCase()} Lane Contact: ${atkSlot.character.name} (${atkPower}) vs ${defSlot.character.name} (${defPower}) â†’ ${outcome.replace('_', ' ')}!`,
+    `${lane.toUpperCase()} Lane Contact: ${atkSlot.character.name} (${atkPower}) vs ${defSlot.character.name} (${defPower}) → ${outcome.replace('_', ' ')}!`,
     'CLASH'
   );
 
@@ -3674,6 +4065,119 @@ export function passInspireInContact(
     pendingLaneQueueAfterReveal: remainingQueue,
     lastClashEvent: clashEvent,
   };
+}
+
+export function inspireInContact(
+  state: KayouGameState,
+  playerId: '0' | '1',
+  sceneIndex: number
+): KayouGameState {
+  if (state.phase !== 'CONTACT_INSPIRE' || !state.contactState) return state;
+  if (state.contactState.promptPlayerId !== playerId) return state;
+
+  const attackerId = state.turnPlayerId;
+  const defenderId: '0' | '1' = attackerId === '0' ? '1' : '0';
+  const isAttacker = playerId === attackerId;
+
+  if (isAttacker && state.contactState.attackerBoostUsed) return state;
+  if (!isAttacker && state.contactState.defenderBoostUsed) return state;
+
+  const player = state.players[playerId];
+  const sceneItem = player.sceneArea[sceneIndex];
+  const lane = state.contactState.activeLane;
+  const currentSlot = player.adventureArea[lane];
+
+  if (!sceneItem || sceneItem.isExhausted) return state;
+  const check = canSceneInspireCharacter(sceneItem, currentSlot.character);
+  if (!check.eligible) return state;
+
+  const updatedSceneArea = player.sceneArea.map((s, idx) =>
+    idx === sceneIndex ? { ...s, isFaceUp: false, isExhausted: true } : s
+  );
+
+  const updatedSlot = {
+    ...currentSlot,
+    inspoBoost: currentSlot.inspoBoost + check.boostAmount,
+  };
+
+  let updatedState: KayouGameState = {
+    ...state,
+    players: {
+      ...state.players,
+      [playerId]: {
+        ...player,
+        sceneArea: updatedSceneArea,
+        adventureArea: {
+          ...player.adventureArea,
+          [lane]: updatedSlot,
+        },
+      },
+    },
+  };
+
+  updatedState = appendActionLog(
+    updatedState,
+    player.displayName,
+    `used their single Inspiration Boost (${sceneItem.card.name} • ${sceneItem.card.id}) for +${check.boostAmount} Inspiration in ${lane.toUpperCase()} lane.`,
+    'CLASH',
+    sceneItem.card.name
+  );
+
+  const nextAttacker = updatedState.players[attackerId];
+  const nextDefender = updatedState.players[defenderId];
+  const nextContactState = {
+    ...state.contactState,
+    promptPlayerId: defenderId,
+    consecutivePasses: isAttacker ? 0 : 2,
+    attackerBoostUsed: isAttacker ? true : state.contactState.attackerBoostUsed,
+    defenderBoostUsed: !isAttacker ? true : state.contactState.defenderBoostUsed,
+    attackerEligibleBoostScenes: countEligibleBoostScenes(
+      nextAttacker,
+      nextAttacker.adventureArea[lane].character
+    ),
+    defenderEligibleBoostScenes: countEligibleBoostScenes(
+      nextDefender,
+      nextDefender.adventureArea[lane].character
+    ),
+    attackerPower: calculateLanePowerBreakdown(updatedState, attackerId, lane).totalPower,
+    defenderPower: calculateLanePowerBreakdown(updatedState, defenderId, lane).totalPower,
+  };
+
+  updatedState = {
+    ...updatedState,
+    contactState: nextContactState,
+  };
+
+  if (isAttacker) {
+    return updatedState;
+  }
+
+  return finalizeContactLaneResolution(updatedState);
+}
+
+export function passInspireInContact(
+  state: KayouGameState,
+  playerId: '0' | '1'
+): KayouGameState {
+  if (state.phase !== 'CONTACT_INSPIRE' || !state.contactState) return state;
+  if (state.contactState.promptPlayerId !== playerId) return state;
+
+  const attackerId = state.turnPlayerId;
+  const defenderId: '0' | '1' = attackerId === '0' ? '1' : '0';
+  const isAttacker = playerId === attackerId;
+
+  if (isAttacker) {
+    return {
+      ...state,
+      contactState: {
+        ...state.contactState,
+        promptPlayerId: defenderId,
+        consecutivePasses: 1,
+      },
+    };
+  }
+
+  return finalizeContactLaneResolution(state);
 }
 
 export function acknowledgeClashAnimation(
@@ -3781,7 +4285,7 @@ function executePrePlanEffect(
     workingState = appendActionLog(
       workingState,
       workingState.players[defenderId].displayName,
-      `${effectSummary} (${revealedCard.name} â€¢ ${revealedCard.id} moved to Retirement Area)`,
+      `${effectSummary} (${revealedCard.name} • ${revealedCard.id} moved to Retirement Area)`,
       'EFFECT',
       revealedCard.name
     );
@@ -3984,7 +4488,7 @@ export function resolveBreakthroughChoice(
     baseStateWithPlan = appendActionLog(
       baseStateWithPlan,
       attacker.displayName,
-      `intervened on ${defender.displayName}'s Story Stage ${targetStage.stage} Plan (${revealedCard.name} â€¢ ${revealedCard.id})!`,
+      `intervened on ${defender.displayName}'s Story Stage ${targetStage.stage} Plan (${revealedCard.name} • ${revealedCard.id})!`,
       'STORY',
       revealedCard.name
     );

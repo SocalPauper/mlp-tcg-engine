@@ -215,6 +215,10 @@ export interface LiveGameState {
     laneQueue: ('left' | 'center' | 'right')[];
     promptPlayerId: '0' | '1';
     consecutivePasses: number;
+    attackerBoostUsed: boolean;
+    defenderBoostUsed: boolean;
+    attackerEligibleBoostScenes: number;
+    defenderEligibleBoostScenes: number;
     attackerPower: number;
     defenderPower: number;
   } | null;
@@ -632,6 +636,7 @@ function checkSceneInspireEligibility(
   scene: SceneCardInPlay,
   targetChar: CardDefinition | null
 ): { eligible: boolean; reason?: string } {
+  if (scene.isExhausted) return { eligible: false, reason: 'Already exhausted' };
   if (scene.isLockedFaceDown) return { eligible: false, reason: 'First-Turn Locked Scene' };
   if (!scene.isFaceUp) return { eligible: false, reason: 'Already flipped face-down' };
   if (!targetChar) return { eligible: false, reason: 'No character in active lane' };
@@ -1287,6 +1292,36 @@ export default function GameBoard({
     });
   };
 
+  const updateTraySwipeDelta = (clientY: number) => {
+    if (trayDragStartYRef.current === null || !trayDragTargetRef.current) return;
+    const deltaY = clientY - trayDragStartYRef.current;
+    const target = trayDragTargetRef.current;
+
+    if (target === 'TOP_OPP') {
+      if (openMobileDrawer !== 'TOP_OPP' && deltaY > 22) {
+        setMobileMenuOpen(false);
+        setOpenRetireSide('NONE');
+        setOpenMobileDrawer('TOP_OPP');
+        trayDragStartYRef.current = clientY;
+      } else if (openMobileDrawer === 'TOP_OPP' && deltaY < -22) {
+        setOpenMobileDrawer('NONE');
+        trayDragStartYRef.current = null;
+        trayDragTargetRef.current = null;
+      }
+    } else if (target === 'BOTTOM_SELF') {
+      if (openMobileDrawer !== 'BOTTOM_SELF' && deltaY < -22) {
+        setMobileMenuOpen(false);
+        setOpenRetireSide('NONE');
+        setOpenMobileDrawer('BOTTOM_SELF');
+        trayDragStartYRef.current = clientY;
+      } else if (openMobileDrawer === 'BOTTOM_SELF' && deltaY > 22) {
+        setOpenMobileDrawer('NONE');
+        trayDragStartYRef.current = null;
+        trayDragTargetRef.current = null;
+      }
+    }
+  };
+
   const handleTrayPointerDown = (
     e: React.PointerEvent,
     tray: 'TOP_OPP' | 'BOTTOM_SELF'
@@ -1296,33 +1331,7 @@ export default function GameBoard({
   };
 
   const handleTrayPointerMove = (e: React.PointerEvent) => {
-    if (trayDragStartYRef.current === null || !trayDragTargetRef.current) return;
-    const deltaY = e.clientY - trayDragStartYRef.current;
-    const target = trayDragTargetRef.current;
-
-    if (target === 'TOP_OPP') {
-      if (openMobileDrawer !== 'TOP_OPP' && deltaY > 24) {
-        setMobileMenuOpen(false);
-        setOpenRetireSide('NONE');
-        setOpenMobileDrawer('TOP_OPP');
-        trayDragStartYRef.current = e.clientY;
-      } else if (openMobileDrawer === 'TOP_OPP' && deltaY < -24) {
-        setOpenMobileDrawer('NONE');
-        trayDragStartYRef.current = null;
-        trayDragTargetRef.current = null;
-      }
-    } else if (target === 'BOTTOM_SELF') {
-      if (openMobileDrawer !== 'BOTTOM_SELF' && deltaY < -24) {
-        setMobileMenuOpen(false);
-        setOpenRetireSide('NONE');
-        setOpenMobileDrawer('BOTTOM_SELF');
-        trayDragStartYRef.current = e.clientY;
-      } else if (openMobileDrawer === 'BOTTOM_SELF' && deltaY > 24) {
-        setOpenMobileDrawer('NONE');
-        trayDragStartYRef.current = null;
-        trayDragTargetRef.current = null;
-      }
-    }
+    updateTraySwipeDelta(e.clientY);
   };
 
   const handleTrayPointerUp = () => {
@@ -1330,10 +1339,31 @@ export default function GameBoard({
     trayDragTargetRef.current = null;
   };
 
+  const handleTrayTouchStart = (
+    e: React.TouchEvent,
+    tray: 'TOP_OPP' | 'BOTTOM_SELF'
+  ) => {
+    if (e.touches.length > 0) {
+      trayDragStartYRef.current = e.touches[0].clientY;
+      trayDragTargetRef.current = tray;
+    }
+  };
+
+  const handleTrayTouchMove = (e: React.TouchEvent) => {
+    if (e.touches.length > 0) {
+      updateTraySwipeDelta(e.touches[0].clientY);
+    }
+  };
+
   const showInspireModalForMe =
     !isSpectator &&
     gameState.phase === 'CONTACT_INSPIRE' &&
     gameState.contactState?.promptPlayerId === mySeat;
+
+  const showInspireWaitingForOpp =
+    !isSpectator &&
+    gameState.phase === 'CONTACT_INSPIRE' &&
+    gameState.contactState?.promptPlayerId === oppSeat;
 
   const showHandChoiceModalForMe =
     !isSpectator &&
@@ -1347,6 +1377,16 @@ export default function GameBoard({
   const myCharacterInClashLane = activeClashLaneForModal
     ? me.adventureArea[activeClashLaneForModal].character
     : null;
+  const oppCharacterInClashLane = activeClashLaneForModal
+    ? opp.adventureArea[activeClashLaneForModal].character
+    : null;
+
+  const myOpenEligibleBoostScenes = me.sceneArea.filter(
+    (sc) => !sc.isExhausted && checkSceneInspireEligibility(sc, myCharacterInClashLane).eligible
+  ).length;
+  const oppOpenEligibleBoostScenes = opp.sceneArea.filter(
+    (sc) => !sc.isExhausted && checkSceneInspireEligibility(sc, oppCharacterInClashLane).eligible
+  ).length;
 
   const formatTimer = (sec: number) => {
     const m = Math.floor(sec / 60);
@@ -2077,6 +2117,20 @@ export default function GameBoard({
   const delayedTriggers = gameState.delayedTriggers || [];
   const myReward = !isSpectator ? gameState.rewardSummary?.[mySeat] : undefined;
 
+  const isAttackerInContact = gameState.turnPlayerId === mySeat;
+  const myEligibleBoostCount =
+    gameState.contactState
+      ? isAttackerInContact
+        ? gameState.contactState.attackerEligibleBoostScenes ?? myOpenEligibleBoostScenes
+        : gameState.contactState.defenderEligibleBoostScenes ?? myOpenEligibleBoostScenes
+      : myOpenEligibleBoostScenes;
+  const oppEligibleBoostCount =
+    gameState.contactState
+      ? isAttackerInContact
+        ? gameState.contactState.defenderEligibleBoostScenes ?? oppOpenEligibleBoostScenes
+        : gameState.contactState.attackerEligibleBoostScenes ?? oppOpenEligibleBoostScenes
+      : oppOpenEligibleBoostScenes;
+
   return (
     <div
       className={`kayou-playmat-wrapper ${
@@ -2463,13 +2517,40 @@ export default function GameBoard({
         <div className="inspector-backdrop">
           <div className="inspire-popup-modal">
             <h3 style={{ margin: 0, color: '#fde047', fontSize: '19px', textAlign: 'center' }}>
-              ✨ Inspiration Boost Step — {gameState.contactState.activeLane.toUpperCase()} Lane Contact
+              ✨ Single Inspiration Boost — {gameState.contactState.activeLane.toUpperCase()} Lane Contact
             </h3>
+            <div style={{ fontSize: '12.5px', color: '#93c5fd', fontWeight: 800, textAlign: 'center' }}>
+              {isAttackerInContact
+                ? 'Step 1 of 2 (Attacker): You may boost ONCE before Defender responds'
+                : 'Step 2 of 2 (Defender): You may boost ONCE before Contact resolves'}
+            </div>
             <div style={{ fontSize: '13px', color: '#fbcfe8', textAlign: 'center' }}>
               Active Character: <strong>{myCharacterInClashLane?.name || 'None'}</strong>
               <br />
               Current Inspiration: <strong>⚡ {gameState.contactState.attackerPower}</strong> (Attacker) vs{' '}
               <strong>⚡ {gameState.contactState.defenderPower}</strong> (Defender)
+            </div>
+
+            <div
+              style={{
+                display: 'flex',
+                gap: '10px',
+                flexWrap: 'wrap',
+                justifyContent: 'center',
+                background: 'rgba(15, 7, 26, 0.55)',
+                border: '1.5px solid rgba(253, 224, 71, 0.35)',
+                borderRadius: '12px',
+                padding: '6px 12px',
+                fontSize: '12px',
+                fontWeight: 800,
+              }}
+            >
+              <span style={{ color: '#6ee7b7' }}>
+                ✨ Your Open Boost Scenes: <strong>{myEligibleBoostCount}</strong>
+              </span>
+              <span style={{ color: '#fda4af' }}>
+                👑 Rival Open Boost Scenes: <strong>{oppEligibleBoostCount}</strong>
+              </span>
             </div>
 
             <div className="inspire-scenes-grid">
@@ -2500,7 +2581,7 @@ export default function GameBoard({
                         color: eligibility.eligible ? '#fde047' : '#d1d5db',
                       }}
                     >
-                      {eligibility.eligible ? '✨ Tap for Boost!' : eligibility.reason}
+                      {eligibility.eligible ? '✨ Tap for 1x Boost!' : eligibility.reason}
                     </span>
                   </div>
                 );
@@ -2515,6 +2596,32 @@ export default function GameBoard({
               Pass Inspiration Boost ✓
             </button>
           </div>
+        </div>
+      )}
+
+      {showInspireWaitingForOpp && gameState.contactState && (
+        <div
+          style={{
+            position: 'fixed',
+            top: '54px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 8940,
+            background: 'rgba(18, 7, 34, 0.94)',
+            border: '2px solid #fde047',
+            borderRadius: '14px',
+            padding: '8px 16px',
+            color: '#fff',
+            fontSize: '12.5px',
+            fontWeight: 800,
+            textAlign: 'center',
+            boxShadow: '0 10px 28px rgba(0, 0, 0, 0.65)',
+          }}
+        >
+          ⏳ Waiting for <strong>{opp.displayName}</strong>&apos;s single boost decision (
+          <strong>{oppEligibleBoostCount}</strong> open boost scene
+          {oppEligibleBoostCount === 1 ? '' : 's'} available) • ⚡{' '}
+          {gameState.contactState.attackerPower} vs ⚡ {gameState.contactState.defenderPower}
         </div>
       )}
 
@@ -3303,9 +3410,13 @@ export default function GameBoard({
             onPointerDown={(e) => handleTrayPointerDown(e, 'TOP_OPP')}
             onPointerMove={handleTrayPointerMove}
             onPointerUp={handleTrayPointerUp}
+            onTouchStart={(e) => handleTrayTouchStart(e, 'TOP_OPP')}
+            onTouchMove={handleTrayTouchMove}
+            onTouchEnd={handleTrayPointerUp}
             onClick={() => toggleMobileTray('TOP_OPP')}
           >
-            ⌄ Rival Story &amp; Harmony ({oppOpenScenes}/{oppTotalScenes} • 📖 {opp.storyProgress}/4)
+            {openMobileDrawer === 'TOP_OPP' ? '⌃' : '⌄'} Rival Story &amp; Harmony ({oppOpenScenes}/
+            {oppTotalScenes} • 📖 {opp.storyProgress}/4)
           </button>
 
           <div
@@ -3318,6 +3429,9 @@ export default function GameBoard({
               onPointerDown={(e) => handleTrayPointerDown(e, 'TOP_OPP')}
               onPointerMove={handleTrayPointerMove}
               onPointerUp={handleTrayPointerUp}
+              onTouchStart={(e) => handleTrayTouchStart(e, 'TOP_OPP')}
+              onTouchMove={handleTrayTouchMove}
+              onTouchEnd={handleTrayPointerUp}
             >
               <div className="mobile-tray-drag-pill">⌃ Slide Up to Hide Rival Tray</div>
             </div>
@@ -3375,6 +3489,9 @@ export default function GameBoard({
               onPointerDown={(e) => handleTrayPointerDown(e, 'BOTTOM_SELF')}
               onPointerMove={handleTrayPointerMove}
               onPointerUp={handleTrayPointerUp}
+              onTouchStart={(e) => handleTrayTouchStart(e, 'BOTTOM_SELF')}
+              onTouchMove={handleTrayTouchMove}
+              onTouchEnd={handleTrayPointerUp}
             >
               <div className="mobile-tray-drag-pill">⌄ Slide Down to Hide Your Tray</div>
             </div>
@@ -3387,9 +3504,13 @@ export default function GameBoard({
             onPointerDown={(e) => handleTrayPointerDown(e, 'BOTTOM_SELF')}
             onPointerMove={handleTrayPointerMove}
             onPointerUp={handleTrayPointerUp}
+            onTouchStart={(e) => handleTrayTouchStart(e, 'BOTTOM_SELF')}
+            onTouchMove={handleTrayTouchMove}
+            onTouchEnd={handleTrayPointerUp}
             onClick={() => toggleMobileTray('BOTTOM_SELF')}
           >
-            ⌃ Your Story &amp; Harmony ({myOpenScenes}/{myTotalScenes} • 📖 {me.storyProgress}/4)
+            {openMobileDrawer === 'BOTTOM_SELF' ? '⌄' : '⌃'} Your Story &amp; Harmony ({myOpenScenes}/
+            {myTotalScenes} • 📖 {me.storyProgress}/4)
           </button>
 
           <div className="mobile-mane-header self">

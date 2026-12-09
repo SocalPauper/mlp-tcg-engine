@@ -598,7 +598,6 @@
   border-radius: 7px;
 }
 
-/* Kept inside the top of the pile so it never overlaps adjacent rows */
 .zone-caption {
   position: absolute;
   top: 2px;
@@ -732,7 +731,6 @@
   border: 1.5px dashed color-mix(in srgb, var(--ui-accent-secondary) 55%, var(--ui-border));
 }
 
-/* Generous top/bottom padding reserves space for Inspiration badge & Adventure button */
 .adventure-area-row {
   display: flex;
   justify-content: space-evenly;
@@ -1349,29 +1347,35 @@
   padding: 1px 4px;
 }
 
-/* Slide-down (Top) and Slide-up (Bottom) Semi-Transparent Trays */
+/* Slide-down (Top Rival) and Slide-up (Bottom Player) Semi-Transparent Trays */
 .mobile-tray-grip-top,
 .mobile-tray-grip-bottom {
   align-self: center;
   color: #fff;
   border: 1.5px solid var(--ui-highlight);
-  border-radius: 999px;
-  padding: 2px 14px;
+  padding: 3px 16px;
   font-family: 'Nunito', sans-serif;
   font-size: 10px;
   font-weight: 900;
   cursor: pointer;
   flex-shrink: 0;
   touch-action: none;
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.38);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
 .mobile-tray-grip-top {
-  background: color-mix(in srgb, var(--ui-accent) 78%, var(--ui-surface-bg));
+  background: color-mix(in srgb, var(--ui-accent) 82%, var(--ui-surface-bg));
+  border-radius: 4px 4px 16px 16px;
+  margin-top: -2px;
 }
 
 .mobile-tray-grip-bottom {
-  background: color-mix(in srgb, var(--ui-accent-secondary) 78%, var(--ui-surface-bg));
+  background: color-mix(in srgb, var(--ui-accent-secondary) 82%, var(--ui-surface-bg));
+  border-radius: 16px 16px 4px 4px;
+  margin-bottom: -2px;
 }
 
 .mobile-slide-tray {
@@ -1383,9 +1387,9 @@
   max-height: 54dvh;
   overflow-y: auto;
   margin: 0 auto;
-  background: color-mix(in srgb, var(--ui-panel-bg) 74%, transparent);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: color-mix(in srgb, var(--ui-panel-bg) 84%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   border: 2px solid var(--ui-highlight);
   border-radius: 18px;
   padding: 8px 10px;
@@ -1393,13 +1397,15 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.52);
-  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.58);
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
 }
 
 .mobile-slide-tray.top-slide-tray {
-  top: 62px;
-  transform: translateY(-130%);
+  top: 56px;
+  border-top-left-radius: 8px;
+  border-top-right-radius: 8px;
+  transform: translateY(-135%);
   opacity: 0;
   pointer-events: none;
 }
@@ -1412,7 +1418,9 @@
 
 .mobile-slide-tray.bottom-slide-tray {
   bottom: 108px;
-  transform: translateY(130%);
+  border-bottom-left-radius: 8px;
+  border-bottom-right-radius: 8px;
+  transform: translateY(135%);
   opacity: 0;
   pointer-events: none;
 }
@@ -1421,6 +1429,13 @@
   transform: translateY(0);
   opacity: 1;
   pointer-events: auto;
+}
+
+.mobile-drawer-focus-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
 }
 
 .mobile-tray-handle-bar {
@@ -1433,9 +1448,9 @@
 
 .mobile-tray-drag-pill {
   flex: 1;
-  height: 18px;
+  height: 20px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.16);
   display: flex;
   align-items: center;
   justify-content: center;

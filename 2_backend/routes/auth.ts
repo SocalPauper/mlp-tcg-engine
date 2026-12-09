@@ -15,6 +15,14 @@ function getAuthMeCacheKey(userId: string | number) {
   return `auth:me:${String(userId)}`;
 }
 
+async function ensureAlphaTesterColumns(clientOrPool: any) {
+  await clientOrPool.query(`
+    ALTER TABLE auth.users
+      ADD COLUMN IF NOT EXISTS is_alpha_tester BOOLEAN DEFAULT FALSE,
+      ADD COLUMN IF NOT EXISTS alpha_tester_granted_at TIMESTAMPTZ;
+  `);
+}
+
 // CURRENT SESSION ENDPOINT
 router.get('/me', authenticateToken, async (req: AuthenticatedRequest, res) => {
   try {
@@ -27,14 +35,20 @@ router.get('/me', authenticateToken, async (req: AuthenticatedRequest, res) => {
       return res.json(cached);
     }
 
+    await ensureAlphaTesterColumns(pool);
+
     const result = await pool.query(
-      'SELECT id, username, display_name, email, is_safe_mode, is_verified, is_admin, reward_points, win_streak FROM auth.users WHERE id = $1',
+      `SELECT id, username, display_name, email, is_safe_mode, is_verified, is_admin,
+              COALESCE(is_alpha_tester, FALSE) AS is_alpha_tester,
+              reward_points, win_streak
+       FROM auth.users WHERE id = $1`,
       [userId]
     );
     if (result.rows.length === 0) return res.status(404).json({ success: false });
 
     const user = result.rows[0];
     const adminFlag = Boolean(user.is_admin === true);
+    const alphaFlag = Boolean(user.is_alpha_tester === true);
     const payload = {
       success: true,
       user: {
@@ -46,6 +60,8 @@ router.get('/me', authenticateToken, async (req: AuthenticatedRequest, res) => {
         isVerified: Boolean(user.is_verified),
         isAdmin: adminFlag,
         is_admin: adminFlag,
+        isAlphaTester: alphaFlag,
+        is_alpha_tester: alphaFlag,
         reward_points: user.reward_points ?? 500,
         win_streak: user.win_streak ?? 0,
       },
@@ -55,6 +71,110 @@ router.get('/me', authenticateToken, async (req: AuthenticatedRequest, res) => {
     return res.json(payload);
   } catch (err) {
     return res.status(500).json({ success: false });
+  }
+});
+
+// CLAIM ALPHA TESTER MODE (1,000,000 PP + FULL CARD POOL + DB AUDIT FLAG)
+router.post('/claim-alpha-tester', authenticateToken, async (req: AuthenticatedRequest, res) => {
+  const userId = req.user?.id;
+  if (!userId) {
+    return res.status(401).json({ success: false, message: 'Sign in first.' });
+  }
+
+  const client = await pool.connect();
+  try {
+    await ensureAlphaTesterColumns(client);
+    await client.query('BEGIN');
+
+    const userRes = await client.query(
+      `SELECT id, username, is_verified, COALESCE(is_alpha_tester, FALSE) AS is_alpha_tester, reward_points
+       FROM auth.users WHERE id = $1 FOR UPDATE`,
+      [userId]
+    );
+
+    if (userRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ success: false, message: 'User account not found.' });
+    }
+
+    const userRow = userRes.rows[0];
+    if (!userRow.is_verified) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({
+        success: false,
+        message: 'Please verify your account email before activating Alpha Tester Mode.',
+      });
+    }
+
+    if (userRow.is_alpha_tester) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({
+        success: false,
+        message: 'Alpha Tester Mode is already active on your account!',
+      });
+    }
+
+    const updatedUser = await client.query(
+      `UPDATE auth.users
+       SET is_alpha_tester = TRUE,
+           alpha_tester_granted_at = NOW(),
+           reward_points = 1000000
+       WHERE id = $1
+       RETURNING reward_points, is_alpha_tester`,
+      [userId]
+    );
+
+    await client.query(
+      `INSERT INTO auth.user_cards (user_id, card_id, quantity, user_alerted)
+       SELECT $1, id,
+         CASE
+           WHEN LOWER(COALESCE(card_type, '')) LIKE '%mane%'
+             OR LOWER(COALESCE(card_type, '')) LIKE '%main character%'
+           THEN 1
+           ELSE 4
+         END,
+         TRUE
+       FROM game.cards
+       WHERE LOWER(COALESCE(card_type, '')) <> 'token'
+       ON CONFLICT (user_id, card_id)
+       DO UPDATE SET
+         quantity = GREATEST(auth.user_cards.quantity, EXCLUDED.quantity),
+         user_alerted = TRUE`,
+      [userId]
+    );
+
+    try {
+      const txCode = `ALPHA-GRANT-${userId}`;
+      await client.query(
+        `INSERT INTO auth.point_transactions (user_id, room_code, queue_type, delta, reason)
+         VALUES ($1, $2, 'ALPHA_TESTER', $3, 'Activated Alpha Tester Mode (1,000,000 PP + Full Card Catalog)')
+         ON CONFLICT DO NOTHING`,
+        [userId, txCode, 1000000 - (Number(userRow.reward_points) || 0)]
+      );
+    } catch {
+      // Ignore if point_transactions constraint differs
+    }
+
+    await client.query('COMMIT');
+    routeCache.invalidate(getAuthMeCacheKey(userId));
+    routeCache.invalidatePrefix(`shop:status:${String(userId)}:`);
+
+    return res.json({
+      success: true,
+      message:
+        'Alpha Tester Mode activated! Granted 1,000,000 Pony Points and unlocked every card in the database.',
+      reward_points: Number(updatedUser.rows[0]?.reward_points ?? 1000000),
+      isAlphaTester: true,
+    });
+  } catch (err: any) {
+    await client.query('ROLLBACK');
+    console.error('[ALPHA TESTER CLAIM ERROR]', err);
+    return res.status(500).json({
+      success: false,
+      message: err?.message || 'Failed to activate Alpha Tester Mode.',
+    });
+  } finally {
+    client.release();
   }
 });
 
@@ -129,8 +249,14 @@ router.post('/register', async (req, res) => {
          CASE WHEN card_type ILIKE '%Mane%' THEN 1 ELSE 4 END,
          TRUE
        FROM game.cards
-       WHERE (rarity IN ('C', 'U', 'R', 'SPR') OR id ILIKE 'SD01%' OR element = 'Everyday')
+       WHERE (
+           LOWER(card_type) IN ('scene', 'item', 'event')
+           OR rarity IN ('C', 'U', 'R', 'SPR', 'ER')
+           OR id ILIKE 'SD01%'
+           OR LOWER(COALESCE(element, '')) = 'everyday'
+         )
          AND id NOT ILIKE '%-S'
+         AND LOWER(COALESCE(card_type, '')) <> 'token'
        ON CONFLICT (user_id, card_id) DO NOTHING`,
       [newUser.id]
     );
@@ -172,6 +298,8 @@ router.post('/register', async (req, res) => {
         isVerified: Boolean(newUser.is_verified),
         isAdmin: false,
         is_admin: false,
+        isAlphaTester: false,
+        is_alpha_tester: false,
         reward_points: newUser.reward_points ?? 500,
       },
     });
@@ -193,6 +321,7 @@ router.post('/login', async (req, res) => {
   }
 
   try {
+    await ensureAlphaTesterColumns(pool);
     const result = await pool.query('SELECT * FROM auth.users WHERE username = $1 OR email = $1', [
       username,
     ]);
@@ -215,6 +344,7 @@ router.post('/login', async (req, res) => {
     }
 
     const adminFlag = Boolean(user.is_admin === true);
+    const alphaFlag = Boolean(user.is_alpha_tester === true);
 
     const token = jwt.sign(
       {
@@ -243,6 +373,8 @@ router.post('/login', async (req, res) => {
         isVerified: Boolean(user.is_verified),
         isAdmin: adminFlag,
         is_admin: adminFlag,
+        isAlphaTester: alphaFlag,
+        is_alpha_tester: alphaFlag,
         reward_points: user.reward_points ?? 500,
       },
     });

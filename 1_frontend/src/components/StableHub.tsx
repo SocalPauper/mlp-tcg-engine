@@ -14,6 +14,7 @@ export interface DeckSummary {
   banner_zoom: number;
   is_starter: boolean;
   is_public: boolean;
+  is_draft: boolean;
   card_count: number;
   has_wishlist_cards: boolean;
   owner_id: string | null;
@@ -27,19 +28,24 @@ interface StableHubProps {
 function isCardUnowned(card: any, ownedIds: Set<string>): boolean {
   if (!card) return false;
   const id = String(card.id || '');
+  if (id.toUpperCase().endsWith('-S') || id.startsWith('※')) {
+    return !ownedIds.has(id);
+  }
+
+  const type = String(card.card_type || '').trim().toLowerCase();
+  if (type === 'scene' || type === 'item' || type === 'event') return false;
+
   const setCode = String(card.set_code || '');
   if (/^SD/i.test(id) || /^SD/i.test(setCode)) return false;
 
   const rarity = String(card.rarity || 'C').toUpperCase();
-  if (['C', 'U', 'R'].includes(rarity) && !id.includes('-S')) return false;
+  if (['C', 'U', 'R', 'SPR', 'ER'].includes(rarity)) return false;
 
-  const isEverydayScene =
-    card.card_type === 'Scene' &&
-    (!card.element ||
-      String(card.element).toLowerCase() === 'everyday' ||
-      /everyday/i.test(card.name || '') ||
-      /-EV/i.test(id));
-  if (isEverydayScene && !id.includes('-S')) return false;
+  const isEveryday =
+    String(card.element || '').trim().toLowerCase() === 'everyday' ||
+    /everyday/i.test(card.name || '') ||
+    /-EV/i.test(id);
+  if (isEveryday) return false;
 
   return !ownedIds.has(id);
 }
@@ -84,7 +90,7 @@ export default function StableHub({ currentUserId, onOpenBuilder }: StableHubPro
         fetchWithSWR<any[]>(
           `decks:stable:${userCacheScope}`,
           async () => {
-            const res = await fetch(`${API_BASE_URL}/api/decks?scope=MINE`, {
+            const res = await fetch(`${API_BASE_URL}/api/decks?scope=MINE&full=1`, {
               headers: token ? { Authorization: `Bearer ${token}` } : {},
             });
             return res.ok ? res.json() : [];
@@ -140,12 +146,10 @@ export default function StableHub({ currentUserId, onOpenBuilder }: StableHubPro
         const sceneIds: string[] = Array.isArray(d.scene_deck) ? d.scene_deck : [];
         const mainIds: string[] = Array.isArray(d.main_deck) ? d.main_deck : [];
         const totalCount =
-          typeof d.card_count === 'number'
-            ? (d.mane_character || maneCard ? 1 : 0) + d.card_count
-            : (d.mane_character || maneCard ? 1 : 0) +
-              storyIds.length +
-              sceneIds.length +
-              mainIds.length;
+          (d.mane_character || maneCard ? 1 : 0) +
+          storyIds.length +
+          sceneIds.length +
+          mainIds.length;
 
         const isStarter = Boolean(d.is_starter || String(d.id).startsWith('starter-'));
         const rawOwner = d.author_id ?? d.user_id ?? d.owner_id ?? null;
@@ -164,6 +168,10 @@ export default function StableHub({ currentUserId, onOpenBuilder }: StableHubPro
             return cObj ? isCardUnowned(cObj, ownedIds) : false;
           });
 
+        const isDraft =
+          !isStarter &&
+          (Boolean(d.is_draft) || totalCount !== 70 || hasWishlist);
+
         return {
           id: d.id,
           name: d.name || 'Untitled Deck',
@@ -178,7 +186,8 @@ export default function StableHub({ currentUserId, onOpenBuilder }: StableHubPro
           banner_crop_position: d.banner_crop_position || '50% 25%',
           banner_zoom: Number(d.banner_zoom || 100),
           is_starter: isStarter,
-          is_public: Boolean(d.is_public),
+          is_public: isDraft ? false : Boolean(d.is_public),
+          is_draft: isDraft,
           card_count: totalCount,
           has_wishlist_cards: hasWishlist,
           owner_id: ownerId,
@@ -218,16 +227,24 @@ export default function StableHub({ currentUserId, onOpenBuilder }: StableHubPro
     }
   };
 
+  const myDecksCount = allDecks.filter(
+    (deck) =>
+      Boolean(normalizedUserId) &&
+      !deck.is_starter &&
+      Boolean(deck.owner_id) &&
+      deck.owner_id === normalizedUserId
+  ).length;
+
   const filteredDecks = allDecks.filter((deck) => {
     if (activeTab === 'STARTERS') {
       return deck.is_starter;
     }
-    const isOwnedByMe =
+    return (
       Boolean(normalizedUserId) &&
       !deck.is_starter &&
       Boolean(deck.owner_id) &&
-      deck.owner_id === normalizedUserId;
-    return isOwnedByMe;
+      deck.owner_id === normalizedUserId
+    );
   });
 
   return (
@@ -253,7 +270,7 @@ export default function StableHub({ currentUserId, onOpenBuilder }: StableHubPro
           <div>
             <h1>🐎 The Stable</h1>
             <span className="stable-subtitle">
-              Your private deck garage — public decks you share appear in Community Deck Builds
+              Your private deck garage — completed public decks appear in Community Deck Builds
             </span>
           </div>
           <button
@@ -271,7 +288,7 @@ export default function StableHub({ currentUserId, onOpenBuilder }: StableHubPro
             className={`stable-tab-btn ${activeTab === 'MY_DECKS' ? 'active' : ''}`}
             onClick={() => setActiveTab('MY_DECKS')}
           >
-            My Decks ({filteredDecks.length})
+            My Decks ({myDecksCount})
           </button>
           <button
             type="button"
@@ -310,6 +327,8 @@ export default function StableHub({ currentUserId, onOpenBuilder }: StableHubPro
                     <div className="deck-card-element">
                       {deck.is_starter
                         ? deck.element
+                        : deck.is_draft
+                        ? `📝 Draft • ${deck.element}`
                         : `${deck.is_public ? '🌍 Public' : '🔒 Private'} • ${deck.element}`}
                     </div>
                   </div>
@@ -321,12 +340,23 @@ export default function StableHub({ currentUserId, onOpenBuilder }: StableHubPro
                     <div className="deck-card-stats">
                       <span>{deck.card_count} / 70 Cards</span>
                       {deck.is_starter && <span style={{ color: '#ffd700' }}>★ Official Starter</span>}
+                      {!deck.is_starter && !deck.is_draft && (
+                        <span style={{ color: '#6ee7b7' }}>✅ Valid Deck</span>
+                      )}
+                      {deck.is_draft && (
+                        <span
+                          style={{ color: '#fde68a' }}
+                          title="Finish building 70 valid cards and unlock any Wishlist cards to queue"
+                        >
+                          📝 Draft
+                        </span>
+                      )}
                       {deck.has_wishlist_cards && (
                         <span
                           style={{ color: '#fda4af' }}
                           title="Unlock missing cards from packs before queuing"
                         >
-                          🔒 Wishlist Cards
+                          🔒 Wishlist
                         </span>
                       )}
                     </div>

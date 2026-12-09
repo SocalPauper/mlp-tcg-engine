@@ -4,6 +4,8 @@ import { S3Client, PutObjectCommand, DeleteObjectCommand } from '@aws-sdk/client
 import crypto from 'crypto';
 import path from 'path';
 import { pool } from '../../4_data/db.js';
+import { authenticateToken, AuthenticatedRequest } from '../middleware/authMiddleware.js';
+import { routeCache } from '../utils/ttlCache.js';
 
 const router = Router();
 
@@ -37,6 +39,34 @@ function getR2Client(): S3Client | null {
       secretAccessKey,
     },
   });
+}
+
+async function ensureCosmeticsSchema() {
+  await pool.query(`
+    ALTER TABLE auth.users
+      ADD COLUMN IF NOT EXISTS avatar_url TEXT,
+      ADD COLUMN IF NOT EXISTS equipped_playmat_url TEXT,
+      ADD COLUMN IF NOT EXISTS equipped_sleeve_url TEXT;
+
+    CREATE TABLE IF NOT EXISTS auth.user_cosmetics (
+      id SERIAL PRIMARY KEY,
+      user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
+      slot_type VARCHAR(30) NOT NULL,
+      title VARCHAR(120) NOT NULL,
+      image_url TEXT NOT NULL,
+      file_name TEXT,
+      source VARCHAR(40) DEFAULT 'UPLOAD',
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+  `);
+}
+
+function getUserColumnForSlot(slotType: string): 'avatar_url' | 'equipped_playmat_url' | 'equipped_sleeve_url' | null {
+  const s = slotType.toUpperCase();
+  if (s === 'AVATAR') return 'avatar_url';
+  if (s === 'PLAYMAT') return 'equipped_playmat_url';
+  if (s === 'SLEEVE') return 'equipped_sleeve_url';
+  return null;
 }
 
 // 1. Public: Fetch all global site settings (wallpapers, opacities, announcements)
@@ -124,12 +154,10 @@ router.post('/upload', upload.single('file'), async (req: Request, res: Response
       );
       publicUrl = `${r2PublicBase}/${uniqueName}`;
     } else {
-      // Fallback to Data URL if R2 env vars aren't configured yet
       const base64 = req.file.buffer.toString('base64');
       publicUrl = `data:${req.file.mimetype};base64,${base64}`;
     }
 
-    // Record in auth.uploaded_media
     const insertRes = await pool.query(
       `INSERT INTO auth.uploaded_media (category, target_key, title, file_name, public_url, uploaded_by, is_approved)
        VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -141,11 +169,10 @@ router.post('/upload', upload.single('file'), async (req: Request, res: Response
         uniqueName,
         publicUrl,
         uploadedBy,
-        category === 'theme_bg', // Auto-approve admin theme backgrounds
+        category === 'theme_bg',
       ]
     );
 
-    // If this is a tab wallpaper, persist it globally in auth.site_settings
     if (category === 'theme_bg') {
       const settingKey = `bg_${targetKey}`;
       await pool.query(
@@ -213,5 +240,192 @@ router.delete('/item/:id', async (req: Request, res: Response) => {
     res.status(500).json({ success: false, message: 'Failed to delete media' });
   }
 });
+
+// =========================================================================
+// PLAYER COSMETICS: PLAYMAT, DECK SLEEVE & AVATAR FRAMEWORK
+// =========================================================================
+
+router.get('/cosmetics/me', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  const userId = req.user?.id;
+  if (!userId) return res.status(401).json({ success: false, message: 'Unauthorized' });
+
+  try {
+    await ensureCosmeticsSchema();
+    const [userRes, itemsRes] = await Promise.all([
+      pool.query(
+        `SELECT avatar_url, equipped_playmat_url, equipped_sleeve_url
+         FROM auth.users WHERE id = $1`,
+        [userId]
+      ),
+      pool.query(
+        `SELECT id, slot_type, title, image_url, source, created_at
+         FROM auth.user_cosmetics
+         WHERE user_id = $1
+         ORDER BY created_at DESC`,
+        [userId]
+      ),
+    ]);
+
+    const equipped = userRes.rows[0] || {
+      avatar_url: null,
+      equipped_playmat_url: null,
+      equipped_sleeve_url: null,
+    };
+
+    res.json({
+      success: true,
+      equipped,
+      items: itemsRes.rows,
+    });
+  } catch (err: any) {
+    console.error('[COSMETICS GET ERROR]', err.message);
+    res.status(500).json({ success: false, message: 'Failed to load player cosmetics.' });
+  }
+});
+
+router.post(
+  '/cosmetics/upload',
+  authenticateToken,
+  upload.single('file'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const userId = req.user?.id;
+    if (!userId) return res.status(401).json({ success: false, message: 'Unauthorized' });
+    if (!req.file) return res.status(400).json({ success: false, message: 'No image provided.' });
+
+    const slotType = String(req.body.slotType || '').toUpperCase();
+    const userCol = getUserColumnForSlot(slotType);
+    if (!userCol) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid cosmetic slotType. Must be AVATAR, PLAYMAT, or SLEEVE.',
+      });
+    }
+
+    const title = String(req.body.title || req.file.originalname || slotType).slice(0, 100);
+    const ext = path.extname(req.file.originalname) || '.webp';
+    const uniqueName = `cosmetics/${slotType.toLowerCase()}/${userId}-${Date.now()}-${crypto
+      .randomBytes(4)
+      .toString('hex')}${ext}`;
+
+    try {
+      await ensureCosmeticsSchema();
+
+      let publicUrl = '';
+      const r2 = getR2Client();
+      const bucketName = process.env.R2_BUCKET_NAME;
+      const r2PublicBase = (process.env.R2_PUBLIC_URL || '').replace(/\/$/, '');
+
+      if (r2 && bucketName && r2PublicBase) {
+        await r2.send(
+          new PutObjectCommand({
+            Bucket: bucketName,
+            Key: uniqueName,
+            Body: req.file.buffer,
+            ContentType: req.file.mimetype,
+          })
+        );
+        publicUrl = `${r2PublicBase}/${uniqueName}`;
+      } else {
+        const base64 = req.file.buffer.toString('base64');
+        publicUrl = `data:${req.file.mimetype};base64,${base64}`;
+      }
+
+      const insertRes = await pool.query(
+        `INSERT INTO auth.user_cosmetics (user_id, slot_type, title, image_url, file_name, source)
+         VALUES ($1, $2, $3, $4, $5, 'UPLOAD')
+         RETURNING id, slot_type, title, image_url, source, created_at`,
+        [userId, slotType, title, publicUrl, uniqueName]
+      );
+
+      await pool.query(`UPDATE auth.users SET ${userCol} = $1 WHERE id = $2`, [publicUrl, userId]);
+      routeCache.invalidate(`auth:me:${String(userId)}`);
+
+      res.json({
+        success: true,
+        item: insertRes.rows[0],
+        publicUrl,
+        slotType,
+      });
+    } catch (err: any) {
+      console.error('[COSMETICS UPLOAD ERROR]', err.message);
+      res.status(500).json({ success: false, message: err.message || 'Cosmetic upload failed.' });
+    }
+  }
+);
+
+router.post(
+  '/cosmetics/equip',
+  authenticateToken,
+  async (req: AuthenticatedRequest, res: Response) => {
+    const userId = req.user?.id;
+    if (!userId) return res.status(401).json({ success: false, message: 'Unauthorized' });
+
+    const slotType = String(req.body.slotType || '').toUpperCase();
+    const userCol = getUserColumnForSlot(slotType);
+    if (!userCol) {
+      return res.status(400).json({ success: false, message: 'Invalid slotType.' });
+    }
+
+    const imageUrl = req.body.imageUrl ? String(req.body.imageUrl).trim() : null;
+
+    try {
+      await ensureCosmeticsSchema();
+      await pool.query(`UPDATE auth.users SET ${userCol} = $1 WHERE id = $2`, [imageUrl, userId]);
+      routeCache.invalidate(`auth:me:${String(userId)}`);
+      res.json({ success: true, slotType, imageUrl });
+    } catch (err: any) {
+      console.error('[COSMETICS EQUIP ERROR]', err.message);
+      res.status(500).json({ success: false, message: 'Failed to update equipped cosmetic.' });
+    }
+  }
+);
+
+router.delete(
+  '/cosmetics/:id',
+  authenticateToken,
+  async (req: AuthenticatedRequest, res: Response) => {
+    const userId = req.user?.id;
+    if (!userId) return res.status(401).json({ success: false, message: 'Unauthorized' });
+
+    try {
+      await ensureCosmeticsSchema();
+      const { rows } = await pool.query(
+        `DELETE FROM auth.user_cosmetics
+         WHERE id = $1 AND user_id = $2
+         RETURNING slot_type, image_url, file_name`,
+        [req.params.id, userId]
+      );
+
+      if (rows.length === 0) {
+        return res.status(404).json({ success: false, message: 'Cosmetic item not found.' });
+      }
+
+      const deleted = rows[0];
+      const userCol = getUserColumnForSlot(deleted.slot_type);
+      if (userCol) {
+        await pool.query(
+          `UPDATE auth.users SET ${userCol} = NULL WHERE id = $1 AND ${userCol} = $2`,
+          [userId, deleted.image_url]
+        );
+      }
+
+      if (deleted.file_name) {
+        const r2 = getR2Client();
+        const bucketName = process.env.R2_BUCKET_NAME;
+        if (r2 && bucketName) {
+          await r2
+            .send(new DeleteObjectCommand({ Bucket: bucketName, Key: deleted.file_name }))
+            .catch(() => {});
+        }
+      }
+
+      routeCache.invalidate(`auth:me:${String(userId)}`);
+      res.json({ success: true });
+    } catch (err: any) {
+      console.error('[COSMETICS DELETE ERROR]', err.message);
+      res.status(500).json({ success: false, message: 'Failed to delete cosmetic.' });
+    }
+  }
+);
 
 export default router;
