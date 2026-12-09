@@ -28,6 +28,41 @@ interface CardPreviewModalProps {
   onClose: () => void;
 }
 
+const EVERYDAY_SCENE_IDS = new Set([
+  'SD01-ER01', 'SD01-ER01-S',
+  'SD01-ER02', 'SD01-ER02-S',
+  'SD01-ER03', 'SD01-ER03-S',
+  'SD01-ER04', 'SD01-ER04-S',
+  'SD01-ER05', 'SD01-ER05-S',
+  'SD01-ER06', 'SD01-ER06-S',
+  'SD01-ER07', 'SD01-ER07-S',
+  'SD01-ER08', 'SD01-ER08-S',
+  'SD01-ER09', 'SD01-ER09-S',
+  'SD01-ER10', 'SD01-ER10-S',
+  'SD01-ER11', 'SD01-ER11-S',
+  'SD01-ER12', 'SD01-ER12-S',
+  'BP02-ER01', 'BP02-ER01-S',
+  'BP02-ER02', 'BP02-ER02-S',
+  'BP02-ER03', 'BP02-ER03-S',
+  'BP02-ER04', 'BP02-ER04-S',
+  'BP02-ER05', 'BP02-ER05-S',
+  'BP02-ER06', 'BP02-ER06-S',
+  'GR-EV01', 'GR-EV02', 'GR-EV03',
+]);
+
+function isEverydayPreviewCard(card: PreviewableCard): boolean {
+  const id = String(card.id || '').trim().toUpperCase();
+  const el = String(card.element || '').trim().toLowerCase();
+  const traits = String(card.traits || '').trim().toLowerCase();
+  return (
+    EVERYDAY_SCENE_IDS.has(id) ||
+    el === 'everyday' ||
+    traits.includes('everyday') ||
+    /everyday/i.test(card.name || '') ||
+    /-EV/i.test(id)
+  );
+}
+
 let cachedCollectionMap: Record<string, number> | null = null;
 
 export function invalidatePreviewCollectionCache() {
@@ -115,9 +150,11 @@ export default function CardPreviewModal({
     .split(/\s*[•,|]\s*/)
     .map((t) => t.trim())
     .filter(Boolean);
+  const everyday = isEverydayPreviewCard(card);
   const maxCopies =
     cardType.toLowerCase().includes('mane') || cardType.toLowerCase().includes('main') ? 1 : 4;
   const resolvedOwned = ownedCount !== undefined ? ownedCount : fetchedQty;
+  const isAtCap = everyday ? false : resolvedOwned !== null && resolvedOwned >= maxCopies;
   const foilCls = getCardFoilClass(card);
   const artistCredit = resolveCardArtist(card);
 
@@ -224,20 +261,20 @@ export default function CardPreviewModal({
               <span
                 style={{
                   background:
-                    resolvedOwned >= maxCopies
+                    isAtCap
                       ? 'rgba(16, 185, 129, 0.25)'
                       : resolvedOwned > 0
                       ? 'rgba(253, 224, 71, 0.2)'
                       : 'rgba(148, 163, 184, 0.2)',
                   border: `1.5px solid ${
-                    resolvedOwned >= maxCopies
+                    isAtCap
                       ? '#34d399'
                       : resolvedOwned > 0
                       ? '#fde047'
                       : '#94a3b8'
                   }`,
                   color:
-                    resolvedOwned >= maxCopies
+                    isAtCap
                       ? '#6ee7b7'
                       : resolvedOwned > 0
                       ? '#fde047'
@@ -248,7 +285,7 @@ export default function CardPreviewModal({
                   fontWeight: 900,
                 }}
               >
-                📖 Copies Owned: {resolvedOwned} / {maxCopies}
+                📖 Copies Owned: {resolvedOwned} / {everyday ? '∞' : maxCopies}
               </span>
             )}
           </div>

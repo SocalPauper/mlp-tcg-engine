@@ -18,6 +18,7 @@ function invalidateShopUserCache(userId: string | number) {
 }
 
 // Exclude free-pool cards (all non-Shining Scenes, Items, Events, C/U/R/SPR/ER, SD01, Tokens)
+// and exclude Everyday scene cards from pack pulls.
 const PACK_ELIGIBLE_SQL = `
   LOWER(COALESCE(card_type, '')) <> 'token'
   AND NOT (
@@ -31,6 +32,29 @@ const PACK_ELIGIBLE_SQL = `
       OR LOWER(COALESCE(element, '')) = 'everyday'
     )
     AND id NOT ILIKE '%-S'
+  )
+  AND LOWER(COALESCE(element, '')) <> 'everyday'
+  AND id !~* '-EV\d+'
+  AND UPPER(id) NOT IN (
+    'SD01-ER01', 'SD01-ER01-S',
+    'SD01-ER02', 'SD01-ER02-S',
+    'SD01-ER03', 'SD01-ER03-S',
+    'SD01-ER04', 'SD01-ER04-S',
+    'SD01-ER05', 'SD01-ER05-S',
+    'SD01-ER06', 'SD01-ER06-S',
+    'SD01-ER07', 'SD01-ER07-S',
+    'SD01-ER08', 'SD01-ER08-S',
+    'SD01-ER09', 'SD01-ER09-S',
+    'SD01-ER10', 'SD01-ER10-S',
+    'SD01-ER11', 'SD01-ER11-S',
+    'SD01-ER12', 'SD01-ER12-S',
+    'BP02-ER01', 'BP02-ER01-S',
+    'BP02-ER02', 'BP02-ER02-S',
+    'BP02-ER03', 'BP02-ER03-S',
+    'BP02-ER04', 'BP02-ER04-S',
+    'BP02-ER05', 'BP02-ER05-S',
+    'BP02-ER06', 'BP02-ER06-S',
+    'GR-EV01', 'GR-EV02', 'GR-EV03'
   )
 `;
 

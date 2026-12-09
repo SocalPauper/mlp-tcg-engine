@@ -46,6 +46,28 @@ interface StorySetGroup {
   cards: Card[];
 }
 
+const EVERYDAY_SCENE_IDS = new Set([
+  'SD01-ER01', 'SD01-ER01-S',
+  'SD01-ER02', 'SD01-ER02-S',
+  'SD01-ER03', 'SD01-ER03-S',
+  'SD01-ER04', 'SD01-ER04-S',
+  'SD01-ER05', 'SD01-ER05-S',
+  'SD01-ER06', 'SD01-ER06-S',
+  'SD01-ER07', 'SD01-ER07-S',
+  'SD01-ER08', 'SD01-ER08-S',
+  'SD01-ER09', 'SD01-ER09-S',
+  'SD01-ER10', 'SD01-ER10-S',
+  'SD01-ER11', 'SD01-ER11-S',
+  'SD01-ER12', 'SD01-ER12-S',
+  'BP02-ER01', 'BP02-ER01-S',
+  'BP02-ER02', 'BP02-ER02-S',
+  'BP02-ER03', 'BP02-ER03-S',
+  'BP02-ER04', 'BP02-ER04-S',
+  'BP02-ER05', 'BP02-ER05-S',
+  'BP02-ER06', 'BP02-ER06-S',
+  'GR-EV01', 'GR-EV02', 'GR-EV03',
+]);
+
 function toSafeStringArray(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value
@@ -74,13 +96,15 @@ function classifyCard(card: Card): 'MANE' | 'STORY' | 'SCENE' | 'MAIN' {
 }
 
 function isEverydayCard(card: Card): boolean {
+  const id = String(card.id || '').trim().toUpperCase();
   const el = String(card.element || '').trim().toLowerCase();
   const traits = String(card.traits || '').trim().toLowerCase();
   return (
+    EVERYDAY_SCENE_IDS.has(id) ||
     el === 'everyday' ||
     traits.includes('everyday') ||
     /everyday/i.test(card.name || '') ||
-    /-EV/i.test(card.id || '')
+    /-EV/i.test(id)
   );
 }
 
@@ -1048,7 +1072,7 @@ export default function DeckBuilder({
 
               {isGuidedMode && activeStep === 'SCENE' && maneCard && (
                 <span style={{ fontSize: '12px', fontWeight: 800, color: 'var(--ui-highlight)' }}>
-                  Showing {maneCard.element} + Everyday Scenes (unlimited Everyday up to 15)
+                  Showing {maneCard.element} + Everyday Scenes (∞ copies up to 15)
                 </span>
               )}
 
@@ -1204,7 +1228,7 @@ export default function DeckBuilder({
                     </div>
                     <div className="diamond-count-wrapper">
                       <div className="diamond-badge">
-                        <span>{count}</span>
+                        <span>{isEverydayCard(card) ? '∞' : count}</span>
                       </div>
                       <span className="diamond-copies-label">
                         {isWishlist ? '🔒 ' : ''}{card.name}
@@ -1236,7 +1260,7 @@ export default function DeckBuilder({
                     </div>
                     <div className="diamond-count-wrapper">
                       <div className="diamond-badge">
-                        <span>{count}</span>
+                        <span>{isEverydayCard(card) ? '∞' : count}</span>
                       </div>
                       <span className="diamond-copies-label">
                         {isWishlist ? '🔒 ' : ''}{card.name}
@@ -1268,7 +1292,7 @@ export default function DeckBuilder({
                     </div>
                     <div className="diamond-count-wrapper">
                       <div className="diamond-badge">
-                        <span>{count}</span>
+                        <span>{isEverydayCard(card) ? '∞' : count}</span>
                       </div>
                       <span className="diamond-copies-label">
                         {isWishlist ? '🔒 ' : ''}{card.name}
@@ -1329,7 +1353,7 @@ export default function DeckBuilder({
                     locked
                       ? `${card.name} (Locked — clicking adds as Wishlist Draft card)`
                       : everyday
-                      ? `${card.name} (${formatDisplayCardId(card.id)} — Everyday: unlimited copies up to 15)`
+                      ? `${card.name} (${formatDisplayCardId(card.id)} — Everyday: ∞ copies up to 15)`
                       : `${card.name} (${formatDisplayCardId(card.id)})`
                   }
                 >
@@ -1444,7 +1468,8 @@ export default function DeckBuilder({
                     }}
                   >
                     <span>
-                      {isWishlist ? '🔒 ' : ''}{count}x {card.name} ({formatDisplayCardId(card.id)})
+                      {isWishlist ? '🔒 ' : ''}
+                      {isEverydayCard(card) ? '∞' : count}x {card.name} ({formatDisplayCardId(card.id)})
                     </span>
                     {!isViewOnly && <span className="remove-tag">−</span>}
                   </div>
@@ -1482,7 +1507,8 @@ export default function DeckBuilder({
                     }}
                   >
                     <span>
-                      {isWishlist ? '🔒 ' : ''}{count}x {card.name} ({formatDisplayCardId(card.id)})
+                      {isWishlist ? '🔒 ' : ''}
+                      {isEverydayCard(card) ? '∞' : count}x {card.name} ({formatDisplayCardId(card.id)})
                     </span>
                     {!isViewOnly && <span className="remove-tag">−</span>}
                   </div>
@@ -1512,7 +1538,8 @@ export default function DeckBuilder({
                     }}
                   >
                     <span>
-                      {isWishlist ? '🔒 ' : ''}{count}x {card.name} ({formatDisplayCardId(card.id)})
+                      {isWishlist ? '🔒 ' : ''}
+                      {isEverydayCard(card) ? '∞' : count}x {card.name} ({formatDisplayCardId(card.id)})
                     </span>
                     {!isViewOnly && <span className="remove-tag">−</span>}
                   </div>
