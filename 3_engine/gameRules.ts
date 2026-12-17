@@ -1411,27 +1411,44 @@ function buildPendingHandChoiceFromParsed(
 
   if (parsed.kind === 'RECOVER_RETIREMENT') {
     if (player.retirement.length === 0) return null;
+    const hasDualFilter = Boolean(parsed.secondaryNameFilter || parsed.secondaryTypeFilter);
     const validIndices = player.retirement
-      .map((c, idx) =>
-        matchesFilter(c, parsed.requiredNameFilter, parsed.requiredTypeFilter, parsed.maxLimit)
-          ? idx
-          : -1
-      )
+      .map((c, idx) => {
+        const matchesPrimary = matchesFilter(
+          c,
+          parsed.requiredNameFilter,
+          parsed.requiredTypeFilter,
+          parsed.maxLimit
+        );
+        const matchesSecondary =
+          hasDualFilter &&
+          matchesFilter(c, parsed.secondaryNameFilter, parsed.secondaryTypeFilter, parsed.maxLimit);
+        return matchesPrimary || matchesSecondary ? idx : -1;
+      })
       .filter((idx) => idx !== -1);
     if (validIndices.length === 0) return null;
+
+    const pickCount = Math.min(parsed.targetCount || parsed.amount || 1, validIndices.length);
+    const primaryLabel = parsed.requiredNameFilter
+      ? `「${parsed.requiredNameFilter}」`
+      : parsed.requiredTypeFilter || 'card';
+    const secondaryLabel = parsed.secondaryNameFilter
+      ? `「${parsed.secondaryNameFilter}」`
+      : parsed.secondaryTypeFilter || '';
+
     return {
       sourceCard,
       playerId,
       choiceType: 'RECOVER_FROM_RETIREMENT',
-      count: 1,
-      promptText: `${sourceCard.name}: Choose 1 ${
-        parsed.requiredNameFilter
-          ? `「${parsed.requiredNameFilter}」`
-          : parsed.requiredTypeFilter || 'card'
-      } from your Retirement Area to add to your Hand:`,
+      count: pickCount,
+      promptText: hasDualFilter
+        ? `${sourceCard.name}: Choose up to ${pickCount} (${primaryLabel} and ${secondaryLabel}) from your Retirement Area to add to your Hand:`
+        : `${sourceCard.name}: Choose ${pickCount} ${primaryLabel} from your Retirement Area to add to your Hand:`,
       candidateCards: player.retirement,
       validIndices,
-      filterLabel: parsed.requiredNameFilter || parsed.requiredTypeFilter,
+      filterLabel: hasDualFilter
+        ? `${primaryLabel} / ${secondaryLabel}`
+        : parsed.requiredNameFilter || parsed.requiredTypeFilter,
       resumeAttackQueue,
       resumeEndTurnForPlayer,
     };
@@ -1447,20 +1464,24 @@ function buildPendingHandChoiceFromParsed(
           : -1
       )
       .filter((idx) => idx !== -1);
+    const pickCount = Math.min(parsed.targetCount || 1, validIndices.length);
+    const restToBottom = /bottom\s+of\s+(?:your\s+|the\s+)?deck/i.test(
+      sanitizeCardText(sourceCard.effectText)
+    );
 
     return {
       sourceCard,
       playerId,
       choiceType: 'PICK_REVEALED_TO_HAND',
-      count: validIndices.length > 0 ? 1 : 0,
+      count: pickCount,
       promptText:
-        validIndices.length > 0
-          ? `${sourceCard.name}: Revealed top ${revealed.length} cards — choose 1 matching ${
+        pickCount > 0
+          ? `${sourceCard.name}: Revealed top ${revealed.length} cards — choose ${pickCount} matching ${
               parsed.requiredNameFilter || parsed.requiredTypeFilter || 'card'
             } to add to your Hand:`
           : `${sourceCard.name}: Revealed top ${revealed.length} cards — no matching ${
               parsed.requiredNameFilter || parsed.requiredTypeFilter || 'card'
-            } found (move rest to Retirement Area).`,
+            } found (move rest to ${restToBottom ? 'bottom of Main Deck' : 'Retirement Area'}).`,
       candidateCards: revealed,
       validIndices,
       filterLabel: parsed.requiredNameFilter || parsed.requiredTypeFilter,
@@ -2118,22 +2139,30 @@ function resolveSingleTriggeredClause(
       const revealedCount = handChoice.candidateCards.length;
       const p = workingState.players[playerId];
       const remainingDeck = p.mainDeck.slice(revealedCount);
-      const movedToRetirement = [...p.retirement, ...handChoice.candidateCards];
+      const moveRestToRetirement = /move\s+the\s+rest\s+to\s+retirement/i.test(
+        sanitizeCardText(card.effectText)
+      );
       workingState = {
         ...workingState,
         players: {
           ...workingState.players,
           [playerId]: {
             ...p,
-            mainDeck: remainingDeck,
-            retirement: movedToRetirement,
+            mainDeck: moveRestToRetirement
+              ? remainingDeck
+              : [...remainingDeck, ...handChoice.candidateCards],
+            retirement: moveRestToRetirement
+              ? [...p.retirement, ...handChoice.candidateCards]
+              : p.retirement,
           },
         },
       };
       workingState = appendActionLog(
         workingState,
         actorName,
-        `revealed top ${revealedCount} cards via ${card.name} (${card.id}) — no matching card found; moved revealed cards to Retirement Area.`,
+        `revealed top ${revealedCount} cards via ${card.name} (${card.id}) — no matching card found; moved revealed cards to ${
+          moveRestToRetirement ? 'Retirement Area' : 'bottom of Main Deck'
+        }.`,
         'EFFECT',
         card.name
       );
@@ -2142,7 +2171,9 @@ function resolveSingleTriggeredClause(
         card,
         triggerType,
         parsedKind: parsed.kind,
-        targetsOrChoice: `Revealed ${revealedCount} (0 matches -> Retirement)`,
+        targetsOrChoice: `Revealed ${revealedCount} (0 matches -> ${
+          moveRestToRetirement ? 'Retirement' : 'Bottom of Deck'
+        })`,
         status: 'RESOLVED',
         notes: handChoice.promptText,
       });
@@ -3021,13 +3052,14 @@ export function resolveHandChoice(
       );
     }
   } else if (choice.choiceType === 'RECOVER_FROM_RETIREMENT') {
-    const chosenIdx = uniqueIndices[0];
-    const chosenCard = player.retirement[chosenIdx];
-    if (!chosenCard) {
+    const pickedIndices = uniqueIndices.slice(0, Math.max(1, choice.count));
+    const selectedSet = new Set(pickedIndices);
+    const chosenCards = player.retirement.filter((_, idx) => selectedSet.has(idx));
+    if (chosenCards.length === 0) {
       return { ...state, phase: 'MAIN_PHASE', pendingHandChoice: null };
     }
-    const nextRetirement = [...player.retirement];
-    nextRetirement.splice(chosenIdx, 1);
+    const nextRetirement = player.retirement.filter((_, idx) => !selectedSet.has(idx));
+    const cardDesc = chosenCards.map((c) => `${c.name} (${c.id})`).join(', ');
 
     workingState = appendActionLog(
       {
@@ -3039,23 +3071,26 @@ export function resolveHandChoice(
           [actingPlayerId]: {
             ...player,
             retirement: nextRetirement,
-            hand: [...player.hand, chosenCard],
+            hand: [...player.hand, ...chosenCards],
           },
         },
       },
       player.displayName,
-      `recovered ${chosenCard.name} (${chosenCard.id}) from Retirement Area to Hand.`,
+      `recovered ${cardDesc} from Retirement Area to Hand.`,
       'EFFECT',
       choice.sourceCard.name
     );
   } else if (choice.choiceType === 'PICK_REVEALED_TO_HAND') {
-    const chosenCard = choice.candidateCards[uniqueIndices[0]];
+    const pickedIndices = uniqueIndices.slice(0, Math.max(1, choice.count));
+    const selectedSet = new Set(pickedIndices);
+    const chosenCards = choice.candidateCards.filter((_, idx) => selectedSet.has(idx));
     const revealedCount = choice.candidateCards.length;
     const remainingDeck = player.mainDeck.slice(revealedCount);
-    const unpicked = choice.candidateCards.filter((_, idx) => idx !== uniqueIndices[0]);
+    const unpicked = choice.candidateCards.filter((_, idx) => !selectedSet.has(idx));
     const moveRestToRetirement = /move\s+the\s+rest\s+to\s+retirement/i.test(
       sanitizeCardText(choice.sourceCard.effectText)
     );
+    const cardDesc = chosenCards.map((c) => `${c.name} (${c.id})`).join(', ');
 
     workingState = appendActionLog(
       {
@@ -3068,13 +3103,15 @@ export function resolveHandChoice(
             ...player,
             mainDeck: moveRestToRetirement ? remainingDeck : [...remainingDeck, ...unpicked],
             retirement: moveRestToRetirement ? [...player.retirement, ...unpicked] : player.retirement,
-            hand: [...player.hand, chosenCard],
+            hand: [...player.hand, ...chosenCards],
           },
         },
       },
       player.displayName,
-      `revealed top ${revealedCount} cards and added ${chosenCard.name} (${chosenCard.id}) to Hand${
-        moveRestToRetirement && unpicked.length > 0 ? '; moved rest to Retirement Area' : ''
+      `revealed top ${revealedCount} cards and added ${cardDesc} to Hand${
+        unpicked.length > 0
+          ? `; moved rest to ${moveRestToRetirement ? 'Retirement Area' : 'bottom of Main Deck'}`
+          : ''
       }.`,
       'EFFECT',
       choice.sourceCard.name
@@ -4329,7 +4366,29 @@ function executeStoryPromotionEffect(
     .replace(/^when\s+promoted\s+to\s+this\s+stage[,:\s]*/i, '')
     .trim();
 
-  const parsedPromotion = parseEffectClause(promotionClause);
+  // Evaluate leading "If <condition>," clauses before firing the promotion effect
+  const conditionMatch = promotionClause.match(/^if\s+([^,]+),\s*([\s\S]+)$/i);
+  let effectiveClause = promotionClause;
+
+  if (conditionMatch) {
+    const condition = conditionMatch[1].trim();
+    effectiveClause = conditionMatch[2].trim();
+    const conditionMet = evaluateBoardCondition(workingState, attackerId, condition);
+
+    if (!conditionMet) {
+      effectSummary = `Story Promotion Effect: Condition "${condition}" not met.`;
+      workingState = appendActionLog(
+        workingState,
+        workingState.players[attackerId].displayName,
+        effectSummary,
+        'STORY',
+        storyCard.name
+      );
+      return { nextState: workingState, effectSummary, parsedPromotion: null };
+    }
+  }
+
+  const parsedPromotion = parseEffectClause(effectiveClause);
 
   if (parsedPromotion && parsedPromotion.kind !== 'NONE_PASSIVE') {
     workingState = executeParsedImmediateEffect(
@@ -4339,8 +4398,8 @@ function executeStoryPromotionEffect(
       parsedPromotion,
       activeLane
     );
-    effectSummary = `Story Promotion Effect: ${promotionClause}`;
-  } else if (/opponent.*discard/i.test(promotionClause) && workingState.players[defenderId].hand.length > 0) {
+    effectSummary = `Story Promotion Effect: ${effectiveClause}`;
+  } else if (/opponent.*discard/i.test(effectiveClause) && workingState.players[defenderId].hand.length > 0) {
     const def = workingState.players[defenderId];
     const discarded = def.hand[def.hand.length - 1];
     workingState = {
@@ -4356,7 +4415,7 @@ function executeStoryPromotionEffect(
     };
     effectSummary = `Story Promotion Effect: ${def.displayName} discarded 1 card!`;
   } else {
-    effectSummary = `Story Promotion Effect: ${promotionClause}`;
+    effectSummary = `Story Promotion Effect: ${effectiveClause}`;
   }
 
   workingState = appendActionLog(
@@ -4650,7 +4709,22 @@ export function acknowledgeStoryReveal(
   const promotionClause = rawText
     .replace(/^when\s+promoted\s+to\s+this\s+stage[,:\s]*/i, '')
     .trim();
-  const parsedPromotion = parseEffectClause(promotionClause);
+
+  // Evaluate leading "If <condition>," clauses before opening choice/target modals
+  const conditionMatch = promotionClause.match(/^if\s+([^,]+),\s*([\s\S]+)$/i);
+  let effectiveClause = promotionClause;
+
+  if (conditionMatch) {
+    const condition = conditionMatch[1].trim();
+    effectiveClause = conditionMatch[2].trim();
+    const conditionMet = evaluateBoardCondition(clearedState, revealEvent.attackerId, condition);
+
+    if (!conditionMet) {
+      return advanceToNextAttackLane(clearedState, state.turnPlayerId, queueToResume);
+    }
+  }
+
+  const parsedPromotion = parseEffectClause(effectiveClause);
 
   if (parsedPromotion && parsedPromotion.kind !== 'NONE_PASSIVE') {
     const handChoice = buildPendingHandChoiceFromParsed(

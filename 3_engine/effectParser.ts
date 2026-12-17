@@ -1089,6 +1089,7 @@ export interface ParsedActivatedEffect {
   targetSide?: 'SELF' | 'OPPONENT' | 'ANY';
   requiredTypeFilter?: string;
   requiredNameFilter?: string;
+  secondaryTypeFilter?: string;
   secondaryNameFilter?: string;
 }
 
@@ -1392,16 +1393,18 @@ export function parseEffectClause(clauseText?: string): ParsedActivatedEffect | 
   }
 
   const revealPickMatch = text.match(
-    /reveal\s+the\s+top\s+(\d+)\s+cards?\s+of\s+(?:your|the)\s+deck.*?choose\s+1\s+(Item|Event|Character|Scene|card|[｢\[「][^｣\]」]+[｣\]」](?:\s+or\s+[｢\[「][^｣\]」]+[｣\]」])*)/i
+    /reveal\s+the\s+top\s+(\d+)\s+cards?\s+of\s+(?:your|the)\s+deck.*?choose\s+(?:up\s+to\s+)?(\d+)\s+(Item|Event|Character|Scene|cards?|[｢\[「][^｣\]」]+[｣\]」](?:\s+or\s+[｢\[「][^｣\]」]+[｣\]」])*)/i
   );
   if (revealPickMatch) {
-    const count = parseInt(revealPickMatch[1], 10) || 3;
-    const rawTarget = revealPickMatch[2].trim();
-    const isAnyCard = rawTarget.toLowerCase() === 'card';
+    const revealCount = parseInt(revealPickMatch[1], 10) || 3;
+    const pickCount = parseInt(revealPickMatch[2], 10) || 1;
+    const rawTarget = revealPickMatch[3].trim();
+    const isAnyCard = /^cards?$/i.test(rawTarget);
     const isCardType = ['item', 'event', 'character', 'scene'].includes(rawTarget.toLowerCase());
     return {
       kind: 'REVEAL_TOP_PICK_HAND',
-      amount: count,
+      amount: revealCount,
+      targetCount: pickCount,
       requiredTypeFilter: isCardType ? rawTarget : undefined,
       requiredNameFilter: !isCardType && !isAnyCard ? rawTarget : nameFilter,
       requiresChoice: true,
@@ -1536,17 +1539,44 @@ export function parseEffectClause(clauseText?: string): ParsedActivatedEffect | 
     return { kind: 'TARGET_READY_FRIENDLY', amount: 1, requiresChoice: true };
   }
 
-  if (
+if (
     /retirement\s+(?:area|pile)/i.test(text) &&
-    /(?:add|move|return)\s+(?:it|them|1\s+[^\s]+)\s+(?:from\s+(?:your\s+)?retirement\s+(?:area|pile)\s+)?to\s+(?:your\s+)?hand/i.test(
+    /(?:add|move|return)\s+(?:it|them|\d+\s+[^\s]+)\s+(?:from\s+(?:your\s+)?retirement\s+(?:area|pile)\s+)?to\s+(?:your\s+)?hand/i.test(
       text
     )
   ) {
-    const typeMatch = text.match(/(?:choose|select|return)\s+(?:1|any)\s+(Item|Event|Character|Scene)/i);
+    const dualMatch = text.match(
+      /(?:choose|select|return)\s+(?:up\s+to\s+)?1\s+(Item|Event|Character|Scene|[｢\[「][^｣\]」]+[｣\]」])\s+and\s+1\s+(Item|Event|Character|Scene|[｢\[「][^｣\]」]+[｣\]」])/i
+    );
+    if (dualMatch) {
+      const first = dualMatch[1].trim();
+      const second = dualMatch[2].trim();
+      const cardTypes = new Set(['item', 'event', 'character', 'scene']);
+      const firstIsType = cardTypes.has(first.toLowerCase());
+      const secondIsType = cardTypes.has(second.toLowerCase());
+      return {
+        kind: 'RECOVER_RETIREMENT',
+        amount: 2,
+        targetCount: 2,
+        maxLimit: parsedMaxLimit,
+        requiredTypeFilter: firstIsType ? first : undefined,
+        requiredNameFilter: !firstIsType ? first : undefined,
+        secondaryTypeFilter: secondIsType ? second : undefined,
+        secondaryNameFilter: !secondIsType ? second : undefined,
+        requiresChoice: true,
+      };
+    }
+
+    const pickCountMatch = text.match(/(?:choose|select|return)\s+(?:up\s+to\s+)?(\d+)/i);
+    const pickCount = pickCountMatch ? parseInt(pickCountMatch[1], 10) || 1 : 1;
+    const typeMatch = text.match(
+      /(?:choose|select|return)\s+(?:up\s+to\s+)?(?:\d+|any)\s+(Item|Event|Character|Scene)/i
+    );
     const inferredType = typeMatch ? typeMatch[1] : nameFilter ? 'Character' : undefined;
     return {
       kind: 'RECOVER_RETIREMENT',
-      amount: 1,
+      amount: pickCount,
+      targetCount: pickCount,
       maxLimit: parsedMaxLimit,
       requiredTypeFilter: inferredType,
       requiredNameFilter: nameFilter,

@@ -267,9 +267,10 @@ export default function ShopView() {
       );
       await fetchShopData();
     } catch (err: any) {
-      setMessage(err.response?.data?.error || 'Failed to buy deal.');
-      await fetchShopData();
-    } finally {
+      console.error('Failed to buy deal', err);
+      const serverError = err?.response?.data?.error || err?.response?.data?.message;
+      setMessage(serverError || 'Failed to purchase deal. Please try again.');
+  } finally {
       setPurchasing(false);
     }
   };

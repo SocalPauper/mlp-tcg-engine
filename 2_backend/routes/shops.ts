@@ -387,7 +387,7 @@ router.get('/status', authenticateToken, async (req: AuthenticatedRequest, res) 
       [weekId]
     );
 
-    if (dealsRes.rows.length < 4) {
+if (dealsRes.rows.length < 4) {
       await client
         .query(
           `DO $$
@@ -423,14 +423,21 @@ router.get('/status', authenticateToken, async (req: AuthenticatedRequest, res) 
 
         const spec = slotSpecs[i];
         let pickRes = await client.query(
-          `SELECT id FROM game.cards WHERE ${spec.query} ORDER BY RANDOM() LIMIT 5`
+          `SELECT id FROM game.cards WHERE ${spec.query} ORDER BY RANDOM() LIMIT 10`
         );
         if (pickRes.rows.length === 0) {
           pickRes = await client.query(
-            `SELECT id FROM game.cards WHERE rarity IN ('SR', 'UR', 'CR', 'GR', 'DR', 'RR') AND ${PACK_ELIGIBLE_SQL} ORDER BY RANDOM() LIMIT 5`
+            `SELECT id FROM game.cards WHERE ${PACK_ELIGIBLE_SQL} ORDER BY RANDOM() LIMIT 10`
           );
         }
-        const pickedRow = pickRes.rows.find((r: any) => !chosenIds.has(String(r.id))) || pickRes.rows[0];
+        if (pickRes.rows.length === 0) {
+          pickRes = await client.query(
+            `SELECT id FROM game.cards WHERE LOWER(COALESCE(card_type, '')) <> 'token' ORDER BY RANDOM() LIMIT 10`
+          );
+        }
+
+        const pickedRow =
+          pickRes.rows.find((r: any) => !chosenIds.has(String(r.id))) || pickRes.rows[0];
         const pickedId = pickedRow?.id;
         if (pickedId) {
           chosenIds.add(String(pickedId));
@@ -450,7 +457,7 @@ router.get('/status', authenticateToken, async (req: AuthenticatedRequest, res) 
       }
 
       dealsRes = await client.query(
-        `SELECT d.id, d.price, d.slot_index, c.id as card_id, c.name, c.card_type, c.element, c.rarity, c.cost, c.power, c.effect_text, c.image_url 
+        `SELECT d.id, d.price, d.slot_index, c.id as card_id, c.name, c.card_type, c.element, c.rarity, c.cost, c.power, c.effect_text, c.image_url
          FROM game.weekly_shop_deals d
          JOIN game.cards c ON d.card_id = c.id
          WHERE d.week_identifier = $1 ORDER BY d.slot_index ASC`,
@@ -651,8 +658,9 @@ router.post('/buy-deal', authenticateToken, async (req: AuthenticatedRequest, re
   try {
     await client.query('BEGIN');
 
-    const dealRes = await client.query(
-      `SELECT d.price, c.* FROM game.weekly_shop_deals d
+const dealRes = await client.query(
+      `SELECT d.id AS deal_id, d.price, d.slot_index, c.id AS card_id, c.*
+       FROM game.weekly_shop_deals d
        JOIN game.cards c ON d.card_id = c.id
        WHERE d.id = $1`,
       [dealId]
@@ -662,11 +670,12 @@ router.post('/buy-deal', authenticateToken, async (req: AuthenticatedRequest, re
       return res.status(404).json({ error: 'Deal not found' });
     }
     const deal = dealRes.rows[0];
+    const targetCardId = String(deal.card_id);
 
     const maxPlayset = getMaxPlaysetForCard(deal.card_type);
     const existingRes = await client.query(
       'SELECT quantity FROM auth.user_cards WHERE user_id = $1 AND card_id = $2 FOR UPDATE',
-      [userId, deal.id]
+      [userId, targetCardId]
     );
     const currentQty = Number(existingRes.rows[0]?.quantity) || 0;
     if (currentQty >= maxPlayset) {
@@ -699,7 +708,7 @@ router.post('/buy-deal', authenticateToken, async (req: AuthenticatedRequest, re
       client,
       String(userId),
       -Math.abs(Number(deal.price) || 0),
-      `Purchased weekly deal: ${deal.name} (${deal.id})`
+      `Purchased weekly deal: ${deal.name} (${targetCardId})`
     );
 
     const upsertRes = await client.query(
@@ -710,7 +719,7 @@ router.post('/buy-deal', authenticateToken, async (req: AuthenticatedRequest, re
          quantity = LEAST($3, auth.user_cards.quantity + 1),
          user_alerted = FALSE
        RETURNING quantity`,
-      [userId, deal.id, maxPlayset]
+      [userId, targetCardId, maxPlayset]
     );
 
     const updatedUser = await client.query('SELECT reward_points FROM auth.users WHERE id = $1', [
