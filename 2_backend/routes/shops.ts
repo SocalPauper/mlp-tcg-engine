@@ -444,14 +444,12 @@ if (dealsRes.rows.length < 4) {
           try {
             await client.query(
               `INSERT INTO game.weekly_shop_deals (card_id, price, week_identifier, slot_index)
-               SELECT $1, $2, $3, $4
-               WHERE NOT EXISTS (
-                 SELECT 1 FROM game.weekly_shop_deals WHERE week_identifier = $3 AND slot_index = $4
-               )`,
+               VALUES ($1, $2, $3, $4)
+               ON CONFLICT (week_identifier, slot_index) DO NOTHING`,
               [pickedId, spec.price, weekId, slotIndex]
             );
           } catch (insertErr) {
-            console.warn('[WEEKLY DEAL SLOT INSERT SKIPPED]', slotIndex, insertErr);
+            console.error('[WEEKLY DEAL SLOT INSERT FAILED]', slotIndex, insertErr);
           }
         }
       }
