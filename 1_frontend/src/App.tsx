@@ -18,6 +18,7 @@ import StandingsHub from './components/StandingsHub';
 import CommunityDecksHub from './components/CommunityDecksHub';
 import AuthModal from './components/AuthModal';
 import SiteTourModal from './components/SiteTourModal';
+import MiniGamesHub from './components/minigames/MiniGamesHub';
 import './index.css';
 import './styles/CardFoil.css';
 
@@ -54,6 +55,30 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 const AUTH_ME_TAB_CACHE_KEY = 'auth:me';
 const PONY_THEME_STORAGE_KEY = 'mlp_pony_theme';
 const CONTRAST_MODE_STORAGE_KEY = 'mlp_contrast_mode';
+
+export type FontScaleId = 'normal' | 'large' | 'xlarge';
+export type FontFamilyId = 'default' | 'readable';
+
+const FONT_SCALE_STORAGE_KEY = 'mlp_font_scale';
+const FONT_FAMILY_STORAGE_KEY = 'mlp_font_family';
+const REDUCE_MOTION_STORAGE_KEY = 'mlp_reduce_motion';
+
+const VALID_FONT_SCALES = new Set<FontScaleId>(['normal', 'large', 'xlarge']);
+const VALID_FONT_FAMILIES = new Set<FontFamilyId>(['default', 'readable']);
+
+function readSavedFontScale(): FontScaleId {
+  const saved = localStorage.getItem(FONT_SCALE_STORAGE_KEY) as FontScaleId | null;
+  return saved && VALID_FONT_SCALES.has(saved) ? saved : 'normal';
+}
+
+function readSavedFontFamily(): FontFamilyId {
+  const saved = localStorage.getItem(FONT_FAMILY_STORAGE_KEY) as FontFamilyId | null;
+  return saved && VALID_FONT_FAMILIES.has(saved) ? saved : 'default';
+}
+
+function readSavedReduceMotion(): boolean {
+  return localStorage.getItem(REDUCE_MOTION_STORAGE_KEY) === 'true';
+}
 
 const VALID_PONY_THEMES = new Set<PonyThemeId>([
   'royal',
@@ -135,7 +160,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(data.user || data);
   };
 
-const register = async (formData: any) => {
+  const register = async (formData: any) => {
     const { data } = await axios.post(`${getApiBaseUrl()}/api/auth/register`, formData);
     if (data.token) {
       localStorage.setItem('token', data.token);
@@ -194,6 +219,7 @@ const VALID_TABS = new Set([
   'stable',
   'collection',
   'shop',
+  'arcade',
   'community',
   'standings',
   'fanPage',
@@ -206,6 +232,7 @@ function readInitialTabFromHash(): string {
   if (rawHash === 'binder') return 'collection';
   if (rawHash === 'meta') return 'community';
   if (rawHash === 'fanpage') return 'fanPage';
+  if (rawHash === 'minigames') return 'arcade';
   return VALID_TABS.has(rawHash) ? rawHash : 'hub';
 }
 
@@ -283,6 +310,9 @@ function AppContent() {
   const [currentTab, setCurrentTab] = useState<string>(() => readInitialTabFromHash());
   const [ponyTheme, setPonyTheme] = useState<PonyThemeId>(() => readSavedPonyTheme());
   const [contrastMode, setContrastMode] = useState<ContrastModeId>(() => readSavedContrastMode());
+  const [fontScale, setFontScale] = useState<FontScaleId>(() => readSavedFontScale());
+  const [fontFamily, setFontFamily] = useState<FontFamilyId>(() => readSavedFontFamily());
+  const [reduceMotion, setReduceMotion] = useState<boolean>(() => readSavedReduceMotion());
   const [devModeEnabled, setDevModeEnabled] = useState<boolean>(() => isDevMode());
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showTutorialModal, setShowTutorialModal] = useState(false);
@@ -307,6 +337,21 @@ function AppContent() {
     document.documentElement.dataset.contrast = contrastMode;
     localStorage.setItem(CONTRAST_MODE_STORAGE_KEY, contrastMode);
   }, [contrastMode]);
+
+  useEffect(() => {
+    document.documentElement.dataset.fontScale = fontScale;
+    localStorage.setItem(FONT_SCALE_STORAGE_KEY, fontScale);
+  }, [fontScale]);
+
+  useEffect(() => {
+    document.documentElement.dataset.fontFamily = fontFamily;
+    localStorage.setItem(FONT_FAMILY_STORAGE_KEY, fontFamily);
+  }, [fontFamily]);
+
+  useEffect(() => {
+    document.documentElement.dataset.reduceMotion = String(reduceMotion);
+    localStorage.setItem(REDUCE_MOTION_STORAGE_KEY, String(reduceMotion));
+  }, [reduceMotion]);
 
   const [builderConfig, setBuilderConfig] = useState<{ id: string | null; mode: BuilderMode } | null>(
     null
@@ -352,7 +397,7 @@ function AppContent() {
     }
   }, [loading, currentTab, isAdmin]);
 
-useEffect(() => {
+  useEffect(() => {
     if (loading) return;
     if ((window.location.hash || '').startsWith('#reset-password')) {
       setShowAuthModal(true);
@@ -643,6 +688,12 @@ useEffect(() => {
           setContrastMode={setContrastMode}
           devMode={isAdmin && devModeEnabled}
           onToggleDevMode={handleToggleDevMode}
+          fontScale={fontScale}
+          setFontScale={setFontScale}
+          fontFamily={fontFamily}
+          setFontFamily={setFontFamily}
+          reduceMotion={reduceMotion}
+          setReduceMotion={setReduceMotion}
         />
       )}
 
@@ -704,6 +755,7 @@ useEffect(() => {
                     <CollectionBinder onBackToStable={() => handleTabChange('stable')} />
                   )}
                   {currentTab === 'shop' && <ShopView />}
+                  {currentTab === 'arcade' && <MiniGamesHub />}
                   {currentTab === 'community' && (
                     <CommunityDecksHub
                       onViewDeckInBuilder={(id) => openDeckInStable(id, 'VIEW')}

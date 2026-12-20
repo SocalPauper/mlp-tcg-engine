@@ -90,6 +90,8 @@ type AdminTabKey =
   | 'THEME_BINDER'
   | 'AUDIT';
 
+type TicketClassKey = 'BUG' | 'FEATURE' | 'QOL' | 'PROPOSAL';
+
 const PRIORITY_COLORS: Record<string, string> = {
   CRITICAL: '#ef4444',
   HIGH: '#f97316',
@@ -101,6 +103,58 @@ const STATUS_COLORS: Record<string, string> = {
   OPEN: '#f43f5e',
   IN_PROGRESS: '#f59e0b',
   RESOLVED: '#10b981',
+};
+
+const TICKET_CLASS_META: Record<
+  TicketClassKey,
+  { label: string; color: string; bg: string }
+> = {
+  BUG: { label: '🐞 Bug', color: '#fecaca', bg: '#991b1b' },
+  FEATURE: { label: '✨ Feature', color: '#e9d5ff', bg: '#6b21a8' },
+  QOL: { label: '🎨 QoL', color: '#bae6fd', bg: '#075985' },
+  PROPOSAL: { label: '💡 Proposal', color: '#fef08a', bg: '#854d0e' },
+};
+
+const BUG_CLASS_STORAGE_KEY = 'equestria_admin_bug_classifications';
+
+function readSavedBugClassifications(): Record<number, TicketClassKey> {
+  try {
+    const raw = localStorage.getItem(BUG_CLASS_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function inferTicketClass(bug: BugReportItem): TicketClassKey {
+  const s = `${bug.summary || ''} ${bug.category || ''}`.toLowerCase();
+  if (
+    bug.category === 'IN_MATCH_GAMEPLAY' ||
+    bug.category === 'ENGINE_RULES' ||
+    /\b(bug|broken|wrong art|didn't let|doesn't|still bright|crash|error|stuck|missing|max out|glitch|wrong)\b/i.test(
+      s
+    )
+  ) {
+    return 'BUG';
+  }
+  if (/\b(proposal|addendum|roguelike|streak|roadmap|spitballing|idea:)\b/i.test(s)) {
+    return 'PROPOSAL';
+  }
+  if (
+    /\b(would be cool|potentially link|top commented|trending|banner formatting|filter|sort|shortcut)\b/i.test(
+      s
+    )
+  ) {
+    return 'QOL';
+  }
+  return 'FEATURE';
+}
+
+const PRIORITY_RANK: Record<string, number> = {
+  CRITICAL: 4,
+  HIGH: 3,
+  MEDIUM: 2,
+  LOW: 1,
 };
 
 const ADMIN_TABS: { key: AdminTabKey; label: string }[] = [
@@ -236,8 +290,17 @@ export default function AdminPanel() {
   // Bug Reports & Triage States
   const [bugReports, setBugReports] = useState<BugReportItem[]>([]);
   const [loadingBugs, setLoadingBugs] = useState(false);
+  const [bugSearchQuery, setBugSearchQuery] = useState('');
+  const [bugClassFilter, setBugClassFilter] = useState<'ALL' | TicketClassKey>('ALL');
+  const [bugCategoryFilter, setBugCategoryFilter] = useState<string>('ALL');
   const [bugStatusFilter, setBugStatusFilter] = useState<string>('ALL');
   const [bugPriorityFilter, setBugPriorityFilter] = useState<string>('ALL');
+  const [bugSortBy, setBugSortBy] = useState<'PRIORITY' | 'NEWEST' | 'OLDEST' | 'ID'>('PRIORITY');
+  const [hideResolvedBugs, setHideResolvedBugs] = useState<boolean>(true);
+  const [onlyWithClues, setOnlyWithClues] = useState<boolean>(false);
+  const [bugClassOverrides, setBugClassOverrides] = useState<Record<number, TicketClassKey>>(() =>
+    readSavedBugClassifications()
+  );
   const [commentDrafts, setCommentDrafts] = useState<Record<number, string>>({});
   const [inspectedBug, setInspectedBug] = useState<BugReportItem | null>(null);
 
@@ -682,6 +745,17 @@ export default function AdminPanel() {
     }
   };
 
+  const handleSetBugClass = (id: number, nextClass: TicketClassKey) => {
+    setBugClassOverrides((prev) => {
+      const updated = { ...prev, [id]: nextClass };
+      localStorage.setItem(BUG_CLASS_STORAGE_KEY, JSON.stringify(updated));
+      return updated;
+    });
+  };
+
+  const getBugClass = (bug: BugReportItem): TicketClassKey =>
+    bugClassOverrides[bug.id] || inferTicketClass(bug);
+
   const handleCreateManualBug = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newBugSummary.trim()) return;
@@ -752,6 +826,7 @@ export default function AdminPanel() {
       totalOpenTickets: openTickets.length,
       tickets: openTickets.map((t) => ({
         id: t.id,
+        classification: getBugClass(t),
         priority: t.priority || 'MEDIUM',
         status: t.status,
         category: t.category,
@@ -1020,11 +1095,59 @@ export default function AdminPanel() {
       c.id.toLowerCase().includes(cardSearchQuery.toLowerCase())
   );
 
-  const filteredBugs = bugReports.filter((b) => {
-    const statusOk = bugStatusFilter === 'ALL' || b.status === bugStatusFilter;
-    const priorityOk = bugPriorityFilter === 'ALL' || (b.priority || 'MEDIUM') === bugPriorityFilter;
-    return statusOk && priorityOk;
-  });
+  const bugCountsByClass = bugReports.reduce(
+    (acc, b) => {
+      if (hideResolvedBugs && b.status === 'RESOLVED') return acc;
+      const cls = getBugClass(b);
+      acc[cls] = (acc[cls] || 0) + 1;
+      acc.ALL += 1;
+      return acc;
+    },
+    { ALL: 0, BUG: 0, FEATURE: 0, QOL: 0, PROPOSAL: 0 } as Record<'ALL' | TicketClassKey, number>
+  );
+
+  const uniqueBugCategories = Array.from(
+    new Set(bugReports.map((b) => b.category).filter(Boolean))
+  ).sort();
+
+  const filteredBugs = bugReports
+    .filter((b) => {
+      if (hideResolvedBugs && b.status === 'RESOLVED') return false;
+      if (bugStatusFilter !== 'ALL' && b.status !== bugStatusFilter) return false;
+      if (bugPriorityFilter !== 'ALL' && (b.priority || 'MEDIUM') !== bugPriorityFilter)
+        return false;
+      if (bugCategoryFilter !== 'ALL' && b.category !== bugCategoryFilter) return false;
+      if (bugClassFilter !== 'ALL' && getBugClass(b) !== bugClassFilter) return false;
+      if (onlyWithClues && !b.diagnostic_clues && !b.board_snapshot) return false;
+
+      const q = bugSearchQuery.trim().toLowerCase();
+      if (q) {
+        const notesText = Array.isArray(b.admin_notes)
+          ? b.admin_notes.map((n) => `${n.author} ${n.text}`).join(' ')
+          : '';
+        const haystack = `#${b.id} ${b.id} ${b.summary} ${b.reporter_name} ${b.category} ${
+          b.room_code || ''
+        } ${notesText}`.toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      if (bugSortBy === 'PRIORITY') {
+        const pDiff =
+          (PRIORITY_RANK[b.priority || 'MEDIUM'] || 0) -
+          (PRIORITY_RANK[a.priority || 'MEDIUM'] || 0);
+        if (pDiff !== 0) return pDiff;
+        return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+      }
+      if (bugSortBy === 'OLDEST') {
+        return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+      }
+      if (bugSortBy === 'ID') {
+        return b.id - a.id;
+      }
+      return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+    });
 
   const filteredChatMessages = chatMessages.filter((m) => {
     const channelOk = chatChannelFilter === 'ALL' || m.channel === chatChannelFilter;
@@ -1470,7 +1593,7 @@ export default function AdminPanel() {
                         {msg.isCensored && <span className="chat-censored-pill">CENSORED</span>}
                         {msg.createdAt && (
                           <span className="admin-list-meta">
-- {new Date(msg.createdAt).toLocaleString()}
+                            - {new Date(msg.createdAt).toLocaleString()}
                           </span>
                         )}
                       </div>
@@ -1511,7 +1634,7 @@ export default function AdminPanel() {
             <div>
               <h3>🐞 Alpha Bug Reports &amp; Progress Tracker ({filteredBugs.length})</h3>
               <p className="admin-subtext">
-                Triage player bug reports, inspect auto-captured engine clues, set priority, and log progress notes.
+                Triage player bug reports, separate features/proposals from real bugs, inspect engine clues, and log progress notes.
               </p>
             </div>
 
@@ -1555,6 +1678,7 @@ export default function AdminPanel() {
                   <option value="IN_MATCH_GAMEPLAY">In-Match Gameplay</option>
                   <option value="UI_UX">UI / UX Polish</option>
                   <option value="DATABASE_CARDS">Database / Card Data</option>
+                  <option value="OTHER">Other / Suggestion</option>
                 </select>
                 <select
                   value={newBugPriority}
@@ -1595,11 +1719,60 @@ export default function AdminPanel() {
             </form>
           )}
 
-          <div className="admin-filter-row">
+          {/* Classification Quick-Filter Pills */}
+          <div className="admin-filter-row" style={{ flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
+            {(['ALL', 'BUG', 'FEATURE', 'QOL', 'PROPOSAL'] as const).map((cls) => {
+              const active = bugClassFilter === cls;
+              const label =
+                cls === 'ALL'
+                  ? `All (${bugCountsByClass.ALL})`
+                  : `${TICKET_CLASS_META[cls].label} (${bugCountsByClass[cls]})`;
+              return (
+                <button
+                  key={cls}
+                  type="button"
+                  className={active ? 'admin-action-btn edit' : 'admin-ghost-btn'}
+                  style={{
+                    padding: '5px 12px',
+                    fontSize: '12px',
+                    borderRadius: '999px',
+                    outline: active ? '2px solid #fde047' : 'none',
+                  }}
+                  onClick={() => setBugClassFilter(cls)}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Search, Filter & Sort Controls */}
+          <div className="admin-filter-row" style={{ flexWrap: 'wrap', gap: '8px' }}>
+            <input
+              type="text"
+              placeholder="Search #ID, summary, reporter, room, or notes..."
+              value={bugSearchQuery}
+              onChange={(e) => setBugSearchQuery(e.target.value)}
+              style={{ flex: 2, minWidth: '220px' }}
+            />
+
+            <select
+              value={bugCategoryFilter}
+              onChange={(e) => setBugCategoryFilter(e.target.value)}
+              style={{ maxWidth: '175px' }}
+            >
+              <option value="ALL">All Categories</option>
+              {uniqueBugCategories.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
+
             <select
               value={bugStatusFilter}
               onChange={(e) => setBugStatusFilter(e.target.value)}
-              style={{ maxWidth: '180px' }}
+              style={{ maxWidth: '150px' }}
             >
               <option value="ALL">All Statuses</option>
               <option value="OPEN">Open</option>
@@ -1610,7 +1783,7 @@ export default function AdminPanel() {
             <select
               value={bugPriorityFilter}
               onChange={(e) => setBugPriorityFilter(e.target.value)}
-              style={{ maxWidth: '180px' }}
+              style={{ maxWidth: '150px' }}
             >
               <option value="ALL">All Priorities</option>
               <option value="CRITICAL">Critical</option>
@@ -1618,6 +1791,53 @@ export default function AdminPanel() {
               <option value="MEDIUM">Medium</option>
               <option value="LOW">Low</option>
             </select>
+
+            <select
+              value={bugSortBy}
+              onChange={(e) => setBugSortBy(e.target.value as any)}
+              style={{ maxWidth: '165px' }}
+            >
+              <option value="PRIORITY">Sort: Priority</option>
+              <option value="NEWEST">Sort: Newest</option>
+              <option value="OLDEST">Sort: Oldest</option>
+              <option value="ID">Sort: Ticket #</option>
+            </select>
+
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '5px',
+                fontSize: '12px',
+                color: '#e2e8f0',
+                cursor: 'pointer',
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={hideResolvedBugs}
+                onChange={(e) => setHideResolvedBugs(e.target.checked)}
+              />
+              Hide Resolved
+            </label>
+
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '5px',
+                fontSize: '12px',
+                color: '#e2e8f0',
+                cursor: 'pointer',
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={onlyWithClues}
+                onChange={(e) => setOnlyWithClues(e.target.checked)}
+              />
+              Has Clues
+            </label>
           </div>
 
           <div className="admin-list-stack">
@@ -1626,6 +1846,8 @@ export default function AdminPanel() {
             ) : (
               filteredBugs.map((bug) => {
                 const prio = bug.priority || 'MEDIUM';
+                const ticketClass = getBugClass(bug);
+                const classMeta = TICKET_CLASS_META[ticketClass];
                 const notes = Array.isArray(bug.admin_notes) ? bug.admin_notes : [];
                 const anomalies: string[] = bug.diagnostic_clues?.flaggedAnomalies || [];
 
@@ -1639,6 +1861,12 @@ export default function AdminPanel() {
                       <div className="admin-list-card-body">
                         <div className="chat-msg-header">
                           <strong style={{ color: '#fde047', fontSize: '15px' }}>#{bug.id}</strong>
+                          <span
+                            className="bug-badge"
+                            style={{ background: classMeta.bg, color: classMeta.color }}
+                          >
+                            {classMeta.label}
+                          </span>
                           <span
                             className="bug-badge"
                             style={{ background: PRIORITY_COLORS[prio] || '#eab308', color: '#111827' }}
@@ -1664,6 +1892,20 @@ export default function AdminPanel() {
                       </div>
 
                       <div className="mod-buttons">
+                        <select
+                          aria-label="Ticket classification"
+                          value={ticketClass}
+                          onChange={(e) =>
+                            handleSetBugClass(bug.id, e.target.value as TicketClassKey)
+                          }
+                          style={{ width: 'auto', padding: '4px 8px', fontSize: '11.5px' }}
+                        >
+                          <option value="BUG">🐞 Bug</option>
+                          <option value="FEATURE">✨ Feature</option>
+                          <option value="QOL">🎨 QoL</option>
+                          <option value="PROPOSAL">💡 Proposal</option>
+                        </select>
+
                         <select
                           value={prio}
                           onChange={(e) => handleUpdateBug(bug.id, { priority: e.target.value })}

@@ -16,6 +16,7 @@ import mediaRouter from './routes/media.js';
 import adminRouter from './routes/admin.js';
 import forumRouter from './routes/forum.js';
 import rankedRouter from './routes/ranked.js';
+import minigamesRoutes from './routes/minigames.js';
 import { GameManager } from './websocket/gameManager.js';
 
 const app = express();
@@ -397,6 +398,7 @@ async function startServer() {
   app.use('/api/auth', createRateLimiter(25, 60_000, 'auth'), authRouter);
   app.use('/api/users', createRateLimiter(25, 60_000, 'users'), authRouter);
   app.use('/api/shop', createRateLimiter(40, 60_000, 'shop'), shopsRouter);
+  app.use('/api/minigames', createRateLimiter(30, 60_000, 'minigames'), minigamesRoutes);
   app.use('/api/media', mediaRouter);
   app.use('/api/admin', adminRouter);
   app.use('/api/forum', forumRouter);

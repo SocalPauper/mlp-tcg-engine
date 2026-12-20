@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useAuth } from '../App';
+import { useAuth, FontScaleId, FontFamilyId } from '../App';
 import { getApiBaseUrl } from '../config';
 import './Navbar.css';
 
@@ -23,6 +23,12 @@ interface NavbarProps {
   setPonyTheme: (theme: PonyThemeId) => void;
   contrastMode: ContrastModeId;
   setContrastMode: (mode: ContrastModeId) => void;
+  fontScale: FontScaleId;
+  setFontScale: (scale: FontScaleId) => void;
+  fontFamily: FontFamilyId;
+  setFontFamily: (family: FontFamilyId) => void;
+  reduceMotion: boolean;
+  setReduceMotion: (reduce: boolean) => void;
   devMode: boolean;
   onToggleDevMode: () => void;
 }
@@ -44,6 +50,17 @@ const CONTRAST_MODE_OPTIONS: { id: ContrastModeId; label: string }[] = [
   { id: 'dark', label: '🌙 Dark' },
 ];
 
+const FONT_SCALE_OPTIONS: { id: FontScaleId; label: string }[] = [
+  { id: 'normal', label: 'Aa 100% Text' },
+  { id: 'large', label: 'Aa 115% Text' },
+  { id: 'xlarge', label: 'Aa 130% Text' },
+];
+
+const FONT_FAMILY_OPTIONS: { id: FontFamilyId; label: string }[] = [
+  { id: 'default', label: '🔤 Default Font' },
+  { id: 'readable', label: '👓 Readable Font' },
+];
+
 const DISCORD_INVITE_URL = 'https://discord.gg/7r3ZnU9N39';
 
 export default function Navbar({
@@ -55,6 +72,12 @@ export default function Navbar({
   setPonyTheme,
   contrastMode,
   setContrastMode,
+  fontScale,
+  setFontScale,
+  fontFamily,
+  setFontFamily,
+  reduceMotion,
+  setReduceMotion,
   devMode,
   onToggleDevMode,
 }: NavbarProps) {
@@ -78,6 +101,7 @@ export default function Navbar({
     { id: 'stable', label: '🐎 The Stable' },
     { id: 'collection', label: '📖 Binder' },
     { id: 'shop', label: '🛍️ Pony Shop' },
+    { id: 'arcade', label: '🎮 Arcade' },
     { id: 'community', label: '🌍 Community Deck Builds' },
     { id: 'standings', label: '🏆 Standings' },
     { id: 'fanPage', label: '🎨 Fan Page' },
@@ -238,9 +262,46 @@ export default function Navbar({
                   </option>
                 ))}
               </select>
+
+              <select
+                aria-label="Global Text Size"
+                className="nav-theme-select"
+                value={fontScale}
+                onChange={(e) => setFontScale(e.target.value as FontScaleId)}
+                title="Adjust global text size for PC and mobile"
+              >
+                {FONT_SCALE_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Font Family"
+                className="nav-theme-select"
+                value={fontFamily}
+                onChange={(e) => setFontFamily(e.target.value as FontFamilyId)}
+                title="Switch to high-legibility font"
+              >
+                {FONT_FAMILY_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div className="nav-utility-pill-row">
+              <button
+                type="button"
+                className={`nav-bug-report-btn ${reduceMotion ? 'is-dev-active' : ''}`}
+                onClick={() => setReduceMotion(!reduceMotion)}
+                title="Disable animations, foil shimmer, and bounce effects"
+              >
+                {reduceMotion ? '🧊 Motion: OFF' : '✨ Motion: ON'}
+              </button>
+
               {isAdmin && (
                 <button
                   type="button"
