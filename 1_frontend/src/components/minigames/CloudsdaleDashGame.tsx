@@ -1,7 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { MiniGameProps } from './types';
 
-type EntityKind = 'cloud' | 'changeling' | 'ring';
+import rainbowDashSprite from './assets/cloudsdale/rainbow-dash.webp';
+import stormCloudSprite from './assets/cloudsdale/storm-cloud.webp';
+import changelingSprite from './assets/cloudsdale/changeling.webp';
+import cutieMarkSprite from './assets/cloudsdale/cutie-mark.webp';
+
+type EntityKind = 'cloud' | 'changeling' | 'cutie_mark';
 
 interface Entity {
   id: number;
@@ -17,6 +22,27 @@ const PLAYER_Y = 440;
 const PLAYER_R = 22;
 const MAX_LIVES = 3;
 
+const ASSET_PATHS = {
+  player: rainbowDashSprite,
+  cloud: stormCloudSprite,
+  changeling: changelingSprite,
+  cutieMark: cutieMarkSprite,
+} as const;
+
+type AssetKey = keyof typeof ASSET_PATHS;
+
+function drawSpriteCentered(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement | undefined,
+  cx: number,
+  cy: number,
+  size: number
+): boolean {
+  if (!img || !img.complete || img.naturalWidth === 0) return false;
+  ctx.drawImage(img, cx - size / 2, cy - size / 2, size, size);
+  return true;
+}
+
 export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
   onComplete,
   onBack,
@@ -28,19 +54,39 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
   const nextIdRef = useRef<number>(1);
   const completedRef = useRef<boolean>(false);
 
+  const assetsRef = useRef<Partial<Record<AssetKey, HTMLImageElement>>>({});
+
   const playerLaneRef = useRef<0 | 1 | 2>(1);
   const playerXRef = useRef<number>(LANE_CENTERS[1]);
   const entitiesRef = useRef<Entity[]>([]);
   const speedRef = useRef<number>(210);
   const distanceRef = useRef<number>(0);
-  const ringsRef = useRef<number>(0);
+  const cutieMarksRef = useRef<number>(0);
   const livesRef = useRef<number>(MAX_LIVES);
   const invulnRef = useRef<number>(0);
   const stripeOffsetRef = useRef<number>(0);
 
   const [phase, setPhase] = useState<'ready' | 'playing' | 'gameover'>('ready');
-  const [hud, setHud] = useState({ distance: 0, rings: 0, lives: MAX_LIVES });
-  const [finalStats, setFinalStats] = useState({ distance: 0, rings: 0, score: 0 });
+  const [hud, setHud] = useState({ distance: 0, cutieMarks: 0, lives: MAX_LIVES });
+  const [finalStats, setFinalStats] = useState({
+    distance: 0,
+    cutieMarks: 0,
+    score: 0,
+  });
+
+  // Preload bundled sprite assets
+  useEffect(() => {
+    (Object.keys(ASSET_PATHS) as AssetKey[]).forEach((key) => {
+      const img = new Image();
+      img.src = ASSET_PATHS[key];
+      img.onload = () => {
+        assetsRef.current[key] = img;
+      };
+      img.onerror = () => {
+        delete assetsRef.current[key];
+      };
+    });
+  }, []);
 
   const moveLane = useCallback((dir: -1 | 1) => {
     const next = Math.max(0, Math.min(2, playerLaneRef.current + dir)) as 0 | 1 | 2;
@@ -53,13 +99,13 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
     entitiesRef.current = [];
     speedRef.current = 210;
     distanceRef.current = 0;
-    ringsRef.current = 0;
+    cutieMarksRef.current = 0;
     livesRef.current = MAX_LIVES;
     invulnRef.current = 0;
     spawnTimerRef.current = 0.6;
     lastTimeRef.current = 0;
     completedRef.current = false;
-    setHud({ distance: 0, rings: 0, lives: MAX_LIVES });
+    setHud({ distance: 0, cutieMarks: 0, lives: MAX_LIVES });
     setPhase('playing');
   }, []);
 
@@ -87,7 +133,7 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
-    // Scrolling speed stripes (subtle lane dividers)
+    // Scrolling lane dividers
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
     ctx.lineWidth = 3;
     ctx.setLineDash([22, 26]);
@@ -100,64 +146,76 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
     }
     ctx.setLineDash([]);
 
+    const sprites = assetsRef.current;
+
     // Draw entities
     for (const ent of entitiesRef.current) {
       const cx = LANE_CENTERS[ent.lane];
       const cy = ent.y;
 
-      if (ent.kind === 'ring') {
-        ctx.save();
-        ctx.strokeStyle = '#fbbf24';
-        ctx.lineWidth = 6;
-        ctx.beginPath();
-        ctx.arc(cx, cy, 16, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.strokeStyle = '#fef08a';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(cx, cy, 16, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
+      if (ent.kind === 'cutie_mark') {
+        if (!drawSpriteCentered(ctx, sprites.cutieMark, cx, cy, 42)) {
+          ctx.save();
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+          ctx.beginPath();
+          ctx.arc(cx, cy, 17, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#fbbf24';
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+
+          ctx.fillStyle = '#38bdf8';
+          ctx.beginPath();
+          ctx.moveTo(cx + 2, cy - 10);
+          ctx.lineTo(cx - 6, cy + 1);
+          ctx.lineTo(cx, cy + 1);
+          ctx.lineTo(cx - 3, cy + 11);
+          ctx.lineTo(cx + 7, cy - 1);
+          ctx.lineTo(cx + 1, cy - 1);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
       } else if (ent.kind === 'cloud') {
-        ctx.save();
-        ctx.fillStyle = '#334155';
-        ctx.beginPath();
-        ctx.arc(cx - 16, cy + 4, 16, 0, Math.PI * 2);
-        ctx.arc(cx, cy - 6, 20, 0, Math.PI * 2);
-        ctx.arc(cx + 16, cy + 4, 16, 0, Math.PI * 2);
-        ctx.fill();
-        // Lightning accent
-        ctx.fillStyle = '#fde047';
-        ctx.beginPath();
-        ctx.moveTo(cx + 2, cy + 8);
-        ctx.lineTo(cx - 6, cy + 20);
-        ctx.lineTo(cx + 1, cy + 20);
-        ctx.lineTo(cx - 4, cy + 32);
-        ctx.lineTo(cx + 9, cy + 16);
-        ctx.lineTo(cx + 2, cy + 16);
-        ctx.closePath();
-        ctx.fill();
-        ctx.restore();
+        if (!drawSpriteCentered(ctx, sprites.cloud, cx, cy, 62)) {
+          ctx.save();
+          ctx.fillStyle = '#334155';
+          ctx.beginPath();
+          ctx.arc(cx - 16, cy + 4, 16, 0, Math.PI * 2);
+          ctx.arc(cx, cy - 6, 20, 0, Math.PI * 2);
+          ctx.arc(cx + 16, cy + 4, 16, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#fde047';
+          ctx.beginPath();
+          ctx.moveTo(cx + 2, cy + 8);
+          ctx.lineTo(cx - 6, cy + 20);
+          ctx.lineTo(cx + 1, cy + 20);
+          ctx.lineTo(cx - 4, cy + 32);
+          ctx.lineTo(cx + 9, cy + 16);
+          ctx.lineTo(cx + 2, cy + 16);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
       } else {
-        // Changeling
-        ctx.save();
-        ctx.fillStyle = '#0f172a';
-        ctx.beginPath();
-        ctx.ellipse(cx, cy, 16, 20, 0, 0, Math.PI * 2);
-        ctx.fill();
-        // Wings
-        ctx.fillStyle = 'rgba(45, 212, 191, 0.55)';
-        ctx.beginPath();
-        ctx.ellipse(cx - 18, cy - 4, 12, 6, -0.4, 0, Math.PI * 2);
-        ctx.ellipse(cx + 18, cy - 4, 12, 6, 0.4, 0, Math.PI * 2);
-        ctx.fill();
-        // Glowing eyes
-        ctx.fillStyle = '#2dd4bf';
-        ctx.beginPath();
-        ctx.arc(cx - 6, cy + 6, 3.2, 0, Math.PI * 2);
-        ctx.arc(cx + 6, cy + 6, 3.2, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+        if (!drawSpriteCentered(ctx, sprites.changeling, cx, cy, 58)) {
+          ctx.save();
+          ctx.fillStyle = '#0f172a';
+          ctx.beginPath();
+          ctx.ellipse(cx, cy, 16, 20, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(45, 212, 191, 0.55)';
+          ctx.beginPath();
+          ctx.ellipse(cx - 18, cy - 4, 12, 6, -0.4, 0, Math.PI * 2);
+          ctx.ellipse(cx + 18, cy - 4, 12, 6, 0.4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#2dd4bf';
+          ctx.beginPath();
+          ctx.arc(cx - 6, cy + 6, 3.2, 0, Math.PI * 2);
+          ctx.arc(cx + 6, cy + 6, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
       }
     }
 
@@ -174,24 +232,24 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
       });
       ctx.globalAlpha = 1;
 
-      // Body
-      ctx.fillStyle = '#38bdf8';
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(px, PLAYER_Y - 22);
-      ctx.lineTo(px - 22, PLAYER_Y + 16);
-      ctx.lineTo(px, PLAYER_Y + 8);
-      ctx.lineTo(px + 22, PLAYER_Y + 16);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
+      if (!drawSpriteCentered(ctx, sprites.player, px, PLAYER_Y, 64)) {
+        ctx.fillStyle = '#38bdf8';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(px, PLAYER_Y - 22);
+        ctx.lineTo(px - 22, PLAYER_Y + 16);
+        ctx.lineTo(px, PLAYER_Y + 8);
+        ctx.lineTo(px + 22, PLAYER_Y + 16);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
 
-      // Highlight crest
-      ctx.fillStyle = '#facc15';
-      ctx.beginPath();
-      ctx.arc(px, PLAYER_Y - 6, 5, 0, Math.PI * 2);
-      ctx.fill();
+        ctx.fillStyle = '#facc15';
+        ctx.beginPath();
+        ctx.arc(px, PLAYER_Y - 6, 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
   }, []);
 
@@ -214,7 +272,6 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
       const dt = Math.min(0.05, (now - lastTimeRef.current) / 1000);
       lastTimeRef.current = now;
 
-      // Smoothly move player toward target lane
       const targetX = LANE_CENTERS[playerLaneRef.current];
       if (reduceMotion) {
         playerXRef.current = targetX;
@@ -222,7 +279,6 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
         playerXRef.current += (targetX - playerXRef.current) * Math.min(1, dt * 16);
       }
 
-      // Ramp speed slowly over time
       speedRef.current = Math.min(460, speedRef.current + dt * 6);
       distanceRef.current += speedRef.current * dt * 0.08;
       stripeOffsetRef.current =
@@ -232,13 +288,12 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
         invulnRef.current = Math.max(0, invulnRef.current - dt);
       }
 
-      // Spawn obstacles and rings
       spawnTimerRef.current -= dt;
       if (spawnTimerRef.current <= 0) {
         const lane = Math.floor(Math.random() * 3) as 0 | 1 | 2;
         const roll = Math.random();
         const kind: EntityKind =
-          roll < 0.28 ? 'ring' : roll < 0.68 ? 'cloud' : 'changeling';
+          roll < 0.28 ? 'cutie_mark' : roll < 0.68 ? 'cloud' : 'changeling';
         entitiesRef.current.push({
           id: nextIdRef.current++,
           lane,
@@ -249,7 +304,6 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
         spawnTimerRef.current = minGap;
       }
 
-      // Advance & collide
       const remaining: Entity[] = [];
       let hudDirty = false;
       for (const ent of entitiesRef.current) {
@@ -258,8 +312,8 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
         const dy = Math.abs(ent.y - PLAYER_Y);
 
         if (dx < PLAYER_R + 12 && dy < PLAYER_R + 12) {
-          if (ent.kind === 'ring') {
-            ringsRef.current += 1;
+          if (ent.kind === 'cutie_mark') {
+            cutieMarksRef.current += 1;
             hudDirty = true;
             continue;
           } else if (invulnRef.current <= 0) {
@@ -268,19 +322,19 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
             hudDirty = true;
             if (livesRef.current <= 0) {
               const dist = Math.floor(distanceRef.current);
-              const rings = ringsRef.current;
+              const cutieMarks = cutieMarksRef.current;
               const score = Math.max(
                 2,
-                Math.min(20, Math.floor(dist / 25) + rings * 2)
+                Math.min(20, Math.floor(dist / 25) + cutieMarks * 2)
               );
-              setFinalStats({ distance: dist, rings, score });
+              setFinalStats({ distance: dist, cutieMarks, score });
               setPhase('gameover');
               if (!completedRef.current) {
                 completedRef.current = true;
                 onComplete({
                   gameId: 'cloudsdale_dash',
                   score,
-                  meta: { distance: dist, rings },
+                  meta: { distance: dist, cutieMarks },
                 });
               }
               drawFrame(ctx, now);
@@ -299,7 +353,7 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
       if (hudDirty || Math.floor(now / 120) !== Math.floor((now - dt * 1000) / 120)) {
         setHud({
           distance: Math.floor(distanceRef.current),
-          rings: ringsRef.current,
+          cutieMarks: cutieMarksRef.current,
           lives: livesRef.current,
         });
       }
@@ -333,7 +387,7 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
         }}
       >
         <span>Dist: {hud.distance}m</span>
-        <span>Rings: {hud.rings}</span>
+        <span>Cutie Marks: {hud.cutieMarks}</span>
         <span>{'❤️'.repeat(Math.max(0, hud.lives))}</span>
       </div>
 
@@ -375,7 +429,7 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
               Cloudsdale Dash
             </h3>
             <p style={{ margin: 0, fontSize: '0.9rem', color: '#cbd5e1' }}>
-              Dodge storm clouds and Changelings, grab gold rings! Use{' '}
+              Dodge storm clouds and Changelings, collect Cutie Marks! Use{' '}
               <strong>← / →</strong> keys or tap left/right.
             </p>
             <button
@@ -407,8 +461,8 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
               Flight Over!
             </h3>
             <p style={{ margin: 0, fontSize: '0.95rem', color: '#f8fafc' }}>
-              Distance: <strong>{finalStats.distance}m</strong> • Rings:{' '}
-              <strong>{finalStats.rings}</strong>
+              Distance: <strong>{finalStats.distance}m</strong> • Cutie Marks:{' '}
+              <strong>{finalStats.cutieMarks}</strong>
             </p>
             <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', justifyContent: 'center' }}>
               <button
@@ -431,7 +485,6 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
         )}
       </div>
 
-      {/* On-screen mobile / mouse controls */}
       <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center' }}>
         <button
           type="button"
