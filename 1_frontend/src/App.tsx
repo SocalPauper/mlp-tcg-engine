@@ -18,7 +18,7 @@ import StandingsHub from './components/StandingsHub';
 import CommunityDecksHub from './components/CommunityDecksHub';
 import AuthModal from './components/AuthModal';
 import SiteTourModal from './components/SiteTourModal';
-import MiniGamesHub from './components/MiniGames';
+import MiniGamesHub from './components/minigames/MiniGamesHub';
 import './index.css';
 import './styles/CardFoil.css';
 

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../App';
 import { getApiBaseUrl } from '../../config';
 import { MemoryMatchGame } from './MemoryMatchGame';
@@ -10,20 +10,19 @@ import './MiniGames.css';
 interface MiniGameDef {
   id: MiniGameId;
   title: string;
-  icon: string;
   description: string;
   rewardLabel: string;
   estTime: string;
   difficulty: 'Easy' | 'Medium' | 'Mixed';
+  silhouetteCover?: boolean;
 }
 
 const MINI_GAMES: MiniGameDef[] = [
   {
     id: 'memory_match',
     title: 'Cutie Mark Match',
-    icon: '🃏',
     description:
-      'Flip and pair matching card art from the Equestria Clash catalog. Fewer moves earn a bigger Pony Points bonus.',
+      'Flip and pair matching card art from the catalog. Fewer moves earn a bigger Pony Points bonus.',
     rewardLabel: 'Up to 15 pts',
     estTime: '~2 min',
     difficulty: 'Easy',
@@ -31,19 +30,18 @@ const MINI_GAMES: MiniGameDef[] = [
   {
     id: 'silhouette_guess',
     title: "Who's That Pony?",
-    icon: '🦄',
     description:
-      'Identify a Mane Character or Friend from their silhouette or cropped card art. Build a streak to multiply your score.',
+      'Identify a Mane Character or Friend from their silhouette before the reveal. Build a streak to boost your score.',
     rewardLabel: 'Up to 20 pts',
     estTime: '~1 min',
     difficulty: 'Medium',
+    silhouetteCover: true,
   },
   {
     id: 'card_quiz',
     title: 'Rules & Lore Quiz',
-    icon: '📚',
     description:
-      'Answer 5 rapid-fire multiple-choice questions generated live from card Elements, Power, Cost, Rarity, and Sets.',
+      'Five quick multiple-choice questions pulled live from card Elements, Power, Cost, Rarity, and Sets.',
     rewardLabel: 'Up to 20 pts',
     estTime: '~2 min',
     difficulty: 'Mixed',
@@ -51,6 +49,10 @@ const MINI_GAMES: MiniGameDef[] = [
 ];
 
 const DAILY_CAP = 100;
+
+function getCardImage(card?: MiniGameCard): string {
+  return card?.image_url || card?.imageUrl || '';
+}
 
 export const MiniGamesHub: React.FC = () => {
   const { user, updateUserPoints } = useAuth();
@@ -97,7 +99,7 @@ export const MiniGamesHub: React.FC = () => {
       if (typeof data.dailyEarned === 'number') setDailyEarned(data.dailyEarned);
       if (typeof data.dailyCap === 'number') setDailyCap(data.dailyCap);
     } catch {
-      // Backend route may not be deployed yet — stay silent in dev
+      // Backend route may not be deployed yet
     }
   }, [user]);
 
@@ -108,6 +110,14 @@ export const MiniGamesHub: React.FC = () => {
   useEffect(() => {
     fetchStatus();
   }, [fetchStatus]);
+
+  // Pick a stable slice of cards with images for the header fan and tile covers
+  const showcaseArt = useMemo(() => {
+    const withArt = cards.filter((c) => Boolean(getCardImage(c)));
+    if (withArt.length === 0) return [];
+    const step = Math.max(1, Math.floor(withArt.length / 6));
+    return [0, 1, 2, 3, 4, 5].map((i) => getCardImage(withArt[(i * step) % withArt.length]));
+  }, [cards]);
 
   const handleGameComplete = useCallback(
     async (result: MiniGameResult) => {
@@ -146,7 +156,7 @@ export const MiniGamesHub: React.FC = () => {
 
         if (data.pointsAwarded > 0) {
           setRewardBanner(
-            `🪙 Earned +${data.pointsAwarded} Pony Points! (${data.dailyEarned} / ${data.dailyCap} today)`
+            `Earned +${data.pointsAwarded} Pony Points! (${data.dailyEarned} / ${data.dailyCap} today)`
           );
         } else {
           setRewardBanner(
@@ -173,19 +183,28 @@ export const MiniGamesHub: React.FC = () => {
   return (
     <section className="mg-hub" aria-label="Equestria Clash Mini-Games Arcade">
       <header className="mg-header">
-        <div className="mg-header-title">
-          <h1>Equestria Arcade</h1>
+        <div className="mg-header-content">
+          <span className="mg-eyebrow">Equestria Clash</span>
+          <h1>Arcade</h1>
           <p>
-            Quick card-powered mini-games while waiting in queue — earn Pony
-            Points for the Pony Shop.
+            Play quick rounds powered by your live card catalog while waiting in
+            queue and earn Pony Points for the shop.
           </p>
         </div>
 
+        {showcaseArt.length >= 3 && (
+          <div className="mg-hero-fan" aria-hidden="true">
+            <img className="mg-hero-card" src={showcaseArt[0]} alt="" />
+            <img className="mg-hero-card" src={showcaseArt[1]} alt="" />
+            <img className="mg-hero-card" src={showcaseArt[2]} alt="" />
+          </div>
+        )}
+
         <div className="mg-points-panel" aria-live="polite">
           <div className="mg-points-row">
-            <span>Daily Mini-Game Points</span>
+            <span>Daily Cap</span>
             <strong>
-              {dailyEarned} / {dailyCap}
+              {dailyEarned} / {dailyCap} pts
             </strong>
           </div>
           <div
@@ -202,8 +221,8 @@ export const MiniGamesHub: React.FC = () => {
 
       {!user && (
         <div className="mg-auth-banner" role="status">
-          You can play in <strong>guest mode</strong> right now. Sign in to save
-          your daily progress and earn <strong>Pony Points</strong>!
+          Playing in <strong>guest mode</strong>. Sign in to save your progress
+          and collect <strong>Pony Points</strong>.
         </div>
       )}
 
@@ -229,45 +248,56 @@ export const MiniGamesHub: React.FC = () => {
 
       {!selectedDef ? (
         <div className="mg-grid">
-          {MINI_GAMES.map((game) => (
-            <article key={game.id} className="mg-card">
-              <div>
-                <div className="mg-card-top">
-                  <span className="mg-icon" aria-hidden="true">
-                    {game.icon}
-                  </span>
+          {MINI_GAMES.map((game, idx) => {
+            const cover = showcaseArt[(idx + 3) % Math.max(1, showcaseArt.length)];
+            return (
+              <article key={game.id} className="mg-card">
+                <div className="mg-card-art-wrap">
+                  {cover && (
+                    <img
+                      src={cover}
+                      alt=""
+                      className={`mg-card-art ${
+                        game.silhouetteCover ? 'mg-card-art-silhouette' : ''
+                      }`}
+                    />
+                  )}
+                  <div className="mg-card-art-fade" />
                   <span className="mg-badge">{game.rewardLabel}</span>
                 </div>
-                <h2>{game.title}</h2>
-                <p>{game.description}</p>
-              </div>
 
-              <div>
-                <div className="mg-card-meta">
-                  <span>{game.estTime}</span>
-                  <span>{game.difficulty}</span>
+                <div className="mg-card-body">
+                  <div>
+                    <h2>{game.title}</h2>
+                    <p>{game.description}</p>
+                  </div>
+
+                  <div>
+                    <div className="mg-card-meta">
+                      <span>{game.estTime}</span>
+                      <span>{game.difficulty}</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="mg-btn"
+                      disabled={loadingCards}
+                      onClick={() => {
+                        setRewardBanner(null);
+                        setActiveGame(game.id);
+                      }}
+                    >
+                      {loadingCards ? 'Loading cards...' : 'Play Now'}
+                    </button>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  className="mg-btn"
-                  disabled={loadingCards}
-                  onClick={() => {
-                    setRewardBanner(null);
-                    setActiveGame(game.id);
-                  }}
-                >
-                  {loadingCards ? 'Loading cards...' : `Play ${game.title}`}
-                </button>
-              </div>
-            </article>
-          ))}
+              </article>
+            );
+          })}
         </div>
       ) : (
         <div className="mg-active-shell">
           <div className="mg-active-bar">
-            <h2 style={{ margin: 0 }}>
-              {selectedDef.icon} {selectedDef.title}
-            </h2>
+            <h2 style={{ margin: 0 }}>{selectedDef.title}</h2>
             <button
               type="button"
               className="mg-btn mg-btn-secondary"
