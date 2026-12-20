@@ -13,6 +13,22 @@ interface Entity {
   lane: 0 | 1 | 2;
   y: number;
   kind: EntityKind;
+  phase: number;
+}
+
+interface BgCloud {
+  x: number;
+  y: number;
+  scale: number;
+  layer: 0 | 1; // 0 = far/slow, 1 = near/faster
+  speedFactor: number;
+}
+
+interface Star {
+  x: number;
+  y: number;
+  r: number;
+  twinkleOffset: number;
 }
 
 const CANVAS_W = 360;
@@ -31,16 +47,72 @@ const ASSET_PATHS = {
 
 type AssetKey = keyof typeof ASSET_PATHS;
 
-function drawSpriteCentered(
+function drawSpriteTransformed(
   ctx: CanvasRenderingContext2D,
   img: HTMLImageElement | undefined,
   cx: number,
   cy: number,
-  size: number
+  w: number,
+  h: number,
+  rotationRad = 0
 ): boolean {
   if (!img || !img.complete || img.naturalWidth === 0) return false;
-  ctx.drawImage(img, cx - size / 2, cy - size / 2, size, size);
+  ctx.save();
+  ctx.translate(cx, cy);
+  if (rotationRad !== 0) ctx.rotate(rotationRad);
+  ctx.drawImage(img, -w / 2, -h / 2, w, h);
+  ctx.restore();
   return true;
+}
+
+function getSkyPalette(dist: number): {
+  top: string;
+  mid: string;
+  bottom: string;
+  starAlpha: number;
+} {
+  if (dist < 200) {
+    // Cloudsdale Day
+    return { top: '#0284c7', mid: '#38bdf8', bottom: '#1e3a8a', starAlpha: 0 };
+  }
+  if (dist < 400) {
+    // Golden Sunset
+    return { top: '#4f46e5', mid: '#f97316', bottom: '#fbbf24', starAlpha: 0.15 };
+  }
+  if (dist < 600) {
+    // Twilight Dusk
+    return { top: '#1e1b4b', mid: '#6d28d9', bottom: '#db2777', starAlpha: 0.65 };
+  }
+  // Night Sky / Starlight Dash
+  return { top: '#020617', mid: '#0f172a', bottom: '#1e1b4b', starAlpha: 0.95 };
+}
+
+function makeBgClouds(): BgCloud[] {
+  const clouds: BgCloud[] = [];
+  for (let i = 0; i < 10; i++) {
+    const layer: 0 | 1 = i < 6 ? 0 : 1;
+    clouds.push({
+      x: Math.random() * CANVAS_W,
+      y: Math.random() * CANVAS_H,
+      scale: layer === 0 ? 0.55 + Math.random() * 0.45 : 0.85 + Math.random() * 0.5,
+      layer,
+      speedFactor: layer === 0 ? 0.25 + Math.random() * 0.12 : 0.52 + Math.random() * 0.18,
+    });
+  }
+  return clouds;
+}
+
+function makeStars(): Star[] {
+  const stars: Star[] = [];
+  for (let i = 0; i < 28; i++) {
+    stars.push({
+      x: Math.random() * CANVAS_W,
+      y: Math.random() * CANVAS_H,
+      r: 1 + Math.random() * 1.6,
+      twinkleOffset: Math.random() * Math.PI * 2,
+    });
+  }
+  return stars;
 }
 
 export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
@@ -55,9 +127,12 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
   const completedRef = useRef<boolean>(false);
 
   const assetsRef = useRef<Partial<Record<AssetKey, HTMLImageElement>>>({});
+  const bgCloudsRef = useRef<BgCloud[]>(makeBgClouds());
+  const starsRef = useRef<Star[]>(makeStars());
 
   const playerLaneRef = useRef<0 | 1 | 2>(1);
   const playerXRef = useRef<number>(LANE_CENTERS[1]);
+  const playerTiltRef = useRef<number>(0);
   const entitiesRef = useRef<Entity[]>([]);
   const speedRef = useRef<number>(210);
   const distanceRef = useRef<number>(0);
@@ -96,6 +171,7 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
   const startGame = useCallback(() => {
     playerLaneRef.current = 1;
     playerXRef.current = LANE_CENTERS[1];
+    playerTiltRef.current = 0;
     entitiesRef.current = [];
     speedRef.current = 210;
     distanceRef.current = 0;
@@ -125,16 +201,50 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
   }, [phase, moveLane]);
 
   const drawFrame = useCallback((ctx: CanvasRenderingContext2D, now: number) => {
-    // Sky gradient background
+    const dist = distanceRef.current;
+    const palette = getSkyPalette(dist);
+    const t = now * 0.001;
+
+    // 1. Dynamic sky gradient
     const sky = ctx.createLinearGradient(0, 0, 0, CANVAS_H);
-    sky.addColorStop(0, '#0ea5e9');
-    sky.addColorStop(0.55, '#38bdf8');
-    sky.addColorStop(1, '#1e3a8a');
+    sky.addColorStop(0, palette.top);
+    sky.addColorStop(0.55, palette.mid);
+    sky.addColorStop(1, palette.bottom);
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
-    // Scrolling lane dividers
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+    // 2. Twinkling stars at dusk/night
+    if (palette.starAlpha > 0) {
+      for (const s of starsRef.current) {
+        const twinkle = 0.55 + 0.45 * Math.sin(t * 2.5 + s.twinkleOffset);
+        ctx.fillStyle = `rgba(255, 255, 255, ${(palette.starAlpha * twinkle).toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 3. Parallax background clouds
+    const drawCloudLayer = (layer: 0 | 1) => {
+      const alpha = layer === 0 ? 0.22 : 0.34;
+      ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
+      for (const c of bgCloudsRef.current) {
+        if (c.layer !== layer) continue;
+        ctx.save();
+        ctx.translate(c.x, c.y);
+        ctx.scale(c.scale, c.scale);
+        ctx.beginPath();
+        ctx.arc(-18, 4, 16, 0, Math.PI * 2);
+        ctx.arc(0, -6, 22, 0, Math.PI * 2);
+        ctx.arc(20, 4, 17, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    };
+    drawCloudLayer(0);
+
+    // 4. Subtle scrolling lane dividers
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
     ctx.lineWidth = 3;
     ctx.setLineDash([22, 26]);
     ctx.lineDashOffset = -stripeOffsetRef.current;
@@ -146,109 +256,121 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
     }
     ctx.setLineDash([]);
 
+    drawCloudLayer(1);
+
     const sprites = assetsRef.current;
 
-    // Draw entities
+    // 5. Draw entities with dynamic animations
     for (const ent of entitiesRef.current) {
-      const cx = LANE_CENTERS[ent.lane];
+      const baseCx = LANE_CENTERS[ent.lane];
       const cy = ent.y;
 
       if (ent.kind === 'cutie_mark') {
-        if (!drawSpriteCentered(ctx, sprites.cutieMark, cx, cy, 42)) {
+        const pulse = 1 + 0.1 * Math.sin(t * 6 + ent.phase);
+        const bobY = Math.sin(t * 5 + ent.phase) * 3;
+        const size = 44 * pulse;
+
+        // Soft glowing aura
+        ctx.save();
+        ctx.fillStyle = 'rgba(254, 240, 138, 0.28)';
+        ctx.beginPath();
+        ctx.arc(baseCx, cy + bobY, 22 * pulse, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        if (!drawSpriteTransformed(ctx, sprites.cutieMark, baseCx, cy + bobY, size, size)) {
           ctx.save();
           ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
           ctx.beginPath();
-          ctx.arc(cx, cy, 17, 0, Math.PI * 2);
+          ctx.arc(baseCx, cy + bobY, 17, 0, Math.PI * 2);
           ctx.fill();
           ctx.strokeStyle = '#fbbf24';
           ctx.lineWidth = 2.5;
           ctx.stroke();
-
-          ctx.fillStyle = '#38bdf8';
-          ctx.beginPath();
-          ctx.moveTo(cx + 2, cy - 10);
-          ctx.lineTo(cx - 6, cy + 1);
-          ctx.lineTo(cx, cy + 1);
-          ctx.lineTo(cx - 3, cy + 11);
-          ctx.lineTo(cx + 7, cy - 1);
-          ctx.lineTo(cx + 1, cy - 1);
-          ctx.closePath();
-          ctx.fill();
           ctx.restore();
         }
       } else if (ent.kind === 'cloud') {
-        if (!drawSpriteCentered(ctx, sprites.cloud, cx, cy, 62)) {
+        const rumbleX = Math.sin(t * 14 + ent.phase) * 1.4;
+        const scale = 1 + 0.03 * Math.sin(t * 4 + ent.phase);
+        if (!drawSpriteTransformed(ctx, sprites.cloud, baseCx + rumbleX, cy, 66 * scale, 66 * scale)) {
           ctx.save();
           ctx.fillStyle = '#334155';
           ctx.beginPath();
-          ctx.arc(cx - 16, cy + 4, 16, 0, Math.PI * 2);
-          ctx.arc(cx, cy - 6, 20, 0, Math.PI * 2);
-          ctx.arc(cx + 16, cy + 4, 16, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = '#fde047';
-          ctx.beginPath();
-          ctx.moveTo(cx + 2, cy + 8);
-          ctx.lineTo(cx - 6, cy + 20);
-          ctx.lineTo(cx + 1, cy + 20);
-          ctx.lineTo(cx - 4, cy + 32);
-          ctx.lineTo(cx + 9, cy + 16);
-          ctx.lineTo(cx + 2, cy + 16);
-          ctx.closePath();
+          ctx.arc(baseCx - 16 + rumbleX, cy + 4, 16, 0, Math.PI * 2);
+          ctx.arc(baseCx + rumbleX, cy - 6, 20, 0, Math.PI * 2);
+          ctx.arc(baseCx + 16 + rumbleX, cy + 4, 16, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
         }
       } else {
-        if (!drawSpriteCentered(ctx, sprites.changeling, cx, cy, 58)) {
+        // Changeling: rotated 180° to face downward toward Rainbow Dash + wing flap & swoop
+        const swoopX = Math.sin(t * 5 + ent.phase) * 6;
+        const flapW = 60 * (0.9 + 0.14 * Math.sin(t * 18 + ent.phase));
+        const flapH = 60 * (0.96 + 0.05 * Math.cos(t * 18 + ent.phase));
+        const tilt = Math.cos(t * 5 + ent.phase) * 0.08;
+
+        if (
+          !drawSpriteTransformed(
+            ctx,
+            sprites.changeling,
+            baseCx + swoopX,
+            cy,
+            flapW,
+            flapH,
+            Math.PI + tilt
+          )
+        ) {
           ctx.save();
           ctx.fillStyle = '#0f172a';
           ctx.beginPath();
-          ctx.ellipse(cx, cy, 16, 20, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = 'rgba(45, 212, 191, 0.55)';
-          ctx.beginPath();
-          ctx.ellipse(cx - 18, cy - 4, 12, 6, -0.4, 0, Math.PI * 2);
-          ctx.ellipse(cx + 18, cy - 4, 12, 6, 0.4, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = '#2dd4bf';
-          ctx.beginPath();
-          ctx.arc(cx - 6, cy + 6, 3.2, 0, Math.PI * 2);
-          ctx.arc(cx + 6, cy + 6, 3.2, 0, Math.PI * 2);
+          ctx.ellipse(baseCx + swoopX, cy, 16, 20, 0, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
         }
       }
     }
 
-    // Draw Rainbow Dash trail + flyer
+    // 6. Draw Rainbow Dash with banking tilt, hover bob, and animated rainbow trail
     const px = playerXRef.current;
+    const bobY = Math.sin(t * 8) * 2.5;
     const blinking = invulnRef.current > 0 && Math.floor(now / 90) % 2 === 0;
     if (!blinking) {
       const trailColors = ['#ef4444', '#f97316', '#facc15', '#22c55e', '#3b82f6', '#a855f7'];
       trailColors.forEach((color, idx) => {
         ctx.fillStyle = color;
-        ctx.globalAlpha = 0.78;
-        const xOff = (idx - 2.5) * 4.5;
-        ctx.fillRect(px + xOff - 2, PLAYER_Y + 12, 4.5, 42);
+        ctx.globalAlpha = 0.72;
+        const xOff = (idx - 2.5) * 4.5 + Math.sin(t * 16 + idx * 0.6) * 1.5;
+        const len = 38 + Math.sin(t * 12 + idx) * 6;
+        ctx.fillRect(px + xOff - 2, PLAYER_Y + bobY + 14, 4.5, len);
       });
       ctx.globalAlpha = 1;
 
-      if (!drawSpriteCentered(ctx, sprites.player, px, PLAYER_Y, 64)) {
+      if (
+        !drawSpriteTransformed(
+          ctx,
+          sprites.player,
+          px,
+          PLAYER_Y + bobY,
+          68,
+          68,
+          playerTiltRef.current
+        )
+      ) {
+        ctx.save();
+        ctx.translate(px, PLAYER_Y + bobY);
+        ctx.rotate(playerTiltRef.current);
         ctx.fillStyle = '#38bdf8';
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = 2.5;
         ctx.beginPath();
-        ctx.moveTo(px, PLAYER_Y - 22);
-        ctx.lineTo(px - 22, PLAYER_Y + 16);
-        ctx.lineTo(px, PLAYER_Y + 8);
-        ctx.lineTo(px + 22, PLAYER_Y + 16);
+        ctx.moveTo(0, -22);
+        ctx.lineTo(-22, 16);
+        ctx.lineTo(0, 8);
+        ctx.lineTo(22, 16);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
-
-        ctx.fillStyle = '#facc15';
-        ctx.beginPath();
-        ctx.arc(px, PLAYER_Y - 6, 5, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.restore();
       }
     }
   }, []);
@@ -273,16 +395,30 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
       lastTimeRef.current = now;
 
       const targetX = LANE_CENTERS[playerLaneRef.current];
+      const dxToTarget = targetX - playerXRef.current;
       if (reduceMotion) {
         playerXRef.current = targetX;
+        playerTiltRef.current = 0;
       } else {
-        playerXRef.current += (targetX - playerXRef.current) * Math.min(1, dt * 16);
+        playerXRef.current += dxToTarget * Math.min(1, dt * 16);
+        // Smooth banking angle while shifting lanes
+        const desiredTilt = Math.max(-0.28, Math.min(0.28, dxToTarget * 0.008));
+        playerTiltRef.current += (desiredTilt - playerTiltRef.current) * Math.min(1, dt * 14);
       }
 
       speedRef.current = Math.min(460, speedRef.current + dt * 6);
       distanceRef.current += speedRef.current * dt * 0.08;
       stripeOffsetRef.current =
         (stripeOffsetRef.current + speedRef.current * dt) % 48;
+
+      // Scroll parallax background clouds
+      for (const c of bgCloudsRef.current) {
+        c.y += speedRef.current * c.speedFactor * dt;
+        if (c.y > CANVAS_H + 50) {
+          c.y = -50;
+          c.x = Math.random() * CANVAS_W;
+        }
+      }
 
       if (invulnRef.current > 0) {
         invulnRef.current = Math.max(0, invulnRef.current - dt);
@@ -299,6 +435,7 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
           lane,
           y: -36,
           kind,
+          phase: Math.random() * Math.PI * 2,
         });
         const minGap = Math.max(0.42, 0.95 - (speedRef.current - 210) / 500);
         spawnTimerRef.current = minGap;
