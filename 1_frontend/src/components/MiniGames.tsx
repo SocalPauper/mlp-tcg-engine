@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth } from '../App';
 import './MiniGames.css';
 
 export type MiniGameId = 'memory_match' | 'silhouette_guess' | 'card_quiz';
