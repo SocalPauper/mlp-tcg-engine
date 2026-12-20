@@ -68,7 +68,6 @@ export const MemoryMatchGame: React.FC<MiniGameProps> = ({
     [tiles]
   );
 
-  // Timer stops once the board is cleared
   useEffect(() => {
     if (isComplete || tiles.length === 0) return;
     const id = window.setInterval(() => {
@@ -107,11 +106,9 @@ export const MemoryMatchGame: React.FC<MiniGameProps> = ({
       setTiles(updated);
       setFlippedUids([]);
 
-      const allDone = updated.every((t) => t.matched);
-      if (allDone) {
+      if (updated.every((t) => t.matched)) {
         setIsComplete(true);
         const totalMoves = moves + 1;
-        // Higher score for fewer moves (clamped 5..15)
         const computedScore = Math.max(5, Math.min(15, 21 - totalMoves));
         onComplete({
           gameId: 'memory_match',
@@ -172,16 +169,16 @@ export const MemoryMatchGame: React.FC<MiniGameProps> = ({
 
       {isComplete && (
         <div className="mg-auth-banner" role="status">
-          🎉 Board cleared in <strong>{moves} moves</strong> ({elapsedSec}s)!
+          Board cleared in <strong>{moves} moves</strong> ({elapsedSec}s)!
         </div>
       )}
 
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))',
+          gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
           gap: '0.85rem',
-          maxWidth: '640px',
+          maxWidth: '520px',
           margin: '0 auto',
         }}
       >
@@ -201,17 +198,17 @@ export const MemoryMatchGame: React.FC<MiniGameProps> = ({
                 overflow: 'hidden',
                 cursor: tile.matched ? 'default' : 'pointer',
                 border: tile.matched
-                  ? '2px solid var(--accent-secondary, #fbbf24)'
-                  : '2px solid var(--border-color, rgba(255, 255, 255, 0.2))',
+                  ? '2px solid #34d399'
+                  : '2px solid rgba(251, 191, 36, 0.45)',
                 background: isFaceUp
                   ? 'var(--surface-elevated, #1e1b4b)'
-                  : 'linear-gradient(135deg, var(--accent-primary, #7e22ce), var(--surface-card, #1e1b4b))',
+                  : 'radial-gradient(circle at 30% 25%, rgba(251, 191, 36, 0.18), transparent 60%), linear-gradient(145deg, #2e1065, #0f172a)',
                 opacity: tile.matched ? 0.85 : 1,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                fontSize: '1.8rem',
-                color: '#fff',
+                fontSize: '1.6rem',
+                color: 'rgba(251, 191, 36, 0.85)',
               }}
             >
               {isFaceUp ? (
@@ -227,7 +224,7 @@ export const MemoryMatchGame: React.FC<MiniGameProps> = ({
                   }}
                 />
               ) : (
-                <span aria-hidden="true">✨</span>
+                <span aria-hidden="true">✦</span>
               )}
             </button>
           );

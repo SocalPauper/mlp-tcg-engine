@@ -7,6 +7,10 @@ function getCardImage(card: MiniGameCard): string {
   return card.image_url || card.imageUrl || '';
 }
 
+function cleanBaseName(name: string): string {
+  return name.replace(/\s*\([^)]*\)\s*/g, '').trim();
+}
+
 function shuffle<T>(items: T[]): T[] {
   const arr = [...items];
   for (let i = arr.length - 1; i > 0; i--) {
@@ -18,12 +22,12 @@ function shuffle<T>(items: T[]): T[] {
 
 interface RoundData {
   answer: MiniGameCard;
+  answerLabel: string;
   options: string[];
 }
 
 function buildRounds(cards: MiniGameCard[]): RoundData[] {
   const withImages = cards.filter((c) => Boolean(getCardImage(c)) && Boolean(c.name));
-  // Prefer Friend / Mane Character cards if card_type is populated
   const characterCards = withImages.filter((c) => {
     const t = (c.card_type || '').toLowerCase();
     return t.includes('friend') || t.includes('mane') || t.includes('character');
@@ -31,25 +35,34 @@ function buildRounds(cards: MiniGameCard[]): RoundData[] {
 
   const poolSource = characterCards.length >= 8 ? characterCards : withImages;
 
-  // Deduplicate by name so the player doesn't get duplicate-name distractors
-  const uniqueByName = Array.from(
-    new Map(poolSource.map((c) => [c.name.trim().toLowerCase(), c])).values()
+  // Deduplicate by cleaned base name so promo variants don't collide
+  const uniqueByBaseName = Array.from(
+    new Map(
+      poolSource.map((c) => [cleanBaseName(c.name).toLowerCase(), c])
+    ).values()
   );
 
-  if (uniqueByName.length < 4) return [];
+  if (uniqueByBaseName.length < 4) return [];
 
-  const pickedAnswers = shuffle(uniqueByName).slice(0, Math.min(TOTAL_ROUNDS, uniqueByName.length));
+  const pickedAnswers = shuffle(uniqueByBaseName).slice(
+    0,
+    Math.min(TOTAL_ROUNDS, uniqueByBaseName.length)
+  );
 
   return pickedAnswers.map((answer) => {
+    const answerLabel = cleanBaseName(answer.name);
     const distractors = shuffle(
-      uniqueByName.filter((c) => c.name.trim().toLowerCase() !== answer.name.trim().toLowerCase())
+      uniqueByBaseName.filter(
+        (c) => cleanBaseName(c.name).toLowerCase() !== answerLabel.toLowerCase()
+      )
     )
       .slice(0, 3)
-      .map((c) => c.name);
+      .map((c) => cleanBaseName(c.name));
 
     return {
       answer,
-      options: shuffle([answer.name, ...distractors]),
+      answerLabel,
+      options: shuffle([answerLabel, ...distractors]),
     };
   });
 }
@@ -83,8 +96,7 @@ export const SilhouetteGuessGame: React.FC<MiniGameProps> = ({
     if (!current || selected !== null || isComplete) return;
     setSelected(choice);
 
-    const isRight = choice === current.answer.name;
-    if (isRight) {
+    if (choice === current.answerLabel) {
       setCorrectCount((c) => c + 1);
       setStreak((s) => {
         const next = s + 1;
@@ -99,7 +111,6 @@ export const SilhouetteGuessGame: React.FC<MiniGameProps> = ({
   const handleNext = () => {
     if (roundIdx + 1 >= rounds.length) {
       setIsComplete(true);
-      // Up to 20 pts: 3 pts per correct + streak bonus (up to +5)
       const base = correctCount * 3;
       const bonus = bestStreak >= 3 ? Math.min(5, bestStreak) : 0;
       const computedScore = Math.max(2, Math.min(20, base + bonus));
@@ -142,8 +153,20 @@ export const SilhouetteGuessGame: React.FC<MiniGameProps> = ({
         <p style={{ marginBottom: '1.25rem' }}>
           Best streak: <strong>{bestStreak}</strong>
         </p>
-        <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center', flexWrap: 'wrap' }}>
-          <button type="button" className="mg-btn" style={{ width: 'auto' }} onClick={restart}>
+        <div
+          style={{
+            display: 'flex',
+            gap: '0.75rem',
+            justifyContent: 'center',
+            flexWrap: 'wrap',
+          }}
+        >
+          <button
+            type="button"
+            className="mg-btn"
+            style={{ width: 'auto' }}
+            onClick={restart}
+          >
             ↻ Play Again
           </button>
           <button type="button" className="mg-btn mg-btn-secondary" onClick={onBack}>
@@ -172,7 +195,7 @@ export const SilhouetteGuessGame: React.FC<MiniGameProps> = ({
           Round {roundIdx + 1} / {rounds.length}
         </span>
         <span>Score: {correctCount}</span>
-        <span>Streak: {streak}🔥</span>
+        <span>Streak: {streak}</span>
       </div>
 
       <div
@@ -182,7 +205,7 @@ export const SilhouetteGuessGame: React.FC<MiniGameProps> = ({
           margin: '0 auto 1.25rem',
           borderRadius: '14px',
           overflow: 'hidden',
-          border: '2px solid var(--border-color, rgba(255, 255, 255, 0.2))',
+          border: '2px solid rgba(251, 191, 36, 0.45)',
           background: 'var(--surface-elevated, #111827)',
           display: 'flex',
           alignItems: 'center',
@@ -191,14 +214,17 @@ export const SilhouetteGuessGame: React.FC<MiniGameProps> = ({
       >
         <img
           src={imgUrl}
-          alt={revealed ? current.answer.name : 'Mystery pony silhouette'}
+          alt={revealed ? current.answer.name : 'Mystery pony clue'}
           style={{
             width: '100%',
             height: '100%',
             objectFit: 'cover',
-            filter: revealed ? 'none' : 'brightness(0) contrast(1.2)',
-            transform: revealed ? 'none' : 'scale(1.08)',
-            transition: 'filter 0.25s ease, transform 0.25s ease',
+            objectPosition: revealed ? 'center center' : '50% 36%',
+            filter: revealed
+              ? 'none'
+              : 'blur(7px) brightness(0.78) contrast(1.15) saturate(1.15)',
+            transform: revealed ? 'scale(1)' : 'scale(2.15)',
+            transition: 'filter 0.3s ease, transform 0.3s ease, object-position 0.3s ease',
           }}
         />
       </div>
@@ -212,7 +238,7 @@ export const SilhouetteGuessGame: React.FC<MiniGameProps> = ({
         }}
       >
         {current.options.map((opt) => {
-          const isAnswer = opt === current.answer.name;
+          const isAnswer = opt === current.answerLabel;
           const isPicked = opt === selected;
           let bg = 'var(--surface-elevated, rgba(255, 255, 255, 0.08))';
           let border = '1px solid var(--border-color, rgba(255, 255, 255, 0.18))';
@@ -250,9 +276,9 @@ export const SilhouetteGuessGame: React.FC<MiniGameProps> = ({
       {revealed && (
         <div>
           <p style={{ marginBottom: '0.75rem', fontWeight: 700 }}>
-            {selected === current.answer.name
-              ? `✅ Correct! It's ${current.answer.name}!`
-              : `❌ That was ${current.answer.name}.`}
+            {selected === current.answerLabel
+              ? `Correct! It's ${current.answerLabel}!`
+              : `That was ${current.answerLabel}.`}
           </p>
           <button
             type="button"

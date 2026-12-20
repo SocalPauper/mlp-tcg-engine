@@ -31,24 +31,43 @@ function buildQuestions(cards: MiniGameCard[]): QuizQuestion[] {
     new Set(cards.map((c) => c.set_code?.trim()).filter(Boolean) as string[])
   );
   const uniqueCosts = Array.from(
-    new Set(cards.map((c) => c.cost).filter((v): v is number => typeof v === 'number'))
+    new Set(
+      cards
+        .map((c) => c.cost)
+        .filter((v): v is number => typeof v === 'number' && v > 0)
+    )
   );
   const uniquePowers = Array.from(
-    new Set(cards.map((c) => c.power).filter((v): v is number => typeof v === 'number'))
+    new Set(
+      cards
+        .map((c) => c.power)
+        .filter((v): v is number => typeof v === 'number' && v > 0)
+    )
   );
 
-  const pool = shuffle(cards.filter((c) => Boolean(c.name)));
+  const pool = shuffle(cards.filter((c) => Boolean(c.name) && Boolean(c.id)));
   const questions: QuizQuestion[] = [];
 
   for (const card of pool) {
     if (questions.length >= TOTAL_QUESTIONS) break;
 
+    const cardLabel = `"${card.name}" (${card.id})`;
+    const typeLower = (card.card_type || '').toLowerCase();
+    const isNonCombatType =
+      typeLower.includes('mane') ||
+      typeLower.includes('story') ||
+      typeLower.includes('scene') ||
+      typeLower.includes('event') ||
+      typeLower.includes('item');
+
     const builders: (() => QuizQuestion | null)[] = [
       () => {
         if (!card.element || uniqueElements.length < 4) return null;
-        const distractors = shuffle(uniqueElements.filter((e) => e !== card.element)).slice(0, 3);
+        const distractors = shuffle(
+          uniqueElements.filter((e) => e !== card.element)
+        ).slice(0, 3);
         return {
-          prompt: `Which Element is "${card.name}"?`,
+          prompt: `Which Element is ${cardLabel}?`,
           answer: card.element,
           options: shuffle([card.element, ...distractors]),
           cardName: card.name,
@@ -56,13 +75,21 @@ function buildQuestions(cards: MiniGameCard[]): QuizQuestion[] {
         };
       },
       () => {
-        if (typeof card.cost !== 'number' || uniqueCosts.length < 4) return null;
+        if (
+          typeof card.cost !== 'number' ||
+          card.cost <= 0 ||
+          typeLower.includes('mane') ||
+          typeLower.includes('story') ||
+          uniqueCosts.length < 4
+        ) {
+          return null;
+        }
         const answer = String(card.cost);
         const distractors = shuffle(uniqueCosts.filter((c) => c !== card.cost))
           .slice(0, 3)
           .map(String);
         return {
-          prompt: `What is the Cost of "${card.name}"?`,
+          prompt: `What is the Cost of ${cardLabel}?`,
           answer,
           options: shuffle([answer, ...distractors]),
           cardName: card.name,
@@ -70,13 +97,20 @@ function buildQuestions(cards: MiniGameCard[]): QuizQuestion[] {
         };
       },
       () => {
-        if (typeof card.power !== 'number' || uniquePowers.length < 4) return null;
+        if (
+          isNonCombatType ||
+          typeof card.power !== 'number' ||
+          card.power <= 0 ||
+          uniquePowers.length < 4
+        ) {
+          return null;
+        }
         const answer = String(card.power);
         const distractors = shuffle(uniquePowers.filter((p) => p !== card.power))
           .slice(0, 3)
           .map(String);
         return {
-          prompt: `What is the Power of "${card.name}"?`,
+          prompt: `What is the Power of ${cardLabel}?`,
           answer,
           options: shuffle([answer, ...distractors]),
           cardName: card.name,
@@ -85,9 +119,11 @@ function buildQuestions(cards: MiniGameCard[]): QuizQuestion[] {
       },
       () => {
         if (!card.rarity || uniqueRarities.length < 4) return null;
-        const distractors = shuffle(uniqueRarities.filter((r) => r !== card.rarity)).slice(0, 3);
+        const distractors = shuffle(
+          uniqueRarities.filter((r) => r !== card.rarity)
+        ).slice(0, 3);
         return {
-          prompt: `What Rarity is "${card.name}"?`,
+          prompt: `What Rarity is ${cardLabel}?`,
           answer: card.rarity,
           options: shuffle([card.rarity, ...distractors]),
           cardName: card.name,
@@ -96,9 +132,11 @@ function buildQuestions(cards: MiniGameCard[]): QuizQuestion[] {
       },
       () => {
         if (!card.set_code || uniqueSets.length < 4) return null;
-        const distractors = shuffle(uniqueSets.filter((s) => s !== card.set_code)).slice(0, 3);
+        const distractors = shuffle(
+          uniqueSets.filter((s) => s !== card.set_code)
+        ).slice(0, 3);
         return {
-          prompt: `Which Set does "${card.name}" belong to?`,
+          prompt: `Which Set does ${cardLabel} belong to?`,
           answer: card.set_code,
           options: shuffle([card.set_code, ...distractors]),
           cardName: card.name,
@@ -124,7 +162,9 @@ export const CardQuizGame: React.FC<MiniGameProps> = ({
   onComplete,
   onBack,
 }) => {
-  const [questions, setQuestions] = useState<QuizQuestion[]>(() => buildQuestions(cards));
+  const [questions, setQuestions] = useState<QuizQuestion[]>(() =>
+    buildQuestions(cards)
+  );
   const [qIdx, setQIdx] = useState<number>(0);
   const [selected, setSelected] = useState<string | null>(null);
   const [correctCount, setCorrectCount] = useState<number>(0);
@@ -151,7 +191,6 @@ export const CardQuizGame: React.FC<MiniGameProps> = ({
   const handleNext = () => {
     if (qIdx + 1 >= questions.length) {
       setIsComplete(true);
-      // Up to 20 pts: 4 pts per correct answer (min 2)
       const computedScore = Math.max(2, Math.min(20, correctCount * 4));
       onComplete({
         gameId: 'card_quiz',
@@ -196,7 +235,12 @@ export const CardQuizGame: React.FC<MiniGameProps> = ({
             marginTop: '1rem',
           }}
         >
-          <button type="button" className="mg-btn" style={{ width: 'auto' }} onClick={restart}>
+          <button
+            type="button"
+            className="mg-btn"
+            style={{ width: 'auto' }}
+            onClick={restart}
+          >
             ↻ Play Again
           </button>
           <button type="button" className="mg-btn mg-btn-secondary" onClick={onBack}>
@@ -236,7 +280,7 @@ export const CardQuizGame: React.FC<MiniGameProps> = ({
             margin: '0 auto 1rem',
             borderRadius: '12px',
             overflow: 'hidden',
-            border: '2px solid var(--border-color, rgba(255, 255, 255, 0.2))',
+            border: '2px solid rgba(251, 191, 36, 0.45)',
           }}
         >
           <img
@@ -290,8 +334,8 @@ export const CardQuizGame: React.FC<MiniGameProps> = ({
         <div>
           <p style={{ marginBottom: '0.75rem', fontWeight: 700 }}>
             {selected === current.answer
-              ? '✅ Spot on!'
-              : `❌ The correct answer was ${current.answer}.`}
+              ? 'Spot on!'
+              : `The correct answer was ${current.answer}.`}
           </p>
           <button
             type="button"
