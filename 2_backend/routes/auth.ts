@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { pool } from '../../4_data/db.js';
-import { sendVerificationEmail } from '../services/mailer.js';
+import { sendVerificationEmail, sendPasswordResetEmail } from '../services/mailer.js';
 import { authenticateToken, AuthenticatedRequest } from '../middleware/authMiddleware.js';
 import { routeCache } from '../utils/ttlCache.js';
 
@@ -15,11 +15,30 @@ function getAuthMeCacheKey(userId: string | number) {
   return `auth:me:${String(userId)}`;
 }
 
+function generateRecoveryKey(): string {
+  const raw = crypto.randomBytes(8).toString('hex').toUpperCase();
+  return `EC-${raw.slice(0, 4)}-${raw.slice(4, 8)}-${raw.slice(8, 12)}-${raw.slice(12, 16)}`;
+}
+
+function hashSha256(value: string): string {
+  return crypto.createHash('sha256').update(value).digest('hex');
+}
+
 async function ensureAlphaTesterColumns(clientOrPool: any) {
   await clientOrPool.query(`
     ALTER TABLE auth.users
       ADD COLUMN IF NOT EXISTS is_alpha_tester BOOLEAN DEFAULT FALSE,
       ADD COLUMN IF NOT EXISTS alpha_tester_granted_at TIMESTAMPTZ;
+  `);
+}
+
+async function ensureRecoveryColumns(clientOrPool: any) {
+  await clientOrPool.query(`
+    ALTER TABLE auth.users
+      ADD COLUMN IF NOT EXISTS reset_token_hash TEXT,
+      ADD COLUMN IF NOT EXISTS reset_token_expires TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS recovery_key_hash TEXT,
+      ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE;
   `);
 }
 
@@ -36,10 +55,12 @@ router.get('/me', authenticateToken, async (req: AuthenticatedRequest, res) => {
     }
 
     await ensureAlphaTesterColumns(pool);
+    await ensureRecoveryColumns(pool);
 
     const result = await pool.query(
       `SELECT id, username, display_name, email, is_safe_mode, is_verified, is_admin,
               COALESCE(is_alpha_tester, FALSE) AS is_alpha_tester,
+              COALESCE(must_change_password, FALSE) AS must_change_password,
               reward_points, win_streak
        FROM auth.users WHERE id = $1`,
       [userId]
@@ -62,6 +83,7 @@ router.get('/me', authenticateToken, async (req: AuthenticatedRequest, res) => {
         is_admin: adminFlag,
         isAlphaTester: alphaFlag,
         is_alpha_tester: alphaFlag,
+        mustChangePassword: Boolean(user.must_change_password),
         reward_points: user.reward_points ?? 500,
         win_streak: user.win_streak ?? 0,
       },
@@ -215,6 +237,7 @@ router.post('/register', async (req, res) => {
 
   const client = await pool.connect();
   try {
+    await ensureRecoveryColumns(client);
     await client.query('BEGIN');
 
     const existing = await client.query(
@@ -233,12 +256,14 @@ router.post('/register', async (req, res) => {
 
     const isVerified = !email;
     const isSafeMode = !(age >= 13);
+    const rawRecoveryKey = !email ? generateRecoveryKey() : null;
+    const recoveryKeyHash = rawRecoveryKey ? hashSha256(rawRecoveryKey) : null;
 
     const insertResult = await client.query(
-      `INSERT INTO auth.users (username, display_name, email, password_hash, age, verification_token, is_verified, is_safe_mode, reward_points, is_admin)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 500, FALSE) 
+      `INSERT INTO auth.users (username, display_name, email, password_hash, age, verification_token, is_verified, is_safe_mode, reward_points, is_admin, recovery_key_hash, must_change_password)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 500, FALSE, $9, FALSE)
        RETURNING id, username, display_name, email, reward_points, is_safe_mode, is_verified, is_admin`,
-      [username, displayName, email || null, passwordHash, age, verificationToken, isVerified, isSafeMode]
+      [username, displayName, email || null, passwordHash, age, verificationToken, isVerified, isSafeMode, recoveryKeyHash]
     );
 
     const newUser = insertResult.rows[0];
@@ -289,6 +314,7 @@ router.post('/register', async (req, res) => {
         ? 'Registration successful! Please check your email to verify your account.'
         : 'Registration successful!',
       token,
+      recoveryKey: rawRecoveryKey,
       user: {
         id: newUser.id,
         username: newUser.username,
@@ -300,6 +326,7 @@ router.post('/register', async (req, res) => {
         is_admin: false,
         isAlphaTester: false,
         is_alpha_tester: false,
+        mustChangePassword: false,
         reward_points: newUser.reward_points ?? 500,
       },
     });
@@ -322,6 +349,7 @@ router.post('/login', async (req, res) => {
 
   try {
     await ensureAlphaTesterColumns(pool);
+    await ensureRecoveryColumns(pool);
     const result = await pool.query('SELECT * FROM auth.users WHERE username = $1 OR email = $1', [
       username,
     ]);
@@ -375,6 +403,7 @@ router.post('/login', async (req, res) => {
         is_admin: adminFlag,
         isAlphaTester: alphaFlag,
         is_alpha_tester: alphaFlag,
+        mustChangePassword: Boolean(user.must_change_password),
         reward_points: user.reward_points ?? 500,
       },
     });
@@ -417,6 +446,176 @@ router.get('/verify', async (req, res) => {
   } catch (err) {
     console.error('Verification error:', err);
     return res.status(500).json({ success: false, message: 'Internal server error during verification.' });
+  }
+});
+
+// FORGOT PASSWORD (EMAIL RESET LINK)
+router.post('/forgot-password', async (req, res) => {
+  const identifier = String(req.body.identifier || req.body.email || '').trim();
+  const genericMsg = 'If an account with that email exists, a password reset link has been sent.';
+  if (!identifier) {
+    return res.status(400).json({ success: false, message: 'Please enter your email or username.' });
+  }
+
+  try {
+    await ensureRecoveryColumns(pool);
+    const userRes = await pool.query(
+      `SELECT id, email FROM auth.users
+       WHERE (LOWER(email) = LOWER($1) OR LOWER(username) = LOWER($1))
+         AND email IS NOT NULL AND TRIM(email) <> ''
+       LIMIT 1`,
+      [identifier]
+    );
+
+    if (userRes.rows.length > 0) {
+      const user = userRes.rows[0];
+      const rawToken = crypto.randomBytes(32).toString('hex');
+      const tokenHash = hashSha256(rawToken);
+      const expiresAt = new Date(Date.now() + 30 * 60 * 1000); // 30 minutes
+
+      await pool.query(
+        `UPDATE auth.users
+         SET reset_token_hash = $1, reset_token_expires = $2
+         WHERE id = $3`,
+        [tokenHash, expiresAt, user.id]
+      );
+
+      await sendPasswordResetEmail(user.email, rawToken);
+    }
+
+    return res.json({ success: true, message: genericMsg });
+  } catch (err) {
+    console.error('[FORGOT PASSWORD ERROR]', err);
+    return res.json({ success: true, message: genericMsg });
+  }
+});
+
+// RESET PASSWORD (FROM EMAIL LINK)
+router.post('/reset-password', async (req, res) => {
+  const token = String(req.body.token || '').trim();
+  const newPassword = String(req.body.newPassword || '');
+  if (!token || newPassword.length < 6) {
+    return res.status(400).json({
+      success: false,
+      message: 'A valid reset token and a password of at least 6 characters are required.',
+    });
+  }
+
+  try {
+    await ensureRecoveryColumns(pool);
+    const tokenHash = hashSha256(token);
+    const userRes = await pool.query(
+      `SELECT id FROM auth.users
+       WHERE reset_token_hash = $1 AND reset_token_expires > NOW()
+       LIMIT 1`,
+      [tokenHash]
+    );
+
+    if (userRes.rows.length === 0) {
+      return res.status(400).json({ success: false, message: 'Reset link is invalid or has expired.' });
+    }
+
+    const passwordHash = await bcrypt.hash(newPassword, 10);
+    await pool.query(
+      `UPDATE auth.users
+       SET password_hash = $1,
+           reset_token_hash = NULL,
+           reset_token_expires = NULL,
+           must_change_password = FALSE
+       WHERE id = $2`,
+      [passwordHash, userRes.rows[0].id]
+    );
+
+    routeCache.invalidate(getAuthMeCacheKey(userRes.rows[0].id));
+    return res.json({ success: true, message: 'Password updated! You can now log in.' });
+  } catch (err) {
+    console.error('[RESET PASSWORD ERROR]', err);
+    return res.status(500).json({ success: false, message: 'Failed to reset password.' });
+  }
+});
+
+// RECOVER WITH ONE-TIME RECOVERY KEY (AUTO-ROTATES KEY)
+router.post('/recover-with-key', async (req, res) => {
+  const username = String(req.body.username || '').trim();
+  const recoveryKey = String(req.body.recoveryKey || '').trim().toUpperCase();
+  const newPassword = String(req.body.newPassword || '');
+
+  if (!username || !recoveryKey || newPassword.length < 6) {
+    return res.status(400).json({
+      success: false,
+      message: 'Username, recovery key, and a new password (6+ characters) are required.',
+    });
+  }
+
+  try {
+    await ensureRecoveryColumns(pool);
+    const keyHash = hashSha256(recoveryKey);
+    const userRes = await pool.query(
+      `SELECT id, recovery_key_hash FROM auth.users
+       WHERE LOWER(username) = LOWER($1)
+       LIMIT 1`,
+      [username]
+    );
+
+    if (userRes.rows.length === 0 || !userRes.rows[0].recovery_key_hash) {
+      return res.status(400).json({ success: false, message: 'Invalid username or recovery key.' });
+    }
+
+    const storedBuf = Buffer.from(String(userRes.rows[0].recovery_key_hash), 'hex');
+    const providedBuf = Buffer.from(keyHash, 'hex');
+    if (storedBuf.length !== providedBuf.length || !crypto.timingSafeEqual(storedBuf, providedBuf)) {
+      return res.status(400).json({ success: false, message: 'Invalid username or recovery key.' });
+    }
+
+    const passwordHash = await bcrypt.hash(newPassword, 10);
+    const nextRecoveryKey = generateRecoveryKey();
+    const nextRecoveryKeyHash = hashSha256(nextRecoveryKey);
+
+    await pool.query(
+      `UPDATE auth.users
+       SET password_hash = $1,
+           recovery_key_hash = $2,
+           must_change_password = FALSE
+       WHERE id = $3`,
+      [passwordHash, nextRecoveryKeyHash, userRes.rows[0].id]
+    );
+
+    routeCache.invalidate(getAuthMeCacheKey(userRes.rows[0].id));
+    return res.json({
+      success: true,
+      message: 'Password reset! Save your new one-time recovery key below.',
+      newRecoveryKey: nextRecoveryKey,
+    });
+  } catch (err) {
+    console.error('[RECOVER WITH KEY ERROR]', err);
+    return res.status(500).json({ success: false, message: 'Failed to recover account.' });
+  }
+});
+
+// CHANGE PASSWORD (USED FOR FORCED RESET AFTER ADMIN TEMP PASSWORD)
+router.post('/change-password', authenticateToken, async (req: AuthenticatedRequest, res) => {
+  const userId = req.user?.id;
+  const newPassword = String(req.body.newPassword || '');
+  if (!userId) return res.status(401).json({ success: false, message: 'Unauthorized.' });
+  if (newPassword.length < 6) {
+    return res.status(400).json({ success: false, message: 'Password must be at least 6 characters.' });
+  }
+
+  try {
+    await ensureRecoveryColumns(pool);
+    const passwordHash = await bcrypt.hash(newPassword, 10);
+    await pool.query(
+      `UPDATE auth.users
+       SET password_hash = $1, must_change_password = FALSE
+       WHERE id = $2`,
+      [passwordHash, userId]
+    );
+
+    routeCache.invalidate(getAuthMeCacheKey(userId));
+    return res.json({ success: true, message: 'Password updated!' });
+  } catch (err) {
+    console.error('[CHANGE PASSWORD ERROR]', err);
+    return res.status(500).json({ success: false, message: 'Failed to update password.' });
   }
 });
 

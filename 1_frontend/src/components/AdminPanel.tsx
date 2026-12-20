@@ -219,8 +219,14 @@ export default function AdminPanel() {
   const [selectedUser, setSelectedUser] = useState<UserEntity | null>(null);
 
   // Modal Action States
-  const [activeModal, setActiveModal] = useState<'POINTS' | 'CARD' | null>(null);
+  const [activeModal, setActiveModal] = useState<'POINTS' | 'CARD' | 'TEMP_PASSWORD' | null>(null);
   const [awardPointsInput, setAwardPointsInput] = useState('100');
+
+  // Owner-Gated Temp Password Reset States
+  const [ownerSecretInput, setOwnerSecretInput] = useState('');
+  const [generatedTempPassword, setGeneratedTempPassword] = useState<string | null>(null);
+  const [tempPasswordLoading, setTempPasswordLoading] = useState(false);
+  const [tempPasswordError, setTempPasswordError] = useState<string | null>(null);
 
   // Card Gifting States
   const [allCards, setAllCards] = useState<CardEntity[]>([]);
@@ -968,6 +974,46 @@ export default function AdminPanel() {
     }
   };
 
+  const handleGenerateTempPassword = async () => {
+    if (!selectedUser) return;
+    if (!ownerSecretInput.trim()) {
+      setTempPasswordError('Enter the owner recovery secret.');
+      return;
+    }
+
+    setTempPasswordLoading(true);
+    setTempPasswordError(null);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/admin/users/${selectedUser.id}/temp-password`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...authHeaders(),
+        },
+        body: JSON.stringify({ ownerSecret: ownerSecretInput }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setTempPasswordError(data.error || 'Failed to generate temporary password.');
+        return;
+      }
+      setGeneratedTempPassword(data.tempPassword);
+      setOwnerSecretInput('');
+    } catch (err) {
+      console.error(err);
+      setTempPasswordError('Error communicating with server.');
+    } finally {
+      setTempPasswordLoading(false);
+    }
+  };
+
+  const closeTempPasswordModal = () => {
+    setActiveModal(null);
+    setOwnerSecretInput('');
+    setGeneratedTempPassword(null);
+    setTempPasswordError(null);
+  };
+
   const filteredCardsCatalog = allCards.filter(
     (c) =>
       c.name.toLowerCase().includes(cardSearchQuery.toLowerCase()) ||
@@ -1424,7 +1470,7 @@ export default function AdminPanel() {
                         {msg.isCensored && <span className="chat-censored-pill">CENSORED</span>}
                         {msg.createdAt && (
                           <span className="admin-list-meta">
-                            • {new Date(msg.createdAt).toLocaleString()}
+- {new Date(msg.createdAt).toLocaleString()}
                           </span>
                         )}
                       </div>
@@ -1848,6 +1894,18 @@ export default function AdminPanel() {
                 >
                   ✅ Restore Active
                 </button>
+                <button
+                  type="button"
+                  className="admin-action-btn danger"
+                  onClick={() => {
+                    setOwnerSecretInput('');
+                    setGeneratedTempPassword(null);
+                    setTempPasswordError(null);
+                    setActiveModal('TEMP_PASSWORD');
+                  }}
+                >
+                  🔑 Reset Password
+                </button>
               </div>
             </div>
           )}
@@ -2142,6 +2200,91 @@ export default function AdminPanel() {
                 <pre className="admin-json-pre">
                   {JSON.stringify(inspectedBug.board_snapshot, null, 2)}
                 </pre>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 4: OWNER-GATED EMERGENCY TEMP PASSWORD */}
+      {activeModal === 'TEMP_PASSWORD' && selectedUser && (
+        <div className="admin-modal-backdrop" onClick={closeTempPasswordModal}>
+          <div className="admin-modal-box" onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ margin: 0, color: '#fca5a5' }}>🔑 Emergency Password Reset</h3>
+            <p className="admin-subtext">
+              Generate a one-time temporary password for <strong>{selectedUser.username}</strong>.
+              They will be prompted to set a new password on their next login.
+            </p>
+
+            {!generatedTempPassword ? (
+              <>
+                <input
+                  type="password"
+                  placeholder="Enter OWNER_RECOVERY_SECRET..."
+                  value={ownerSecretInput}
+                  onChange={(e) => setOwnerSecretInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleGenerateTempPassword();
+                  }}
+                />
+                {tempPasswordError && (
+                  <div style={{ color: '#fca5a5', fontSize: '12.5px' }}>{tempPasswordError}</div>
+                )}
+                <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end', marginTop: '8px' }}>
+                  <button
+                    type="button"
+                    className="admin-action-btn cancel"
+                    onClick={closeTempPasswordModal}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="admin-action-btn danger"
+                    onClick={handleGenerateTempPassword}
+                    disabled={tempPasswordLoading}
+                  >
+                    {tempPasswordLoading ? 'Generating...' : 'Generate Temp Password'}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div
+                  style={{
+                    background: 'rgba(15, 23, 42, 0.8)',
+                    border: '1px solid #f59e0b',
+                    borderRadius: '8px',
+                    padding: '12px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '10px',
+                  }}
+                >
+                  <code style={{ color: '#fde047', fontSize: '16px', fontWeight: 700 }}>
+                    {generatedTempPassword}
+                  </code>
+                  <button
+                    type="button"
+                    className="admin-action-btn points"
+                    onClick={() => navigator.clipboard.writeText(generatedTempPassword)}
+                  >
+                    Copy
+                  </button>
+                </div>
+                <p style={{ margin: 0, fontSize: '12px', color: '#cbd5e1' }}>
+                  Copy this now and send it directly to the user—it will not be shown again once you close this modal.
+                </p>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '8px' }}>
+                  <button
+                    type="button"
+                    className="admin-action-btn save"
+                    onClick={closeTempPasswordModal}
+                  >
+                    Done
+                  </button>
+                </div>
               </>
             )}
           </div>

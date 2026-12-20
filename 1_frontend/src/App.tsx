@@ -34,6 +34,7 @@ interface User {
   is_admin?: boolean;
   isAlphaTester?: boolean;
   is_alpha_tester?: boolean;
+  mustChangePassword?: boolean;
   reward_points?: number;
 }
 
@@ -43,7 +44,7 @@ interface AuthContextType {
   loading: boolean;
   login: (credentials: { username: string; password: string }) => Promise<void>;
   logout: () => Promise<void>;
-  register: (formData: any) => Promise<void>;
+  register: (formData: any) => Promise<any>;
   updateUserPoints: (newPoints: number) => void;
   refreshUserSession: () => Promise<void>;
 }
@@ -134,13 +135,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(data.user || data);
   };
 
-  const register = async (formData: any) => {
+const register = async (formData: any) => {
     const { data } = await axios.post(`${getApiBaseUrl()}/api/auth/register`, formData);
     if (data.token) {
       localStorage.setItem('token', data.token);
     }
     invalidateTabCache(AUTH_ME_TAB_CACHE_KEY);
     setUser(data.user || data);
+    return data;
   };
 
   const logout = async () => {
@@ -350,8 +352,12 @@ function AppContent() {
     }
   }, [loading, currentTab, isAdmin]);
 
-  useEffect(() => {
+useEffect(() => {
     if (loading) return;
+    if ((window.location.hash || '').startsWith('#reset-password')) {
+      setShowAuthModal(true);
+      return;
+    }
     if (!user && !sessionStorage.getItem('mlp_guest_acknowledged')) {
       setShowAuthModal(true);
       return;

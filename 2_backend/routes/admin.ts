@@ -1,5 +1,7 @@
 import express from 'express';
 import { pool } from '../../4_data/db.js';
+import bcrypt from 'bcryptjs';
+import crypto from 'crypto';
 import { authenticateToken, AuthenticatedRequest } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
@@ -70,7 +72,7 @@ router.post('/visit', async (_req, res) => {
        VALUES ('total_visits', 1, NOW())
        ON CONFLICT (metric_key)
        DO UPDATE SET metric_value = game.site_metrics.metric_value + 1,
-                     updated_at = NOW())
+                     updated_at = NOW()
        RETURNING metric_value`
     );
     return res.json({ success: true, totalWebsiteVisits: Number(rows[0]?.metric_value || 0) });
@@ -773,6 +775,72 @@ router.post('/users/moderate', authenticateToken, requireAdmin, async (req: Auth
   } catch (err: any) {
     console.error('[ADMIN MODERATE ERROR]', err.message);
     return res.status(500).json({ success: false, error: 'Unable to update user status' });
+  }
+});
+
+// 5. Emergency Owner-Gated Temporary Password Reset ("Nuclear Option")
+router.post('/users/:id/temp-password', authenticateToken, requireAdmin, async (req: AuthenticatedRequest, res) => {
+  const targetUserId = String(req.params.id || '').trim();
+  const ownerSecret = String(req.body?.ownerSecret || '');
+  const expectedSecret = String(process.env.OWNER_RECOVERY_SECRET || '');
+
+  if (!targetUserId) {
+    return res.status(400).json({ success: false, error: 'Missing target user ID' });
+  }
+
+  if (!expectedSecret) {
+    return res.status(503).json({
+      success: false,
+      error: 'OWNER_RECOVERY_SECRET is not configured on the server.',
+    });
+  }
+
+  const providedBuf = Buffer.from(ownerSecret);
+  const expectedBuf = Buffer.from(expectedSecret);
+  if (providedBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(providedBuf, expectedBuf)) {
+    return res.status(403).json({
+      success: false,
+      error: 'Invalid owner recovery secret.',
+    });
+  }
+
+  try {
+    // Ensure recovery columns exist before updating
+    await pool.query(`
+      ALTER TABLE auth.users
+        ADD COLUMN IF NOT EXISTS reset_token_hash TEXT,
+        ADD COLUMN IF NOT EXISTS reset_token_expires TIMESTAMPTZ,
+        ADD COLUMN IF NOT EXISTS recovery_key_hash TEXT,
+        ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE;
+    `);
+
+    const tempPassword = crypto.randomBytes(6).toString('base64url');
+    const passwordHash = await bcrypt.hash(tempPassword, 10);
+
+    const { rows } = await pool.query(
+      `UPDATE auth.users
+       SET password_hash = $1,
+           must_change_password = TRUE,
+           reset_token_hash = NULL,
+           reset_token_expires = NULL
+       WHERE id = $2
+       RETURNING id, username`,
+      [passwordHash, targetUserId]
+    );
+
+    if (rows.length === 0) {
+      return res.status(404).json({ success: false, error: 'User not found' });
+    }
+
+    return res.json({
+      success: true,
+      username: rows[0].username,
+      tempPassword,
+      message: `Temporary password generated for ${rows[0].username}.`,
+    });
+  } catch (err: any) {
+    console.error('[ADMIN TEMP PASSWORD ERROR]', err.message);
+    return res.status(500).json({ success: false, error: 'Unable to generate temporary password' });
   }
 });
 
