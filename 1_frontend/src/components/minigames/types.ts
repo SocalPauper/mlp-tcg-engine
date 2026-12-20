@@ -1,4 +1,8 @@
-export type MiniGameId = 'memory_match' | 'silhouette_guess' | 'card_quiz';
+export type MiniGameId =
+  | 'memory_match'
+  | 'silhouette_guess'
+  | 'card_quiz'
+  | 'cloudsdale_dash';
 
 export interface MiniGameCard {
   id: string;

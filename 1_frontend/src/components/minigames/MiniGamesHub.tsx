@@ -4,6 +4,7 @@ import { getApiBaseUrl } from '../../config';
 import { MemoryMatchGame } from './MemoryMatchGame';
 import { SilhouetteGuessGame } from './SilhouetteGuessGame';
 import { CardQuizGame } from './CardQuizGame';
+import { CloudsdaleDashGame } from './CloudsdaleDashGame';
 import { MiniGameCard, MiniGameId, MiniGameResult } from './types';
 import './MiniGames.css';
 
@@ -31,7 +32,7 @@ const MINI_GAMES: MiniGameDef[] = [
     id: 'silhouette_guess',
     title: "Who's That Pony?",
     description:
-      'Identify a Mane Character or Friend from their silhouette before the reveal. Build a streak to boost your score.',
+      'Identify a Mane Character or Friend from a zoomed, blurred art clue before the reveal. Build a streak to boost your score.',
     rewardLabel: 'Up to 20 pts',
     estTime: '~1 min',
     difficulty: 'Medium',
@@ -41,10 +42,19 @@ const MINI_GAMES: MiniGameDef[] = [
     id: 'card_quiz',
     title: 'Rules & Lore Quiz',
     description:
-      'Five quick multiple-choice questions pulled live from card Elements, Power, Cost, Rarity, and Sets.',
+      'Five rapid-fire G4 lore and fandom trivia questions on a 12-second countdown timer.',
     rewardLabel: 'Up to 20 pts',
-    estTime: '~2 min',
+    estTime: '~1 min',
     difficulty: 'Mixed',
+  },
+  {
+    id: 'cloudsdale_dash',
+    title: 'Cloudsdale Dash',
+    description:
+      'Dodge storm clouds and Changelings across 3 sky lanes while grabbing gold rings for bonus points.',
+    rewardLabel: 'Up to 20 pts',
+    estTime: '~1 min',
+    difficulty: 'Medium',
   },
 ];
 
@@ -115,8 +125,10 @@ export const MiniGamesHub: React.FC = () => {
   const showcaseArt = useMemo(() => {
     const withArt = cards.filter((c) => Boolean(getCardImage(c)));
     if (withArt.length === 0) return [];
-    const step = Math.max(1, Math.floor(withArt.length / 6));
-    return [0, 1, 2, 3, 4, 5].map((i) => getCardImage(withArt[(i * step) % withArt.length]));
+    const step = Math.max(1, Math.floor(withArt.length / 7));
+    return [0, 1, 2, 3, 4, 5, 6].map((i) =>
+      getCardImage(withArt[(i * step) % withArt.length])
+    );
   }, [cards]);
 
   const handleGameComplete = useCallback(
@@ -280,13 +292,15 @@ export const MiniGamesHub: React.FC = () => {
                     <button
                       type="button"
                       className="mg-btn"
-                      disabled={loadingCards}
+                      disabled={loadingCards && game.id !== 'card_quiz' && game.id !== 'cloudsdale_dash'}
                       onClick={() => {
                         setRewardBanner(null);
                         setActiveGame(game.id);
                       }}
                     >
-                      {loadingCards ? 'Loading cards...' : 'Play Now'}
+                      {loadingCards && game.id !== 'card_quiz' && game.id !== 'cloudsdale_dash'
+                        ? 'Loading cards...'
+                        : 'Play Now'}
                     </button>
                   </div>
                 </div>
@@ -323,6 +337,13 @@ export const MiniGamesHub: React.FC = () => {
           )}
           {activeGame === 'card_quiz' && (
             <CardQuizGame
+              cards={cards}
+              onComplete={handleGameComplete}
+              onBack={handleBack}
+            />
+          )}
+          {activeGame === 'cloudsdale_dash' && (
+            <CloudsdaleDashGame
               cards={cards}
               onComplete={handleGameComplete}
               onBack={handleBack}
