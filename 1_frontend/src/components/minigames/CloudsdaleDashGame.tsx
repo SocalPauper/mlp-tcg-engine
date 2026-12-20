@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { MiniGameProps } from './types';
+import { gameAudio } from './cloudsdaleAudio';
 
 import rainbowDashSprite from './assets/cloudsdale/rainbow-dash.webp';
 import stormCloudSprite from './assets/cloudsdale/storm-cloud.webp';
@@ -572,6 +573,12 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
     hitFlash: 0,
   });
 
+  const [muted, setMuted] = useState<boolean>(() => gameAudio.isMuted());
+  const toggleSound = useCallback(() => {
+    gameAudio.unlock();
+    setMuted(gameAudio.toggleMute());
+  }, []);
+
   const [phase, setPhase] = useState<'ready' | 'playing' | 'gameover' | 'victory'>('ready');
   const [hud, setHud] = useState({
     distance: 0,
@@ -607,6 +614,10 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
         delete assetsRef.current[key];
       };
     });
+
+    return () => {
+      gameAudio.stopMusic();
+    };
   }, []);
 
   const moveLane = useCallback((dir: -1 | 1) => {
@@ -621,6 +632,7 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
   const firePartyCannon = useCallback(() => {
     if (!cannonReadyRef.current) return;
     cannonReadyRef.current = false;
+    gameAudio.sfxPartyCannon();
     entitiesRef.current.push({
       id: nextIdRef.current++,
       lane: playerLaneRef.current,
@@ -637,6 +649,9 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
   }, []);
 
   const startGame = useCallback(() => {
+    gameAudio.unlock();
+    gameAudio.setMusicMood('sky');
+
     playerLaneRef.current = 1;
     playerXRef.current = LANE_CENTERS[1];
     playerTiltRef.current = 0;
@@ -1033,7 +1048,6 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
         ctx.arc(ex, ey - 4, 4, 0, Math.PI * 2);
         ctx.fill();
       } else if (ent.kind === 'party_cannon') {
-        // Pinkie Pie's massive confetti blast projectile
         const g = ctx.createRadialGradient(ex, ey, 2, ex, ey, 22);
         g.addColorStop(0, '#ffffff');
         g.addColorStop(0.5, '#f472b6');
@@ -1056,7 +1070,6 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
     const blinking = hasIframes && !isBoosting && Math.floor(now / 90) % 2 === 0;
 
     if (!blinking) {
-      // Rarity's Gem Magnet soft pulsing ring
       if (hasMagnetRef.current) {
         const magR = 56 + Math.sin(t * 6) * 8;
         ctx.save();
@@ -1105,7 +1118,6 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
         ctx.fillRect(Math.round(px - 16), Math.round(PLAYER_Y - 20), 32, 40);
       }
 
-      // Fluttershy's orbiting Bird Shield
       if (birdShieldRef.current) {
         for (let b = 0; b < 3; b++) {
           const ang = t * 4.5 + (b * Math.PI * 2) / 3;
@@ -1234,6 +1246,9 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
     }
 
     const triggerVictory = (currentZone: ZoneDef, now: number) => {
+      gameAudio.stopMusic();
+      gameAudio.sfxVictory();
+
       const finalDist = Math.floor(distanceRef.current);
       const score = Math.max(10, Math.min(30, Math.floor(finalDist / 22) + cutieMarksRef.current * 2));
       setFinalStats({
@@ -1256,19 +1271,19 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
     };
 
     const handleStageClear = (currentZone: ZoneDef) => {
+      gameAudio.sfxStageClear();
+
       const rescued = currentZone.allyName;
       if (!rescuedAlliesRef.current.includes(rescued)) {
         rescuedAlliesRef.current.push(rescued);
       }
 
-      // Grant or refresh each rescued Mane 6 perk
       if (rescued === 'Fluttershy') birdShieldRef.current = true;
       if (rescued === 'Applejack') maxLivesRef.current = Math.max(maxLivesRef.current, 4);
       if (rescued === 'Pinkie Pie') cannonReadyRef.current = true;
       if (rescued === 'Twilight Sparkle') hasBarrierRef.current = true;
       if (rescued === 'Rarity') hasMagnetRef.current = true;
 
-      // Refresh per-stage perks if already unlocked
       if (rescuedAlliesRef.current.includes('Fluttershy')) birdShieldRef.current = true;
       if (rescuedAlliesRef.current.includes('Pinkie Pie')) cannonReadyRef.current = true;
 
@@ -1361,6 +1376,17 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
       const dist = distanceRef.current;
       const currentZone = getZoneForDistance(dist);
 
+      // Dynamic 8-bit soundtrack mood switching
+      if (boss.active) {
+        gameAudio.setMusicMood('boss');
+      } else if (currentZone.stageNum >= 5) {
+        gameAudio.setMusicMood('finale');
+      } else if (currentZone.stageNum >= 3) {
+        gameAudio.setMusicMood('mystic');
+      } else {
+        gameAudio.setMusicMood('sky');
+      }
+
       if (!boss.active && stageTransitionTimerRef.current <= 0) {
         if (dist >= currentZone.bossTriggerDist && boss.id !== currentZone.bossId) {
           bossRef.current = {
@@ -1429,7 +1455,6 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
 
       if (invulnRef.current > 0) invulnRef.current = Math.max(0, invulnRef.current - dt);
 
-      // Boss Attacks + Smarter Non-Overlapping Zap Bolt Placement
       if (boss.active && boss.id) {
         const moveRate =
           boss.id === 'tirek'
@@ -1557,7 +1582,6 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
             });
           }
 
-          // Smarter Zap Bolt drop: prefer open lanes & avoid fresh orb overlap
           if (Math.random() < 0.72) {
             const openLanes = ([0, 1, 2] as (0 | 1 | 2)[]).filter((l) => !blockedLanes.has(l));
             const useOpen = openLanes.length > 0 && Math.random() < 0.8;
@@ -1589,7 +1613,6 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
         }
       }
 
-      // Normal obstacle wave spawning + Stage 2+ random Heart drops
       if (!boss.active && stageTransitionTimerRef.current <= 0) {
         spawnTimerRef.current -= dt;
         if (spawnTimerRef.current <= 0) {
@@ -1669,7 +1692,6 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
         const fallSpeed = isPlayerShot ? -380 : effectiveSpeed;
         ent.y += fallSpeed * dt;
 
-        // Rarity's Gem Magnet draws nearby Cutie Marks toward Rainbow Dash
         if (ent.kind === 'cutie_mark' && hasMagnetRef.current && ent.y > 140 && ent.y < PLAYER_Y + 20) {
           const distToPlayer = Math.abs(ent.x - playerXRef.current);
           if (distToPlayer < 170) {
@@ -1682,13 +1704,13 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
           if (ent.x < 36 || ent.x > CANVAS_W - 36) ent.vx = -ent.vx;
         }
 
-        // Pinkie Pie's Party Cannon: destroys obstacles ahead or deals 3 HP to active boss
         if (ent.kind === 'party_cannon') {
           if (boss.active && boss.id) {
             ent.x += (boss.x - ent.x) * Math.min(1, dt * 4);
             if (Math.abs(ent.x - boss.x) < 58 && Math.abs(ent.y - 92) < 54) {
               boss.hp = Math.max(0, boss.hp - 3);
               boss.hitFlash = 0.28;
+              gameAudio.sfxBossHit();
               addFloat(boss.x, 70, '-3 HP PARTY!', '#f472b6');
               shakeRef.current = 0.28;
               hudDirty = true;
@@ -1712,6 +1734,7 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
             );
             if (hitIdx !== -1) {
               const target = entitiesRef.current[hitIdx];
+              gameAudio.sfxBossHit();
               addFloat(target.x, target.y, 'BOOM!', '#f472b6');
               entitiesRef.current.splice(hitIdx, 1);
               continue;
@@ -1728,6 +1751,7 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
             if (Math.abs(ent.x - boss.x) < 52 && Math.abs(ent.y - 92) < 48) {
               boss.hp = Math.max(0, boss.hp - 1);
               boss.hitFlash = 0.18;
+              gameAudio.sfxBossHit();
               addFloat(boss.x, 70, '-1 HP', '#ef4444');
               shakeRef.current = 0.2;
               hudDirty = true;
@@ -1780,17 +1804,20 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
           if (ent.kind === 'heart') {
             const heal = hasBarrierRef.current ? 0.5 : 1;
             livesRef.current = Math.min(maxLivesRef.current, livesRef.current + heal);
+            gameAudio.sfxHeart();
             addFloat(ent.x, ent.y - 16, `+${heal} ❤️`, '#fb7185');
             hudDirty = true;
             continue;
           } else if (ent.kind === 'cutie_mark') {
             cutieMarksRef.current += 1;
             boostChargeRef.current += 1;
+            gameAudio.sfxCutieMark();
             addFloat(ent.x, ent.y - 16, '+1', '#fde047');
             if (boostChargeRef.current >= BOOST_THRESHOLD) {
               boostChargeRef.current = 0;
               boostTimerRef.current = BOOST_DURATION;
               invulnRef.current = BOOST_DURATION;
+              gameAudio.sfxRainboom();
               patternNoteRef.current = 'SONIC RAINBOOM!';
               zoneBannerTimerRef.current = 1.6;
               shakeRef.current = 0.25;
@@ -1798,6 +1825,7 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
               if (boss.active) {
                 boss.hp = Math.max(0, boss.hp - 3);
                 boss.hitFlash = 0.25;
+                gameAudio.sfxBossHit();
                 addFloat(boss.x, 76, '-3 HP RAINBOOM!', '#ec4899');
                 if (boss.hp <= 0) {
                   boss.active = false;
@@ -1812,6 +1840,7 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
             hudDirty = true;
             continue;
           } else if (ent.kind === 'zap_bolt') {
+            gameAudio.sfxZap();
             entitiesRef.current.push({
               id: nextIdRef.current++,
               lane: playerLaneRef.current,
@@ -1838,6 +1867,7 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
               birdShieldRef.current = false;
               invulnRef.current = 1.25;
               shakeRef.current = 0.2;
+              gameAudio.sfxShieldSave();
               addFloat(playerXRef.current, PLAYER_Y - 24, 'SHIELD SAVED!', '#fde047');
               hudDirty = true;
               continue;
@@ -1846,9 +1876,11 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
               livesRef.current = Math.max(0, livesRef.current - dmg);
               invulnRef.current = 1.5;
               shakeRef.current = 0.3;
+              gameAudio.sfxDamage();
               addFloat(playerXRef.current, PLAYER_Y - 24, hasBarrierRef.current ? '-0.5 ❤️' : '-1 ❤️', '#ef4444');
               hudDirty = true;
               if (livesRef.current <= 0) {
+                gameAudio.stopMusic();
                 const finalDist = Math.floor(distanceRef.current);
                 const score = Math.max(2, Math.min(20, Math.floor(finalDist / 25) + cutieMarksRef.current * 2));
                 setFinalStats({
@@ -1953,7 +1985,25 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
       >
         <span>Dist: {hud.distance}m</span>
         <span>Cutie Marks: {hud.cutieMarks}</span>
-        <span>{renderHearts()}</span>
+        <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+          <span>{renderHearts()}</span>
+          <button
+            type="button"
+            onClick={toggleSound}
+            aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+            title={muted ? 'Unmute audio' : 'Mute audio'}
+            style={{
+              background: 'none',
+              border: 'none',
+              cursor: 'pointer',
+              fontSize: '1rem',
+              padding: '0 2px',
+              lineHeight: 1,
+            }}
+          >
+            {muted ? '🔇' : '🔊'}
+          </button>
+        </span>
       </div>
 
       <div
