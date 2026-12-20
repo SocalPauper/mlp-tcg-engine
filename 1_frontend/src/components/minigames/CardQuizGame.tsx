@@ -1,7 +1,9 @@
-import React, { useCallback, useMemo, useState } from 'react';
-import { MiniGameCard, MiniGameProps } from './types';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { MiniGameProps } from './types';
+import { QUIZ_BANK, CuratedQuestion } from './quizBank';
 
 const TOTAL_QUESTIONS = 5;
+const SECONDS_PER_QUESTION = 12;
 
 function shuffle<T>(items: T[]): T[] {
   const arr = [...items];
@@ -12,173 +14,55 @@ function shuffle<T>(items: T[]): T[] {
   return arr;
 }
 
-interface QuizQuestion {
-  prompt: string;
-  answer: string;
-  options: string[];
-  cardName: string;
-  cardImage?: string;
+interface RoundQuestion extends CuratedQuestion {
+  shuffledOptions: string[];
 }
 
-function buildQuestions(cards: MiniGameCard[]): QuizQuestion[] {
-  const uniqueElements = Array.from(
-    new Set(cards.map((c) => c.element?.trim()).filter(Boolean) as string[])
-  );
-  const uniqueRarities = Array.from(
-    new Set(cards.map((c) => c.rarity?.trim()).filter(Boolean) as string[])
-  );
-  const uniqueSets = Array.from(
-    new Set(cards.map((c) => c.set_code?.trim()).filter(Boolean) as string[])
-  );
-  const uniqueCosts = Array.from(
-    new Set(
-      cards
-        .map((c) => c.cost)
-        .filter((v): v is number => typeof v === 'number' && v > 0)
-    )
-  );
-  const uniquePowers = Array.from(
-    new Set(
-      cards
-        .map((c) => c.power)
-        .filter((v): v is number => typeof v === 'number' && v > 0)
-    )
-  );
-
-  const pool = shuffle(cards.filter((c) => Boolean(c.name) && Boolean(c.id)));
-  const questions: QuizQuestion[] = [];
-
-  for (const card of pool) {
-    if (questions.length >= TOTAL_QUESTIONS) break;
-
-    const cardLabel = `"${card.name}" (${card.id})`;
-    const typeLower = (card.card_type || '').toLowerCase();
-    const isNonCombatType =
-      typeLower.includes('mane') ||
-      typeLower.includes('story') ||
-      typeLower.includes('scene') ||
-      typeLower.includes('event') ||
-      typeLower.includes('item');
-
-    const builders: (() => QuizQuestion | null)[] = [
-      () => {
-        if (!card.element || uniqueElements.length < 4) return null;
-        const distractors = shuffle(
-          uniqueElements.filter((e) => e !== card.element)
-        ).slice(0, 3);
-        return {
-          prompt: `Which Element is ${cardLabel}?`,
-          answer: card.element,
-          options: shuffle([card.element, ...distractors]),
-          cardName: card.name,
-          cardImage: card.image_url || card.imageUrl,
-        };
-      },
-      () => {
-        if (
-          typeof card.cost !== 'number' ||
-          card.cost <= 0 ||
-          typeLower.includes('mane') ||
-          typeLower.includes('story') ||
-          uniqueCosts.length < 4
-        ) {
-          return null;
-        }
-        const answer = String(card.cost);
-        const distractors = shuffle(uniqueCosts.filter((c) => c !== card.cost))
-          .slice(0, 3)
-          .map(String);
-        return {
-          prompt: `What is the Cost of ${cardLabel}?`,
-          answer,
-          options: shuffle([answer, ...distractors]),
-          cardName: card.name,
-          cardImage: card.image_url || card.imageUrl,
-        };
-      },
-      () => {
-        if (
-          isNonCombatType ||
-          typeof card.power !== 'number' ||
-          card.power <= 0 ||
-          uniquePowers.length < 4
-        ) {
-          return null;
-        }
-        const answer = String(card.power);
-        const distractors = shuffle(uniquePowers.filter((p) => p !== card.power))
-          .slice(0, 3)
-          .map(String);
-        return {
-          prompt: `What is the Power of ${cardLabel}?`,
-          answer,
-          options: shuffle([answer, ...distractors]),
-          cardName: card.name,
-          cardImage: card.image_url || card.imageUrl,
-        };
-      },
-      () => {
-        if (!card.rarity || uniqueRarities.length < 4) return null;
-        const distractors = shuffle(
-          uniqueRarities.filter((r) => r !== card.rarity)
-        ).slice(0, 3);
-        return {
-          prompt: `What Rarity is ${cardLabel}?`,
-          answer: card.rarity,
-          options: shuffle([card.rarity, ...distractors]),
-          cardName: card.name,
-          cardImage: card.image_url || card.imageUrl,
-        };
-      },
-      () => {
-        if (!card.set_code || uniqueSets.length < 4) return null;
-        const distractors = shuffle(
-          uniqueSets.filter((s) => s !== card.set_code)
-        ).slice(0, 3);
-        return {
-          prompt: `Which Set does ${cardLabel} belong to?`,
-          answer: card.set_code,
-          options: shuffle([card.set_code, ...distractors]),
-          cardName: card.name,
-          cardImage: card.image_url || card.imageUrl,
-        };
-      },
-    ];
-
-    for (const makeQ of shuffle(builders)) {
-      const q = makeQ();
-      if (q) {
-        questions.push(q);
-        break;
-      }
-    }
-  }
-
-  return questions;
+function buildRound(): RoundQuestion[] {
+  return shuffle(QUIZ_BANK)
+    .slice(0, Math.min(TOTAL_QUESTIONS, QUIZ_BANK.length))
+    .map((q) => ({
+      ...q,
+      shuffledOptions: shuffle([...q.options]),
+    }));
 }
 
-export const CardQuizGame: React.FC<MiniGameProps> = ({
-  cards,
-  onComplete,
-  onBack,
-}) => {
-  const [questions, setQuestions] = useState<QuizQuestion[]>(() =>
-    buildQuestions(cards)
-  );
+export const CardQuizGame: React.FC<MiniGameProps> = ({ onComplete, onBack }) => {
+  const [questions, setQuestions] = useState<RoundQuestion[]>(() => buildRound());
   const [qIdx, setQIdx] = useState<number>(0);
   const [selected, setSelected] = useState<string | null>(null);
   const [correctCount, setCorrectCount] = useState<number>(0);
+  const [timeLeft, setTimeLeft] = useState<number>(SECONDS_PER_QUESTION);
+  const [timedOut, setTimedOut] = useState<boolean>(false);
   const [isComplete, setIsComplete] = useState<boolean>(false);
 
   const current = useMemo(() => questions[qIdx] ?? null, [questions, qIdx]);
 
+  useEffect(() => {
+    if (selected !== null || isComplete || !current) return;
+
+    if (timeLeft <= 0) {
+      setTimedOut(true);
+      setSelected('__TIMEOUT__');
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      setTimeLeft((t) => t - 1);
+    }, 1000);
+
+    return () => window.clearTimeout(timer);
+  }, [timeLeft, selected, isComplete, current]);
+
   const restart = useCallback(() => {
-    setQuestions(buildQuestions(cards));
+    setQuestions(buildRound());
     setQIdx(0);
     setSelected(null);
     setCorrectCount(0);
+    setTimeLeft(SECONDS_PER_QUESTION);
+    setTimedOut(false);
     setIsComplete(false);
-  }, [cards]);
+  }, []);
 
   const handleAnswer = (choice: string) => {
     if (!current || selected !== null || isComplete) return;
@@ -205,14 +89,14 @@ export const CardQuizGame: React.FC<MiniGameProps> = ({
 
     setQIdx((i) => i + 1);
     setSelected(null);
+    setTimeLeft(SECONDS_PER_QUESTION);
+    setTimedOut(false);
   };
 
   if (questions.length === 0 || !current) {
     return (
       <div className="mg-placeholder">
-        <p style={{ marginBottom: '0.75rem' }}>
-          Not enough card metadata loaded to generate a Rules &amp; Lore Quiz.
-        </p>
+        <p style={{ marginBottom: '0.75rem' }}>No lore questions available right now.</p>
         <button type="button" className="mg-btn mg-btn-secondary" onClick={onBack}>
           ← Back to Arcade
         </button>
@@ -252,6 +136,7 @@ export const CardQuizGame: React.FC<MiniGameProps> = ({
   }
 
   const revealed = selected !== null;
+  const pct = Math.max(0, Math.round((timeLeft / SECONDS_PER_QUESTION) * 100));
 
   return (
     <div style={{ maxWidth: '580px', margin: '0 auto', textAlign: 'center' }}>
@@ -261,7 +146,7 @@ export const CardQuizGame: React.FC<MiniGameProps> = ({
           justifyContent: 'space-between',
           alignItems: 'center',
           fontWeight: 700,
-          marginBottom: '1rem',
+          marginBottom: '0.75rem',
         }}
       >
         <span>
@@ -270,26 +155,36 @@ export const CardQuizGame: React.FC<MiniGameProps> = ({
         <span>Score: {correctCount}</span>
       </div>
 
-      <h3 style={{ margin: '0 0 1rem', fontSize: '1.25rem' }}>{current.prompt}</h3>
-
-      {revealed && current.cardImage && (
+      {/* Countdown Timer Bar */}
+      <div style={{ marginBottom: '1rem' }}>
         <div
           style={{
-            width: '180px',
-            aspectRatio: '3 / 4',
-            margin: '0 auto 1rem',
-            borderRadius: '12px',
-            overflow: 'hidden',
-            border: '2px solid rgba(251, 191, 36, 0.45)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            fontSize: '0.85rem',
+            fontWeight: 700,
+            color:
+              timedOut || timeLeft <= 4
+                ? '#f87171'
+                : 'var(--text-secondary, #cbd5e1)',
+            marginBottom: '0.25rem',
           }}
         >
-          <img
-            src={current.cardImage}
-            alt={current.cardName}
-            style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+          <span>{timedOut ? "Time's up!" : `Time left: ${timeLeft}s`}</span>
+        </div>
+        <div className="mg-progress-track">
+          <div
+            className="mg-progress-fill"
+            style={{
+              width: `${pct}%`,
+              background: timedOut || timeLeft <= 4 ? '#ef4444' : undefined,
+              transition: 'width 0.9s linear',
+            }}
           />
         </div>
-      )}
+      </div>
+
+      <h3 style={{ margin: '0 0 1.25rem', fontSize: '1.25rem' }}>{current.prompt}</h3>
 
       <div
         style={{
@@ -299,7 +194,7 @@ export const CardQuizGame: React.FC<MiniGameProps> = ({
           marginBottom: '1rem',
         }}
       >
-        {current.options.map((opt) => {
+        {current.shuffledOptions.map((opt) => {
           const isAnswer = opt === current.answer;
           const isPicked = opt === selected;
           let bg = 'var(--surface-elevated, rgba(255, 255, 255, 0.08))';
@@ -332,11 +227,25 @@ export const CardQuizGame: React.FC<MiniGameProps> = ({
 
       {revealed && (
         <div>
-          <p style={{ marginBottom: '0.75rem', fontWeight: 700 }}>
-            {selected === current.answer
+          <p style={{ marginBottom: '0.5rem', fontWeight: 700 }}>
+            {timedOut
+              ? `Out of time! The answer was ${current.answer}.`
+              : selected === current.answer
               ? 'Spot on!'
               : `The correct answer was ${current.answer}.`}
           </p>
+          {current.explanation && (
+            <p
+              style={{
+                marginTop: 0,
+                marginBottom: '0.85rem',
+                fontSize: '0.9rem',
+                color: 'var(--text-secondary, #cbd5e1)',
+              }}
+            >
+              {current.explanation}
+            </p>
+          )}
           <button
             type="button"
             className="mg-btn"
