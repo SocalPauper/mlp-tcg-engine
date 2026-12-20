@@ -22,6 +22,7 @@ interface ZoneDef {
   skyTop: string;
   skyMid: string;
   skyBottom: string;
+  edgeColor: string;
   starAlpha: number;
   accent: string;
 }
@@ -29,17 +30,24 @@ interface ZoneDef {
 interface Entity {
   id: number;
   lane: 0 | 1 | 2;
+  x: number;
+  targetLane: 0 | 1 | 2;
   y: number;
   kind: EntityKind;
   phase: number;
+  shifted: boolean;
+  telegraph: number;
 }
 
-interface BgCloud {
+interface TrailParticle {
   x: number;
   y: number;
-  scale: number;
-  layer: 0 | 1;
-  speedFactor: number;
+  vx: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+  color: string;
+  size: number;
 }
 
 interface SceneryProp {
@@ -64,12 +72,24 @@ interface Star {
   twinkleOffset: number;
 }
 
-const CANVAS_W = 360;
-const CANVAS_H = 520;
-const LANE_CENTERS = [65, 180, 295];
-const PLAYER_Y = 440;
-const PLAYER_R = 22;
+interface FloatingText {
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  life: number;
+}
+
+// Low-res retro buffer upscaled cleanly with image-rendering: pixelated
+const CANVAS_W = 180;
+const CANVAS_H = 260;
+const LANE_CENTERS = [36, 90, 144];
+const PLAYER_Y = 216;
+const PLAYER_R = 11;
 const MAX_LIVES = 3;
+const BOOST_THRESHOLD = 8;
+
+const RAINBOW = ['#ef4444', '#f97316', '#facc15', '#22c55e', '#3b82f6', '#a855f7'];
 
 const ZONES: ZoneDef[] = [
   {
@@ -78,7 +98,8 @@ const ZONES: ZoneDef[] = [
     minDist: 0,
     skyTop: '#0284c7',
     skyMid: '#38bdf8',
-    skyBottom: '#1e3a8a',
+    skyBottom: '#1d4ed8',
+    edgeColor: 'rgba(255,255,255,0.28)',
     starAlpha: 0,
     accent: '#bae6fd',
   },
@@ -88,7 +109,8 @@ const ZONES: ZoneDef[] = [
     minDist: 250,
     skyTop: '#166534',
     skyMid: '#22c55e',
-    skyBottom: '#84cc16',
+    skyBottom: '#65a30d',
+    edgeColor: 'rgba(21,128,61,0.55)',
     starAlpha: 0,
     accent: '#fef08a',
   },
@@ -98,7 +120,8 @@ const ZONES: ZoneDef[] = [
     minDist: 500,
     skyTop: '#2563eb',
     skyMid: '#60a5fa',
-    skyBottom: '#f9a8d4',
+    skyBottom: '#f472b6',
+    edgeColor: 'rgba(244,114,182,0.35)',
     starAlpha: 0,
     accent: '#fde68a',
   },
@@ -109,6 +132,7 @@ const ZONES: ZoneDef[] = [
     skyTop: '#064e3b',
     skyMid: '#1e1b4b',
     skyBottom: '#312e81',
+    edgeColor: 'rgba(6,78,59,0.75)',
     starAlpha: 0.45,
     accent: '#6ee7b7',
   },
@@ -117,8 +141,9 @@ const ZONES: ZoneDef[] = [
     name: 'Canterlot',
     minDist: 1000,
     skyTop: '#312e81',
-    skyMid: '#c026d3',
-    skyBottom: '#fbbf24',
+    skyMid: '#a21caf',
+    skyBottom: '#f59e0b',
+    edgeColor: 'rgba(251,191,36,0.32)',
     starAlpha: 0.55,
     accent: '#fef3c7',
   },
@@ -129,6 +154,7 @@ const ZONES: ZoneDef[] = [
     skyTop: '#020617',
     skyMid: '#0e7490',
     skyBottom: '#38bdf8',
+    edgeColor: 'rgba(103,232,249,0.38)',
     starAlpha: 0.95,
     accent: '#67e8f9',
   },
@@ -161,35 +187,21 @@ function drawSpriteTransformed(
 ): boolean {
   if (!img || !img.complete || img.naturalWidth === 0) return false;
   ctx.save();
-  ctx.translate(cx, cy);
+  ctx.translate(Math.round(cx), Math.round(cy));
   if (rotationRad !== 0) ctx.rotate(rotationRad);
-  ctx.drawImage(img, -w / 2, -h / 2, w, h);
+  ctx.drawImage(img, Math.round(-w / 2), Math.round(-h / 2), Math.round(w), Math.round(h));
   ctx.restore();
   return true;
 }
 
-function makeBgClouds(): BgCloud[] {
-  const clouds: BgCloud[] = [];
-  for (let i = 0; i < 16; i++) {
-    const layer: 0 | 1 = i < 10 ? 0 : 1;
-    clouds.push({
-      x: Math.random() * CANVAS_W,
-      y: Math.random() * CANVAS_H,
-      scale: layer === 0 ? 0.45 + Math.random() * 0.4 : 0.7 + Math.random() * 0.45,
-      layer,
-      speedFactor: layer === 0 ? 0.2 + Math.random() * 0.1 : 0.46 + Math.random() * 0.18,
-    });
-  }
-  return clouds;
-}
-
 function makeSceneryProps(): SceneryProp[] {
   const props: SceneryProp[] = [];
-  for (let i = 0; i < 18; i++) {
+  for (let i = 0; i < 16; i++) {
+    const side = i % 2 === 0 ? 0 : 1;
     props.push({
-      x: 24 + Math.random() * (CANVAS_W - 48),
+      x: side === 0 ? 4 + Math.random() * 24 : CANVAS_W - 28 + Math.random() * 24,
       y: Math.random() * CANVAS_H,
-      size: 16 + Math.random() * 14,
+      size: 10 + Math.random() * 9,
       variant: i % 3,
     });
   }
@@ -202,9 +214,9 @@ function makeWindStreaks(): WindStreak[] {
     streaks.push({
       x: Math.random() * CANVAS_W,
       y: Math.random() * CANVAS_H,
-      len: 18 + Math.random() * 32,
+      len: 10 + Math.random() * 16,
       speedFactor: 1.1 + Math.random() * 0.7,
-      alpha: 0.1 + Math.random() * 0.18,
+      alpha: 0.12 + Math.random() * 0.18,
     });
   }
   return streaks;
@@ -212,11 +224,11 @@ function makeWindStreaks(): WindStreak[] {
 
 function makeStars(): Star[] {
   const stars: Star[] = [];
-  for (let i = 0; i < 36; i++) {
+  for (let i = 0; i < 32; i++) {
     stars.push({
-      x: Math.random() * CANVAS_W,
-      y: Math.random() * CANVAS_H,
-      r: 1 + Math.random() * 1.6,
+      x: Math.floor(Math.random() * CANVAS_W),
+      y: Math.floor(Math.random() * CANVAS_H),
+      r: Math.random() < 0.75 ? 1 : 2,
       twinkleOffset: Math.random() * Math.PI * 2,
     });
   }
@@ -229,99 +241,61 @@ function drawSceneryProp(
   prop: SceneryProp,
   t: number
 ) {
+  const x = Math.round(prop.x);
+  const y = Math.round(prop.y);
+  const s = Math.round(prop.size);
   ctx.save();
-  ctx.translate(prop.x, prop.y);
-  const s = prop.size;
+  ctx.translate(x, y);
 
   if (zoneId === 'cloudsdale') {
-    // Cloudsdale marble pillar tops & golden trim peeking through clouds
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
-    ctx.beginPath();
-    ctx.arc(0, 0, s * 0.9, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.28)';
+    ctx.fillRect(-s / 2, -s / 3, s, (s * 2) / 3);
     if (prop.variant === 0) {
-      ctx.strokeStyle = 'rgba(253, 224, 71, 0.35)';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(0, 0, s * 0.55, 0, Math.PI * 2);
-      ctx.stroke();
+      ctx.fillStyle = 'rgba(253,224,71,0.4)';
+      ctx.fillRect(-s / 3, -s / 6, (s * 2) / 3, 2);
     }
   } else if (zoneId === 'sweet_apple_acres') {
-    // Top-down apple orchard trees & occasional barn roof
     if (prop.variant === 2) {
-      ctx.fillStyle = 'rgba(185, 28, 28, 0.35)';
-      ctx.fillRect(-s * 0.7, -s * 0.5, s * 1.4, s);
-      ctx.fillStyle = 'rgba(254, 240, 138, 0.28)';
-      ctx.fillRect(-s * 0.7, -s * 0.08, s * 1.4, s * 0.16);
+      ctx.fillStyle = 'rgba(185,28,28,0.5)';
+      ctx.fillRect(-s / 2, -s / 2, s, s);
+      ctx.fillStyle = 'rgba(254,240,138,0.35)';
+      ctx.fillRect(-s / 2, -1, s, 2);
     } else {
-      ctx.fillStyle = 'rgba(21, 128, 61, 0.38)';
-      ctx.beginPath();
-      ctx.arc(0, 0, s * 0.65, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(239, 68, 68, 0.55)';
-      ctx.beginPath();
-      ctx.arc(-s * 0.2, -s * 0.1, 2.5, 0, Math.PI * 2);
-      ctx.arc(s * 0.22, s * 0.15, 2.5, 0, Math.PI * 2);
-      ctx.arc(0, s * 0.28, 2.2, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.fillStyle = 'rgba(21,128,61,0.58)';
+      ctx.fillRect(-s / 2, -s / 2, s, s);
+      ctx.fillStyle = 'rgba(239,68,68,0.75)';
+      ctx.fillRect(-3, -2, 2, 2);
+      ctx.fillRect(2, 2, 2, 2);
     }
   } else if (zoneId === 'ponyville') {
-    // Pastel cottage rooftops viewed from above
-    const colors = [
-      'rgba(244, 114, 182, 0.32)',
-      'rgba(251, 191, 36, 0.3)',
-      'rgba(167, 139, 250, 0.32)',
-    ];
+    const colors = ['rgba(244,114,182,0.42)', 'rgba(251,191,36,0.38)', 'rgba(167,139,250,0.42)'];
     ctx.fillStyle = colors[prop.variant];
-    ctx.beginPath();
-    ctx.roundRect(-s * 0.55, -s * 0.55, s * 1.1, s * 1.1, 6);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
+    ctx.fillRect(-s / 2, -s / 2, s, s);
+    ctx.fillStyle = 'rgba(255,255,255,0.3)';
+    ctx.fillRect(-s / 2, -s / 2, s, 2);
   } else if (zoneId === 'everfree_forest') {
-    // Dark gnarled canopies + subtle glowing firefly dots
-    ctx.fillStyle = 'rgba(6, 78, 59, 0.48)';
-    ctx.beginPath();
-    ctx.arc(0, 0, s * 0.85, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
-    ctx.beginPath();
-    ctx.arc(s * 0.25, -s * 0.2, s * 0.55, 0, Math.PI * 2);
-    ctx.fill();
-    if (prop.variant === 0) {
-      const glow = 0.4 + 0.4 * Math.sin(t * 4 + prop.x);
-      ctx.fillStyle = `rgba(110, 231, 183, ${glow.toFixed(2)})`;
-      ctx.beginPath();
-      ctx.arc(-s * 0.2, s * 0.15, 2.2, 0, Math.PI * 2);
-      ctx.fill();
+    ctx.fillStyle = 'rgba(6,78,59,0.72)';
+    ctx.fillRect(-s / 2, -s / 2, s, s);
+    if (prop.variant === 0 && Math.sin(t * 5 + prop.x) > 0.2) {
+      ctx.fillStyle = '#6ee7b7';
+      ctx.fillRect(-1, -1, 2, 2);
     }
   } else if (zoneId === 'canterlot') {
-    // White/gold palace spires & domes from above
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
-    ctx.beginPath();
-    ctx.arc(0, 0, s * 0.72, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(251, 191, 36, 0.42)';
-    ctx.beginPath();
-    ctx.arc(0, 0, s * 0.36, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.38)';
+    ctx.fillRect(-s / 2, -s / 2, s, s);
+    ctx.fillStyle = 'rgba(251,191,36,0.58)';
+    ctx.fillRect(-s / 4, -s / 4, s / 2, s / 2);
   } else {
-    // Crystal Empire faceted crystal diamonds
-    const shimmer = 0.28 + 0.18 * Math.sin(t * 5 + prop.x * 0.1);
-    ctx.fillStyle = `rgba(103, 232, 249, ${shimmer.toFixed(2)})`;
+    const shimmer = 0.38 + 0.22 * Math.sin(t * 5 + prop.x * 0.1);
+    ctx.fillStyle = `rgba(103,232,249,${shimmer.toFixed(2)})`;
     ctx.beginPath();
-    ctx.moveTo(0, -s * 0.8);
-    ctx.lineTo(s * 0.55, 0);
-    ctx.lineTo(0, s * 0.8);
-    ctx.lineTo(-s * 0.55, 0);
+    ctx.moveTo(0, -s / 2);
+    ctx.lineTo(s / 2, 0);
+    ctx.lineTo(0, s / 2);
+    ctx.lineTo(-s / 2, 0);
     ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
   }
-
   ctx.restore();
 }
 
@@ -337,22 +311,28 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
   const completedRef = useRef<boolean>(false);
 
   const assetsRef = useRef<Partial<Record<AssetKey, HTMLImageElement>>>({});
-  const bgCloudsRef = useRef<BgCloud[]>(makeBgClouds());
   const sceneryRef = useRef<SceneryProp[]>(makeSceneryProps());
   const windStreaksRef = useRef<WindStreak[]>(makeWindStreaks());
   const starsRef = useRef<Star[]>(makeStars());
+  const trailRef = useRef<TrailParticle[]>([]);
+  const floatsRef = useRef<FloatingText[]>([]);
 
   const playerLaneRef = useRef<0 | 1 | 2>(1);
   const playerXRef = useRef<number>(LANE_CENTERS[1]);
   const playerTiltRef = useRef<number>(0);
   const entitiesRef = useRef<Entity[]>([]);
-  const speedRef = useRef<number>(210);
+  const speedRef = useRef<number>(112);
   const distanceRef = useRef<number>(0);
   const cutieMarksRef = useRef<number>(0);
+  const boostChargeRef = useRef<number>(0);
+  const boostTimerRef = useRef<number>(0);
   const livesRef = useRef<number>(MAX_LIVES);
   const invulnRef = useRef<number>(0);
   const currentZoneIdRef = useRef<ZoneId>('cloudsdale');
   const zoneBannerTimerRef = useRef<number>(0);
+  const patternNoteRef = useRef<string>('');
+  const patternTierRef = useRef<number>(0);
+  const shakeRef = useRef<number>(0);
 
   const [phase, setPhase] = useState<'ready' | 'playing' | 'gameover'>('ready');
   const [hud, setHud] = useState({
@@ -360,6 +340,9 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
     cutieMarks: 0,
     lives: MAX_LIVES,
     zoneName: ZONES[0].name,
+    boost: 0,
+    boosting: false,
+    patternLabel: 'Standard',
   });
   const [finalStats, setFinalStats] = useState({
     distance: 0,
@@ -386,18 +369,29 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
     playerLaneRef.current = next;
   }, []);
 
+  const addFloat = (x: number, y: number, text: string, color: string) => {
+    floatsRef.current.push({ x, y, text, color, life: 0.75 });
+  };
+
   const startGame = useCallback(() => {
     playerLaneRef.current = 1;
     playerXRef.current = LANE_CENTERS[1];
     playerTiltRef.current = 0;
     entitiesRef.current = [];
-    speedRef.current = 210;
+    trailRef.current = [];
+    floatsRef.current = [];
+    speedRef.current = 112;
     distanceRef.current = 0;
     cutieMarksRef.current = 0;
+    boostChargeRef.current = 0;
+    boostTimerRef.current = 0;
     livesRef.current = MAX_LIVES;
     invulnRef.current = 0;
     currentZoneIdRef.current = 'cloudsdale';
-    zoneBannerTimerRef.current = 2.0;
+    zoneBannerTimerRef.current = 1.9;
+    patternNoteRef.current = '';
+    patternTierRef.current = 0;
+    shakeRef.current = 0;
     spawnTimerRef.current = 0.45;
     lastTimeRef.current = 0;
     completedRef.current = false;
@@ -406,6 +400,9 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
       cutieMarks: 0,
       lives: MAX_LIVES,
       zoneName: ZONES[0].name,
+      boost: 0,
+      boosting: false,
+      patternLabel: 'Standard',
     });
     setPhase('playing');
   }, []);
@@ -426,11 +423,19 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
   }, [phase, moveLane]);
 
   const drawFrame = useCallback((ctx: CanvasRenderingContext2D, now: number) => {
+    ctx.imageSmoothingEnabled = false;
     const dist = distanceRef.current;
     const zone = getZoneForDistance(dist);
     const t = now * 0.001;
 
-    // 1. Dynamic sky / biome gradient
+    ctx.save();
+    if (shakeRef.current > 0) {
+      const sx = (Math.random() - 0.5) * 4;
+      const sy = (Math.random() - 0.5) * 4;
+      ctx.translate(sx, sy);
+    }
+
+    // 1. Dynamic sky gradient
     const sky = ctx.createLinearGradient(0, 0, 0, CANVAS_H);
     sky.addColorStop(0, zone.skyTop);
     sky.addColorStop(0.55, zone.skyMid);
@@ -438,196 +443,146 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
-    // 2. Twinkling stars in darker zones
+    // 2. Twinkling pixel stars
     if (zone.starAlpha > 0) {
       for (const s of starsRef.current) {
-        const twinkle = 0.55 + 0.45 * Math.sin(t * 2.5 + s.twinkleOffset);
-        ctx.fillStyle = `rgba(255, 255, 255, ${(zone.starAlpha * twinkle).toFixed(2)})`;
-        ctx.beginPath();
-        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
-        ctx.fill();
+        const twinkle = 0.5 + 0.5 * Math.sin(t * 2.5 + s.twinkleOffset);
+        ctx.fillStyle = `rgba(255,255,255,${(zone.starAlpha * twinkle).toFixed(2)})`;
+        ctx.fillRect(s.x, s.y, s.r, s.r);
       }
     }
 
-    // 3. Zone-specific scrolling landscape props far below Rainbow Dash
+    // 3. Spy Hunter / Temple Run style side banks framing the open flight corridor
+    ctx.fillStyle = zone.edgeColor;
+    ctx.fillRect(0, 0, 12, CANVAS_H);
+    ctx.fillRect(CANVAS_W - 12, 0, 12, CANVAS_H);
+
+    // 4. Zone-specific scrolling landscape props along the sides
     for (const prop of sceneryRef.current) {
       drawSceneryProp(ctx, zone.id, prop, t);
     }
 
-    // 4. Parallax clouds
-    const drawCloudLayer = (layer: 0 | 1) => {
-      const alpha = layer === 0 ? 0.14 : 0.22;
-      ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
-      for (const c of bgCloudsRef.current) {
-        if (c.layer !== layer) continue;
-        ctx.save();
-        ctx.translate(c.x, c.y);
-        ctx.scale(c.scale, c.scale);
-        ctx.beginPath();
-        ctx.arc(-18, 4, 16, 0, Math.PI * 2);
-        ctx.arc(0, -6, 22, 0, Math.PI * 2);
-        ctx.arc(20, 4, 17, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
-    };
-    drawCloudLayer(0);
-
-    // 5. Wind / speed streaks (open sky feel)
-    ctx.lineCap = 'round';
-    ctx.lineWidth = 2;
+    // 5. Wind / speed streaks (no dashed lane dividers)
     for (const w of windStreaksRef.current) {
-      ctx.strokeStyle = `rgba(255, 255, 255, ${w.alpha})`;
-      ctx.beginPath();
-      ctx.moveTo(w.x, w.y);
-      ctx.lineTo(w.x, w.y + w.len);
-      ctx.stroke();
+      ctx.fillStyle = `rgba(255,255,255,${boostTimerRef.current > 0 ? Math.min(0.5, w.alpha * 2) : w.alpha})`;
+      ctx.fillRect(Math.round(w.x), Math.round(w.y), 1, Math.round(w.len));
     }
 
-    drawCloudLayer(1);
+    // 6. Dissolving rainbow glow trail particles
+    for (const p of trailRef.current) {
+      const alpha = Math.max(0, p.life / p.maxLife);
+      ctx.save();
+      ctx.globalAlpha = alpha * (boostTimerRef.current > 0 ? 0.95 : 0.72);
+      ctx.fillStyle = p.color;
+      const sz = Math.max(1, Math.round(p.size * (0.5 + 0.5 * alpha)));
+      ctx.fillRect(Math.round(p.x - sz / 2), Math.round(p.y - sz / 2), sz, sz);
+      ctx.restore();
+    }
 
     const sprites = assetsRef.current;
 
-    // 6. Foreground entities
+    // 7. Foreground entities
     for (const ent of entitiesRef.current) {
-      const baseCx = LANE_CENTERS[ent.lane];
-      const cy = ent.y;
-
       if (ent.kind === 'cutie_mark') {
-        const pulse = 1 + 0.1 * Math.sin(t * 6 + ent.phase);
-        const bobY = Math.sin(t * 5 + ent.phase) * 3;
-        const size = 44 * pulse;
+        const pulse = 1 + 0.1 * Math.sin(t * 7 + ent.phase);
+        const bobY = Math.sin(t * 5 + ent.phase) * 1.5;
+        const size = 22 * pulse;
 
-        const glow = ctx.createRadialGradient(
-          baseCx,
-          cy + bobY,
-          4,
-          baseCx,
-          cy + bobY,
-          28 * pulse
-        );
-        glow.addColorStop(0, 'rgba(254, 240, 138, 0.55)');
-        glow.addColorStop(1, 'rgba(254, 240, 138, 0)');
+        const glow = ctx.createRadialGradient(ent.x, ent.y + bobY, 2, ent.x, ent.y + bobY, 14 * pulse);
+        glow.addColorStop(0, 'rgba(254,240,138,0.55)');
+        glow.addColorStop(1, 'rgba(254,240,138,0)');
         ctx.fillStyle = glow;
         ctx.beginPath();
-        ctx.arc(baseCx, cy + bobY, 28 * pulse, 0, Math.PI * 2);
+        ctx.arc(ent.x, ent.y + bobY, 14 * pulse, 0, Math.PI * 2);
         ctx.fill();
 
-        if (!drawSpriteTransformed(ctx, sprites.cutieMark, baseCx, cy + bobY, size, size)) {
-          ctx.save();
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
-          ctx.beginPath();
-          ctx.arc(baseCx, cy + bobY, 17, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = '#fbbf24';
-          ctx.lineWidth = 2.5;
-          ctx.stroke();
-          ctx.restore();
+        if (!drawSpriteTransformed(ctx, sprites.cutieMark, ent.x, ent.y + bobY, size, size)) {
+          ctx.fillStyle = '#fde047';
+          ctx.fillRect(Math.round(ent.x - 6), Math.round(ent.y - 6), 12, 12);
         }
       } else if (ent.kind === 'cloud') {
-        const rumbleX = Math.sin(t * 14 + ent.phase) * 1.4;
-        const scale = 1 + 0.03 * Math.sin(t * 4 + ent.phase);
-        if (!drawSpriteTransformed(ctx, sprites.cloud, baseCx + rumbleX, cy, 66 * scale, 66 * scale)) {
-          ctx.save();
+        const rumbleX = Math.sin(t * 14 + ent.phase) * 0.8;
+        if (!drawSpriteTransformed(ctx, sprites.cloud, ent.x + rumbleX, ent.y, 34, 34)) {
           ctx.fillStyle = '#334155';
-          ctx.beginPath();
-          ctx.arc(baseCx - 16 + rumbleX, cy + 4, 16, 0, Math.PI * 2);
-          ctx.arc(baseCx + rumbleX, cy - 6, 20, 0, Math.PI * 2);
-          ctx.arc(baseCx + 16 + rumbleX, cy + 4, 16, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
+          ctx.fillRect(Math.round(ent.x - 10), Math.round(ent.y - 6), 20, 12);
         }
       } else {
-        const swoopX = Math.sin(t * 5 + ent.phase) * 6;
-        const flapW = 60 * (0.9 + 0.14 * Math.sin(t * 18 + ent.phase));
-        const flapH = 60 * (0.96 + 0.05 * Math.cos(t * 18 + ent.phase));
-        const tilt = Math.cos(t * 5 + ent.phase) * 0.08;
-
-        if (
-          !drawSpriteTransformed(
-            ctx,
-            sprites.changeling,
-            baseCx + swoopX,
-            cy,
-            flapW,
-            flapH,
-            Math.PI + tilt
-          )
-        ) {
+        // Telegraph flash right before a Changeling shifts lanes
+        if (ent.telegraph > 0) {
           ctx.save();
-          ctx.fillStyle = '#0f172a';
+          ctx.fillStyle = 'rgba(45,212,191,0.45)';
           ctx.beginPath();
-          ctx.ellipse(baseCx + swoopX, cy, 16, 20, 0, 0, Math.PI * 2);
+          ctx.arc(ent.x, ent.y, 15, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
+        }
+        const flapW = 30 * (0.9 + 0.14 * Math.sin(t * 18 + ent.phase));
+        const flapH = 30 * (0.96 + 0.05 * Math.cos(t * 18 + ent.phase));
+        const tilt = Math.cos(t * 5 + ent.phase) * 0.08;
+        if (!drawSpriteTransformed(ctx, sprites.changeling, ent.x, ent.y, flapW, flapH, Math.PI + tilt)) {
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(Math.round(ent.x - 8), Math.round(ent.y - 10), 16, 20);
         }
       }
     }
 
-    // 7. Rainbow Dash + animated rainbow trail
+    // 8. Rainbow Dash
     const px = playerXRef.current;
-    const bobY = Math.sin(t * 8) * 2.5;
+    const bobY = Math.sin(t * 8) * 1.2;
     const blinking = invulnRef.current > 0 && Math.floor(now / 90) % 2 === 0;
     if (!blinking) {
-      const trailColors = ['#ef4444', '#f97316', '#facc15', '#22c55e', '#3b82f6', '#a855f7'];
-      trailColors.forEach((color, idx) => {
-        ctx.fillStyle = color;
-        ctx.globalAlpha = 0.72;
-        const xOff = (idx - 2.5) * 4.5 + Math.sin(t * 16 + idx * 0.6) * 1.5;
-        const len = 38 + Math.sin(t * 12 + idx) * 6;
-        ctx.fillRect(px + xOff - 2, PLAYER_Y + bobY + 14, 4.5, len);
-      });
-      ctx.globalAlpha = 1;
-
-      if (
-        !drawSpriteTransformed(
-          ctx,
-          sprites.player,
-          px,
-          PLAYER_Y + bobY,
-          68,
-          68,
-          playerTiltRef.current
-        )
-      ) {
-        ctx.save();
-        ctx.translate(px, PLAYER_Y + bobY);
-        ctx.rotate(playerTiltRef.current);
-        ctx.fillStyle = '#38bdf8';
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 2.5;
+      if (boostTimerRef.current > 0) {
+        const aura = ctx.createRadialGradient(px, PLAYER_Y + bobY, 3, px, PLAYER_Y + bobY, 24);
+        aura.addColorStop(0, 'rgba(255,255,255,0.8)');
+        aura.addColorStop(0.5, 'rgba(56,189,248,0.45)');
+        aura.addColorStop(1, 'rgba(168,85,247,0)');
+        ctx.fillStyle = aura;
         ctx.beginPath();
-        ctx.moveTo(0, -22);
-        ctx.lineTo(-22, 16);
-        ctx.lineTo(0, 8);
-        ctx.lineTo(22, 16);
-        ctx.closePath();
+        ctx.arc(px, PLAYER_Y + bobY, 24, 0, Math.PI * 2);
         ctx.fill();
-        ctx.stroke();
-        ctx.restore();
+      }
+      if (!drawSpriteTransformed(ctx, sprites.player, px, PLAYER_Y + bobY, 34, 34, playerTiltRef.current)) {
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(Math.round(px - 8), Math.round(PLAYER_Y - 10), 16, 20);
       }
     }
 
-    // 8. Floating zone-entry banner
+    // 9. Floating feedback text (Near miss / Rainboom / +1)
+    ctx.font = 'bold 8px monospace';
+    ctx.textAlign = 'center';
+    for (const f of floatsRef.current) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, f.life / 0.75);
+      ctx.fillStyle = '#000';
+      ctx.fillText(f.text, Math.round(f.x) + 1, Math.round(f.y) + 1);
+      ctx.fillStyle = f.color;
+      ctx.fillText(f.text, Math.round(f.x), Math.round(f.y));
+      ctx.restore();
+    }
+
+    // 10. Zone / pattern banner
     if (zoneBannerTimerRef.current > 0) {
       const alpha = Math.min(1, zoneBannerTimerRef.current);
       ctx.save();
       ctx.globalAlpha = alpha;
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
-      ctx.beginPath();
-      ctx.roundRect(CANVAS_W / 2 - 115, 18, 230, 38, 19);
-      ctx.fill();
+      ctx.fillStyle = 'rgba(15,23,42,0.8)';
+      ctx.fillRect(26, 8, CANVAS_W - 52, 20);
       ctx.strokeStyle = zone.accent;
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-
+      ctx.lineWidth = 1;
+      ctx.strokeRect(26, 8, CANVAS_W - 52, 20);
       ctx.fillStyle = '#fff';
-      ctx.font = 'bold 13px system-ui, sans-serif';
+      ctx.font = 'bold 8px monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`✦ ${zone.name.toUpperCase()} ✦`, CANVAS_W / 2, 37);
+      ctx.fillText(
+        patternNoteRef.current || `* ${zone.name.toUpperCase()} *`,
+        CANVAS_W / 2,
+        18
+      );
       ctx.restore();
     }
+
+    ctx.restore();
   }, []);
 
   useEffect(() => {
@@ -636,8 +591,7 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const reduceMotion =
-      document.documentElement.dataset.reduceMotion === 'true';
+    const reduceMotion = document.documentElement.dataset.reduceMotion === 'true';
 
     if (phase !== 'playing') {
       drawFrame(ctx, performance.now());
@@ -649,6 +603,10 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
       const dt = Math.min(0.05, (now - lastTimeRef.current) / 1000);
       lastTimeRef.current = now;
 
+      const boosting = boostTimerRef.current > 0;
+      if (boosting) boostTimerRef.current = Math.max(0, boostTimerRef.current - dt);
+      if (shakeRef.current > 0) shakeRef.current = Math.max(0, shakeRef.current - dt);
+
       const targetX = LANE_CENTERS[playerLaneRef.current];
       const dxToTarget = targetX - playerXRef.current;
       if (reduceMotion) {
@@ -656,54 +614,74 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
         playerTiltRef.current = 0;
       } else {
         playerXRef.current += dxToTarget * Math.min(1, dt * 16);
-        const desiredTilt = Math.max(-0.28, Math.min(0.28, dxToTarget * 0.008));
+        const desiredTilt = Math.max(-0.28, Math.min(0.28, dxToTarget * 0.015));
         playerTiltRef.current += (desiredTilt - playerTiltRef.current) * Math.min(1, dt * 14);
       }
 
-      speedRef.current = Math.min(480, speedRef.current + dt * 6);
-      distanceRef.current += speedRef.current * dt * 0.08;
+      const baseSpeed = Math.min(250, speedRef.current + dt * 3);
+      speedRef.current = baseSpeed;
+      const effectiveSpeed = boosting ? baseSpeed * 1.45 : baseSpeed;
+      distanceRef.current += effectiveSpeed * dt * 0.16;
 
+      // Zone progression trigger
       const zone = getZoneForDistance(distanceRef.current);
       if (zone.id !== currentZoneIdRef.current) {
         currentZoneIdRef.current = zone.id;
-        zoneBannerTimerRef.current = 2.4;
+        patternNoteRef.current = '';
+        zoneBannerTimerRef.current = 2.2;
       }
       if (zoneBannerTimerRef.current > 0) {
         zoneBannerTimerRef.current = Math.max(0, zoneBannerTimerRef.current - dt);
       }
 
-      // Scroll landscape props below Rainbow Dash
+      // Emit dissolving rainbow ribbon particles behind Rainbow Dash
+      if (!reduceMotion) {
+        const count = boosting ? 3 : 2;
+        for (let i = 0; i < count; i++) {
+          const color = RAINBOW[Math.floor(Math.random() * RAINBOW.length)];
+          trailRef.current.push({
+            x: playerXRef.current + (Math.random() - 0.5) * 10,
+            y: PLAYER_Y + 8 + Math.random() * 4,
+            vx: (Math.random() - 0.5) * 14,
+            vy: effectiveSpeed * 0.55 + Math.random() * 20,
+            life: boosting ? 0.5 : 0.36,
+            maxLife: boosting ? 0.5 : 0.36,
+            color,
+            size: boosting ? 5 : 4,
+          });
+        }
+      }
+
+      // Update trail particles
+      trailRef.current = trailRef.current
+        .map((p) => ({ ...p, x: p.x + p.vx * dt, y: p.y + p.vy * dt, life: p.life - dt }))
+        .filter((p) => p.life > 0);
+
+      // Update floating texts
+      floatsRef.current = floatsRef.current
+        .map((f) => ({ ...f, y: f.y - 26 * dt, life: f.life - dt }))
+        .filter((f) => f.life > 0);
+
+      // Scroll scenery & wind
       for (const prop of sceneryRef.current) {
-        prop.y += speedRef.current * 0.28 * dt;
-        if (prop.y > CANVAS_H + 40) {
-          prop.y = -40;
-          prop.x = 24 + Math.random() * (CANVAS_W - 48);
+        prop.y += effectiveSpeed * 0.45 * dt;
+        if (prop.y > CANVAS_H + 20) {
+          prop.y = -20;
+          const side = Math.random() < 0.5 ? 0 : 1;
+          prop.x = side === 0 ? 4 + Math.random() * 24 : CANVAS_W - 28 + Math.random() * 24;
         }
       }
-
-      // Scroll parallax clouds
-      for (const c of bgCloudsRef.current) {
-        c.y += speedRef.current * c.speedFactor * dt;
-        if (c.y > CANVAS_H + 60) {
-          c.y = -60;
-          c.x = Math.random() * CANVAS_W;
-        }
-      }
-
-      // Scroll wind streaks
       for (const w of windStreaksRef.current) {
-        w.y += speedRef.current * w.speedFactor * dt;
-        if (w.y > CANVAS_H + 40) {
-          w.y = -40;
+        w.y += effectiveSpeed * w.speedFactor * dt;
+        if (w.y > CANVAS_H + 20) {
+          w.y = -20;
           w.x = Math.random() * CANVAS_W;
         }
       }
 
-      if (invulnRef.current > 0) {
-        invulnRef.current = Math.max(0, invulnRef.current - dt);
-      }
+      if (invulnRef.current > 0) invulnRef.current = Math.max(0, invulnRef.current - dt);
 
-      // Spawn waves (always leave at least 1 lane safe)
+      // Spawn waves (always leave 1 lane open)
       spawnTimerRef.current -= dt;
       if (spawnTimerRef.current <= 0) {
         const lanes: (0 | 1 | 2)[] = [0, 1, 2];
@@ -711,55 +689,85 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
           const j = Math.floor(Math.random() * (i + 1));
           [lanes[i], lanes[j]] = [lanes[j], lanes[i]];
         }
-
-        const spawnTwo = Math.random() < 0.45;
-        const count = spawnTwo ? 2 : 1;
+        const count = Math.random() < 0.48 ? 2 : 1;
         for (let i = 0; i < count; i++) {
           const roll = Math.random();
           const kind: EntityKind =
-            roll < 0.3 ? 'cutie_mark' : roll < 0.68 ? 'cloud' : 'changeling';
+            roll < 0.32 ? 'cutie_mark' : roll < 0.66 ? 'cloud' : 'changeling';
+          const lane = lanes[i];
           entitiesRef.current.push({
             id: nextIdRef.current++,
-            lane: lanes[i],
-            y: -36 - i * 24,
+            lane,
+            targetLane: lane,
+            x: LANE_CENTERS[lane],
+            y: -18 - i * 16,
             kind,
             phase: Math.random() * Math.PI * 2,
+            shifted: false,
+            telegraph: 0,
           });
         }
+        const minGap = Math.max(0.36, 0.8 - (baseSpeed - 112) / 280);
+        spawnTimerRef.current = boosting ? minGap * 0.72 : minGap;
+      }
 
-        const minGap = Math.max(0.38, 0.85 - (speedRef.current - 210) / 520);
-        spawnTimerRef.current = minGap;
+      // Enemy pattern tier based on Cutie Marks collected
+      const marks = cutieMarksRef.current;
+      const tier = marks >= 25 ? 2 : marks >= 10 ? 1 : 0;
+      if (tier > patternTierRef.current) {
+        patternTierRef.current = tier;
+        patternNoteRef.current = tier === 1 ? 'CHANGELINGS WEAVING!' : 'SWOOP FORMATION!';
+        zoneBannerTimerRef.current = 2.0;
       }
 
       const remaining: Entity[] = [];
       let hudDirty = false;
       for (const ent of entitiesRef.current) {
-        ent.y += speedRef.current * dt;
-        const dx = Math.abs(LANE_CENTERS[ent.lane] - playerXRef.current);
+        ent.y += effectiveSpeed * dt;
+
+        // Predictable lane-shift trigger for Changelings at higher Cutie Mark counts
+        if (ent.kind === 'changeling' && tier >= 1 && !ent.shifted && ent.y > 50 && ent.y < 115) {
+          ent.shifted = true;
+          ent.telegraph = 0.35;
+          const desiredDir = playerLaneRef.current > ent.lane ? 1 : playerLaneRef.current < ent.lane ? -1 : (Math.random() < 0.5 ? -1 : 1);
+          ent.targetLane = Math.max(0, Math.min(2, ent.lane + desiredDir)) as 0 | 1 | 2;
+        }
+        if (ent.telegraph > 0) ent.telegraph = Math.max(0, ent.telegraph - dt);
+        const entTargetX = LANE_CENTERS[ent.targetLane];
+        ent.x += (entTargetX - ent.x) * Math.min(1, dt * (tier === 2 ? 7 : 4.5));
+
+        const dx = Math.abs(ent.x - playerXRef.current);
         const dy = Math.abs(ent.y - PLAYER_Y);
 
-        if (dx < PLAYER_R + 12 && dy < PLAYER_R + 12) {
+        if (dx < PLAYER_R + 6 && dy < PLAYER_R + 6) {
           if (ent.kind === 'cutie_mark') {
             cutieMarksRef.current += 1;
+            boostChargeRef.current += 1;
+            addFloat(ent.x, ent.y - 8, '+1', '#fde047');
+            if (boostChargeRef.current >= BOOST_THRESHOLD) {
+              boostChargeRef.current = 0;
+              boostTimerRef.current = 3.2;
+              patternNoteRef.current = 'SONIC RAINBOOM!';
+              zoneBannerTimerRef.current = 1.6;
+              shakeRef.current = 0.25;
+            }
             hudDirty = true;
+            continue;
+          } else if (boosting) {
+            distanceRef.current += 10;
+            addFloat(ent.x, ent.y, '+10m', '#67e8f9');
+            shakeRef.current = 0.12;
             continue;
           } else if (invulnRef.current <= 0) {
             livesRef.current -= 1;
             invulnRef.current = 1.1;
+            shakeRef.current = 0.3;
             hudDirty = true;
             if (livesRef.current <= 0) {
               const dist = Math.floor(distanceRef.current);
               const cutieMarks = cutieMarksRef.current;
-              const score = Math.max(
-                2,
-                Math.min(20, Math.floor(dist / 25) + cutieMarks * 2)
-              );
-              setFinalStats({
-                distance: dist,
-                cutieMarks,
-                score,
-                zoneName: zone.name,
-              });
+              const score = Math.max(2, Math.min(20, Math.floor(dist / 25) + cutieMarks * 2));
+              setFinalStats({ distance: dist, cutieMarks, score, zoneName: zone.name });
               setPhase('gameover');
               if (!completedRef.current) {
                 completedRef.current = true;
@@ -776,7 +784,7 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
           }
         }
 
-        if (ent.y < CANVAS_H + 50) {
+        if (ent.y < CANVAS_H + 24) {
           remaining.push(ent);
         }
       }
@@ -788,6 +796,9 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
           cutieMarks: cutieMarksRef.current,
           lives: livesRef.current,
           zoneName: zone.name,
+          boost: boostChargeRef.current,
+          boosting,
+          patternLabel: tier === 2 ? 'Swoop' : tier === 1 ? 'Weave' : 'Standard',
         });
       }
 
@@ -804,8 +815,7 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
   const handleCanvasTap = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (phase !== 'playing') return;
     const rect = e.currentTarget.getBoundingClientRect();
-    const relX = e.clientX - rect.left;
-    moveLane(relX < rect.width / 2 ? -1 : 1);
+    moveLane(e.clientX - rect.left < rect.width / 2 ? -1 : 1);
   };
 
   return (
@@ -816,7 +826,7 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
           justifyContent: 'space-between',
           alignItems: 'center',
           fontWeight: 700,
-          marginBottom: '0.4rem',
+          marginBottom: '0.35rem',
         }}
       >
         <span>Dist: {hud.distance}m</span>
@@ -826,22 +836,48 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
 
       <div
         style={{
-          fontSize: '0.78rem',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          fontSize: '0.76rem',
           fontWeight: 600,
-          letterSpacing: '0.06em',
-          textTransform: 'uppercase',
-          opacity: 0.85,
-          marginBottom: '0.6rem',
+          marginBottom: '0.45rem',
+          opacity: 0.9,
         }}
       >
-        Zone: {hud.zoneName}
+        <span>Zone: {hud.zoneName}</span>
+        <span>Pattern: {hud.patternLabel}</span>
+      </div>
+
+      {/* Rainbow Boost meter */}
+      <div
+        style={{
+          height: '8px',
+          width: '100%',
+          maxWidth: '360px',
+          margin: '0 auto 0.65rem',
+          background: 'rgba(255,255,255,0.14)',
+          borderRadius: '999px',
+          overflow: 'hidden',
+        }}
+      >
+        <div
+          style={{
+            height: '100%',
+            width: hud.boosting
+              ? '100%'
+              : `${Math.min(100, (hud.boost / BOOST_THRESHOLD) * 100)}%`,
+            background: 'linear-gradient(90deg, #ef4444, #facc15, #22c55e, #38bdf8, #a855f7)',
+            transition: 'width 150ms linear',
+          }}
+        />
       </div>
 
       <div
         style={{
           position: 'relative',
           width: '100%',
-          maxWidth: `${CANVAS_W}px`,
+          maxWidth: '360px',
           margin: '0 auto 0.85rem',
           borderRadius: '14px',
           overflow: 'hidden',
@@ -854,7 +890,13 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
           width={CANVAS_W}
           height={CANVAS_H}
           onClick={handleCanvasTap}
-          style={{ width: '100%', height: 'auto', display: 'block', cursor: 'pointer' }}
+          style={{
+            width: '100%',
+            height: 'auto',
+            display: 'block',
+            cursor: 'pointer',
+            imageRendering: 'pixelated',
+          }}
         />
 
         {phase === 'ready' && (
@@ -875,8 +917,8 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
               Cloudsdale Dash
             </h3>
             <p style={{ margin: 0, fontSize: '0.9rem', color: '#cbd5e1' }}>
-              Fly across Equestria, dodge storm clouds and Changelings, and collect
-              Cutie Marks! Use <strong>← / →</strong> keys or tap left/right.
+              Fly through 6 Equestria zones, collect <strong>8 Cutie Marks</strong> for
+              a Sonic Rainboom boost, and watch Changelings weave as you score higher!
             </p>
             <button
               type="button"
