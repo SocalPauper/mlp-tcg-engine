@@ -115,6 +115,7 @@ const PLAYER_Y = 432;
 const PLAYER_R = 22;
 const MAX_LIVES = 3;
 const BOOST_THRESHOLD = 8;
+const BOOST_DURATION = 3.5;
 
 const RAINBOW = ['#ef4444', '#f97316', '#facc15', '#22c55e', '#3b82f6', '#a855f7'];
 
@@ -285,7 +286,6 @@ function drawZoneBackdrop(
       ctx.fill();
     }
   } else if (zoneId === 'sweet_apple_acres') {
-    // Soft dirt orchard lane down center
     ctx.fillStyle = 'rgba(180,83,9,0.22)';
     ctx.fillRect(118, 0, 124, CANVAS_H);
     ctx.fillStyle = 'rgba(254,240,138,0.1)';
@@ -347,7 +347,6 @@ function drawSceneryProp(
     ctx.fill();
   } else if (zoneId === 'sweet_apple_acres') {
     if (prop.variant === 2) {
-      // Shaded red barn roof
       ctx.fillStyle = '#7f1d1d';
       ctx.beginPath();
       ctx.roundRect(-s * 0.65, -s * 0.55, s * 1.3, s * 1.1, 6);
@@ -357,7 +356,6 @@ function drawSceneryProp(
       ctx.fillStyle = '#fef08a';
       ctx.fillRect(-s * 0.65, -2, s * 1.3, 4);
     } else {
-      // Layered round apple tree canopy
       ctx.fillStyle = 'rgba(0,0,0,0.18)';
       ctx.beginPath();
       ctx.arc(3, 4, s * 0.58, 0, Math.PI * 2);
@@ -465,6 +463,11 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
   const patternNoteRef = useRef<string>('');
   const shakeRef = useRef<number>(0);
 
+  // Stage transition breathing-room refs
+  const stageTransitionTimerRef = useRef<number>(0);
+  const nextMissionTextRef = useRef<string>('');
+  const nextMissionSubRef = useRef<string>('');
+
   const bossRef = useRef<BossState>({
     id: null,
     hp: 0,
@@ -537,6 +540,9 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
     zoneBannerTimerRef.current = 2.4;
     patternNoteRef.current = 'STAGE 1: DEFEAT THE BUGBEAR';
     shakeRef.current = 0;
+    stageTransitionTimerRef.current = 0;
+    nextMissionTextRef.current = '';
+    nextMissionSubRef.current = '';
     spawnTimerRef.current = 0.45;
     lastTimeRef.current = 0;
     completedRef.current = false;
@@ -676,7 +682,6 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
       }
       ctx.restore();
 
-      // Crisp Boss HP Bar
       const barW = 240;
       const barH = 20;
       const barX = Math.round(CANVAS_W / 2 - barW / 2);
@@ -822,7 +827,7 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
       }
     }
 
-    // 9. Rainbow Dash + Sonic Rainboom aura shield
+    // 9. Rainbow Dash + Sonic Rainboom aura shield + mini timer bar
     const px = playerXRef.current;
     const bobY = Math.sin(t * 8) * 2.5;
     const isBoosting = boostTimerRef.current > 0;
@@ -846,6 +851,14 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
         ctx.beginPath();
         ctx.arc(px, PLAYER_Y + bobY, shieldR, 0, Math.PI * 2);
         ctx.stroke();
+
+        // Mini Rainboom duration bar beneath Rainbow Dash
+        const barW = 48;
+        const pct = Math.max(0, Math.min(1, boostTimerRef.current / BOOST_DURATION));
+        ctx.fillStyle = 'rgba(15,23,42,0.75)';
+        ctx.fillRect(px - barW / 2, PLAYER_Y + 42, barW, 5);
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(px - barW / 2, PLAYER_Y + 42, barW * pct, 5);
       } else if (hasIframes) {
         ctx.strokeStyle = 'rgba(255,255,255,0.7)';
         ctx.lineWidth = 2.5;
@@ -893,6 +906,30 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
       ctx.restore();
     }
 
+    // 12. Stage Clear / Next Mission breathing-room card
+    if (stageTransitionTimerRef.current > 0) {
+      const fade = Math.min(1, stageTransitionTimerRef.current * 1.4);
+      ctx.save();
+      ctx.globalAlpha = fade;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+      ctx.beginPath();
+      ctx.roundRect(30, 175, CANVAS_W - 60, 96, 16);
+      ctx.fill();
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      ctx.fillStyle = '#fde047';
+      ctx.font = 'bold 20px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(nextMissionTextRef.current, CANVAS_W / 2, 214);
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = 'bold 12px system-ui, sans-serif';
+      ctx.fillText(nextMissionSubRef.current, CANVAS_W / 2, 244);
+      ctx.restore();
+    }
+
     ctx.restore();
   }, []);
 
@@ -924,6 +961,9 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
       const boosting = boostTimerRef.current > 0;
 
       if (shakeRef.current > 0) shakeRef.current = Math.max(0, shakeRef.current - dt);
+      if (stageTransitionTimerRef.current > 0) {
+        stageTransitionTimerRef.current = Math.max(0, stageTransitionTimerRef.current - dt);
+      }
 
       const boss = bossRef.current;
       if (boss.hitFlash > 0) boss.hitFlash = Math.max(0, boss.hitFlash - dt);
@@ -944,13 +984,13 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
       const effectiveSpeed = boosting ? baseSpeed * 1.45 : baseSpeed;
       scrollYRef.current += effectiveSpeed * dt * 0.55;
 
-      if (!boss.active) {
+      if (!boss.active && stageTransitionTimerRef.current <= 0) {
         distanceRef.current += effectiveSpeed * dt * 0.085;
       }
 
       // Boss triggers
       const dist = distanceRef.current;
-      if (!boss.active) {
+      if (!boss.active && stageTransitionTimerRef.current <= 0) {
         if (!boss.bugbearDefeated && dist >= 600) {
           bossRef.current = {
             ...boss,
@@ -1067,7 +1107,7 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
             });
           } else {
             const lanesToFire = [0, 1, 2].filter(() => Math.random() < 0.62);
-            if (lanesToFire.length === 3) lanesToFire.pop(); // Always keep 1 safe lane
+            if (lanesToFire.length === 3) lanesToFire.pop();
             for (const l of lanesToFire) {
               entitiesRef.current.push({
                 id: nextIdRef.current++,
@@ -1100,8 +1140,8 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
         }
       }
 
-      // Normal obstacle wave spawning
-      if (!boss.active) {
+      // Normal obstacle wave spawning pauses during boss fights AND stage transitions
+      if (!boss.active && stageTransitionTimerRef.current <= 0) {
         spawnTimerRef.current -= dt;
         if (spawnTimerRef.current <= 0) {
           const lanes: (0 | 1 | 2)[] = [0, 1, 2];
@@ -1143,40 +1183,61 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
         const fallSpeed = ent.kind === 'player_missile' ? -360 : effectiveSpeed;
         ent.y += fallSpeed * dt;
 
+        // Player missile with gentle homing + real 2D boss hitbox
         if (ent.kind === 'player_missile') {
-          if (boss.active && ent.y <= 125) {
-            boss.hp = Math.max(0, boss.hp - 1);
-            boss.hitFlash = 0.16;
-            addFloat(boss.x, 76, '-1 HP', '#ef4444');
-            shakeRef.current = 0.2;
-            hudDirty = true;
+          if (boss.active && boss.id) {
+            ent.x += (boss.x - ent.x) * Math.min(1, dt * 3.5);
+            const bossY = 92;
+            const hitX = Math.abs(ent.x - boss.x) < 52;
+            const hitY = Math.abs(ent.y - bossY) < 48;
 
-            if (boss.hp <= 0) {
-              boss.active = false;
-              if (boss.id === 'bugbear') boss.bugbearDefeated = true;
-              if (boss.id === 'chrysalis') boss.chrysalisDefeated = true;
-              distanceRef.current += 60;
-              addFloat(CANVAS_W / 2, 110, 'DEFEATED! +60m', '#22c55e');
+            if (hitX && hitY) {
+              boss.hp = Math.max(0, boss.hp - 1);
+              boss.hitFlash = 0.18;
+              addFloat(boss.x, 70, '-1 HP', '#ef4444');
+              shakeRef.current = 0.2;
+              hudDirty = true;
 
-              for (let m = 0; m < 4; m++) {
-                const l = (m % 3) as 0 | 1 | 2;
-                entitiesRef.current.push({
-                  id: nextIdRef.current++,
-                  lane: l,
-                  targetLane: l,
-                  x: LANE_CENTERS[l],
-                  y: 100 + m * 28,
-                  kind: 'cutie_mark',
-                  phase: Math.random() * Math.PI,
-                  shifted: false,
-                  telegraph: 0,
-                });
+              if (boss.hp <= 0) {
+                boss.active = false;
+                if (boss.id === 'bugbear') {
+                  boss.bugbearDefeated = true;
+                  nextMissionTextRef.current = 'STAGE 1 CLEAR!';
+                  nextMissionSubRef.current = 'NEXT: DEFEAT QUEEN CHRYSALIS';
+                } else {
+                  boss.chrysalisDefeated = true;
+                  nextMissionTextRef.current = 'STAGE 2 CLEAR!';
+                  nextMissionSubRef.current = 'ENTERING ENDLESS FLIGHT';
+                }
+                stageTransitionTimerRef.current = 3.2;
+                distanceRef.current += 60;
+                addFloat(CANVAS_W / 2, 120, '+60m BONUS!', '#22c55e');
+
+                for (let m = 0; m < 4; m++) {
+                  const l = (m % 3) as 0 | 1 | 2;
+                  entitiesRef.current.push({
+                    id: nextIdRef.current++,
+                    lane: l,
+                    targetLane: l,
+                    x: LANE_CENTERS[l],
+                    y: -20 - m * 42,
+                    kind: 'cutie_mark',
+                    phase: Math.random() * Math.PI,
+                    shifted: false,
+                    telegraph: 0,
+                  });
+                }
               }
+              continue;
             }
-            continue;
           }
-          if (ent.y < -20) continue;
+          if (ent.y < -24) continue;
           remaining.push(ent);
+          continue;
+        }
+
+        // Clear enemy projectiles during transition card
+        if (stageTransitionTimerRef.current > 0 && ent.kind === 'boss_projectile') {
           continue;
         }
 
@@ -1212,8 +1273,8 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
             addFloat(ent.x, ent.y - 16, '+1', '#fde047');
             if (boostChargeRef.current >= BOOST_THRESHOLD) {
               boostChargeRef.current = 0;
-              boostTimerRef.current = 3.5;
-              invulnRef.current = 3.5;
+              boostTimerRef.current = BOOST_DURATION;
+              invulnRef.current = BOOST_DURATION;
               patternNoteRef.current = 'SONIC RAINBOOM!';
               zoneBannerTimerRef.current = 1.6;
               shakeRef.current = 0.25;
@@ -1224,8 +1285,16 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
                 addFloat(boss.x, 76, '-3 HP RAINBOOM!', '#ec4899');
                 if (boss.hp <= 0) {
                   boss.active = false;
-                  if (boss.id === 'bugbear') boss.bugbearDefeated = true;
-                  if (boss.id === 'chrysalis') boss.chrysalisDefeated = true;
+                  if (boss.id === 'bugbear') {
+                    boss.bugbearDefeated = true;
+                    nextMissionTextRef.current = 'STAGE 1 CLEAR!';
+                    nextMissionSubRef.current = 'NEXT: DEFEAT QUEEN CHRYSALIS';
+                  } else {
+                    boss.chrysalisDefeated = true;
+                    nextMissionTextRef.current = 'STAGE 2 CLEAR!';
+                    nextMissionSubRef.current = 'ENTERING ENDLESS FLIGHT';
+                  }
+                  stageTransitionTimerRef.current = 3.2;
                   distanceRef.current += 60;
                 }
               }
@@ -1246,33 +1315,44 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
             });
             addFloat(playerXRef.current, PLAYER_Y - 24, 'ZAP!', '#67e8f9');
             continue;
-          } else if (boosting) {
-            distanceRef.current += 10;
-            addFloat(ent.x, ent.y, '+10m', '#67e8f9');
-            shakeRef.current = 0.12;
-            continue;
-          } else if (invulnRef.current <= 0) {
-            livesRef.current -= 1;
-            invulnRef.current = 1.5;
-            shakeRef.current = 0.3;
-            hudDirty = true;
-            if (livesRef.current <= 0) {
-              const finalDist = Math.floor(distanceRef.current);
-              const score = Math.max(2, Math.min(20, Math.floor(finalDist / 25) + cutieMarksRef.current * 2));
-              setFinalStats({ distance: finalDist, cutieMarks: cutieMarksRef.current, score, zoneName: zone.name });
-              setPhase('gameover');
-              if (!completedRef.current) {
-                completedRef.current = true;
-                onComplete({
-                  gameId: 'cloudsdale_dash',
-                  score,
-                  meta: { distance: finalDist, cutieMarks: cutieMarksRef.current, zone: zone.name },
-                });
+          } else if (
+            ent.kind === 'cloud' ||
+            ent.kind === 'changeling' ||
+            ent.kind === 'parasprite' ||
+            ent.kind === 'tornado' ||
+            ent.kind === 'boss_projectile'
+          ) {
+            if (boosting) {
+              distanceRef.current += 10;
+              addFloat(ent.x, ent.y, '+10m', '#67e8f9');
+              shakeRef.current = 0.12;
+              continue;
+            } else if (invulnRef.current > 0) {
+              remaining.push(ent);
+              continue;
+            } else {
+              livesRef.current -= 1;
+              invulnRef.current = 1.5;
+              shakeRef.current = 0.3;
+              hudDirty = true;
+              if (livesRef.current <= 0) {
+                const finalDist = Math.floor(distanceRef.current);
+                const score = Math.max(2, Math.min(20, Math.floor(finalDist / 25) + cutieMarksRef.current * 2));
+                setFinalStats({ distance: finalDist, cutieMarks: cutieMarksRef.current, score, zoneName: zone.name });
+                setPhase('gameover');
+                if (!completedRef.current) {
+                  completedRef.current = true;
+                  onComplete({
+                    gameId: 'cloudsdale_dash',
+                    score,
+                    meta: { distance: finalDist, cutieMarks: cutieMarksRef.current, zone: zone.name },
+                  });
+                }
+                drawFrame(ctx, now);
+                return;
               }
-              drawFrame(ctx, now);
-              return;
+              continue;
             }
-            continue;
           }
         }
 
