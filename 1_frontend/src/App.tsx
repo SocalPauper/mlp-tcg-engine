@@ -18,6 +18,7 @@ import StandingsHub from './components/StandingsHub';
 import CommunityDecksHub from './components/CommunityDecksHub';
 import AuthModal from './components/AuthModal';
 import SiteTourModal from './components/SiteTourModal';
+import MiniGamesHub from './components/MiniGames';
 import './index.css';
 import './styles/CardFoil.css';
 
@@ -78,7 +79,6 @@ function readSavedFontFamily(): FontFamilyId {
 function readSavedReduceMotion(): boolean {
   return localStorage.getItem(REDUCE_MOTION_STORAGE_KEY) === 'true';
 }
-
 
 const VALID_PONY_THEMES = new Set<PonyThemeId>([
   'royal',
@@ -160,7 +160,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(data.user || data);
   };
 
-const register = async (formData: any) => {
+  const register = async (formData: any) => {
     const { data } = await axios.post(`${getApiBaseUrl()}/api/auth/register`, formData);
     if (data.token) {
       localStorage.setItem('token', data.token);
@@ -219,6 +219,7 @@ const VALID_TABS = new Set([
   'stable',
   'collection',
   'shop',
+  'arcade',
   'community',
   'standings',
   'fanPage',
@@ -231,6 +232,7 @@ function readInitialTabFromHash(): string {
   if (rawHash === 'binder') return 'collection';
   if (rawHash === 'meta') return 'community';
   if (rawHash === 'fanpage') return 'fanPage';
+  if (rawHash === 'minigames') return 'arcade';
   return VALID_TABS.has(rawHash) ? rawHash : 'hub';
 }
 
@@ -395,7 +397,7 @@ function AppContent() {
     }
   }, [loading, currentTab, isAdmin]);
 
-useEffect(() => {
+  useEffect(() => {
     if (loading) return;
     if ((window.location.hash || '').startsWith('#reset-password')) {
       setShowAuthModal(true);
@@ -753,6 +755,7 @@ useEffect(() => {
                     <CollectionBinder onBackToStable={() => handleTabChange('stable')} />
                   )}
                   {currentTab === 'shop' && <ShopView />}
+                  {currentTab === 'arcade' && <MiniGamesHub />}
                   {currentTab === 'community' && (
                     <CommunityDecksHub
                       onViewDeckInBuilder={(id) => openDeckInStable(id, 'VIEW')}

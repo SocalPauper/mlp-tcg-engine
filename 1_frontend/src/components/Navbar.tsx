@@ -101,6 +101,7 @@ export default function Navbar({
     { id: 'stable', label: '🐎 The Stable' },
     { id: 'collection', label: '📖 Binder' },
     { id: 'shop', label: '🛍️ Pony Shop' },
+    { id: 'arcade', label: '🎮 Arcade' },
     { id: 'community', label: '🌍 Community Deck Builds' },
     { id: 'standings', label: '🏆 Standings' },
     { id: 'fanPage', label: '🎨 Fan Page' },
