@@ -1220,9 +1220,10 @@ export function splitCompoundClauses(rawText?: string): string[] {
     const drawThenChoose = s.match(/^(draw\s+(?:\d+|a|an)\s+cards?)\s*,\s*(choose\s+[\s\S]+)$/i);
     if (drawThenChoose) {
       expanded.push(drawThenChoose[1].trim(), drawThenChoose[2].trim());
-    } else {
-      expanded.push(s);
-    }
+      continue;
+    } 
+    expanded.push(s);
+    
   }
   return expanded;
 }
@@ -1592,10 +1593,10 @@ if (
   }
 
   const drawMatch = text.match(/draw\s+(\d+|a|an)\s+card/i);
-  if (drawMatch) {
-    const rawCount = drawMatch[1].toLowerCase();
-    const count = rawCount === 'a' || rawCount === 'an' ? 1 : parseInt(rawCount, 10) || 1;
-    return { kind: 'DRAW', amount: count };
+    if (drawMatch && !/\b(?:choose|select)\b/i.test(text)) {
+      const rawCount = drawMatch[1].toLowerCase();
+      const count = rawCount === 'a' || rawCount === 'an' ? 1 : parseInt(rawCount, 10) || 1;
+      return { kind: 'DRAW', amount: count };
   }
 
   const globalMatch = text.match(

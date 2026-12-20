@@ -482,3 +482,135 @@
     padding: 22px 20px;
   }
 }
+
+/* ========================================================================= */
+/* DARK & UNIFORM/LOW-GLARE MODE OVERRIDES (Bug #65)                         */
+/* ========================================================================= */
+
+[data-contrast='dark'] .storybook-spread,
+[data-contrast='uniform'] .storybook-spread {
+  background: var(--ui-surface-bg);
+}
+
+[data-contrast='dark'] .storybook-spread::after,
+[data-contrast='uniform'] .storybook-spread::after {
+  background: linear-gradient(
+    90deg,
+    rgba(0, 0, 0, 0) 0%,
+    rgba(0, 0, 0, 0.22) 38%,
+    rgba(0, 0, 0, 0.48) 50%,
+    rgba(0, 0, 0, 0.22) 62%,
+    rgba(0, 0, 0, 0) 100%
+  );
+}
+
+[data-contrast='dark'] .storybook-page,
+[data-contrast='uniform'] .storybook-page {
+  color: var(--ui-text);
+}
+
+[data-contrast='dark'] .storybook-page-left,
+[data-contrast='uniform'] .storybook-page-left {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--ui-panel-bg) 92%, #000) 0%,
+    var(--ui-surface-bg) 16%,
+    var(--ui-surface-bg) 90%,
+    color-mix(in srgb, var(--ui-panel-bg) 88%, #000) 100%
+  );
+  border-right-color: var(--ui-border);
+}
+
+[data-contrast='dark'] .storybook-page-right,
+[data-contrast='uniform'] .storybook-page-right {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--ui-panel-bg) 88%, #000) 0%,
+    var(--ui-surface-bg) 10%,
+    var(--ui-surface-bg) 84%,
+    color-mix(in srgb, var(--ui-panel-bg) 92%, #000) 100%
+  );
+}
+
+[data-contrast='dark'] .chapter-title,
+[data-contrast='uniform'] .chapter-title,
+[data-contrast='dark'] .illuminated-scroll-box h3,
+[data-contrast='uniform'] .illuminated-scroll-box h3,
+[data-contrast='dark'] .tome-entry-term,
+[data-contrast='uniform'] .tome-entry-term,
+[data-contrast='dark'] .turn-step-title,
+[data-contrast='uniform'] .turn-step-title {
+  color: var(--ui-highlight);
+}
+
+[data-contrast='dark'] .storybook-prose,
+[data-contrast='uniform'] .storybook-prose,
+[data-contrast='dark'] .tome-entry-preview,
+[data-contrast='uniform'] .tome-entry-preview,
+[data-contrast='dark'] .turn-step-desc,
+[data-contrast='uniform'] .turn-step-desc,
+[data-contrast='dark'] .storybook-footer,
+[data-contrast='uniform'] .storybook-footer {
+  color: var(--ui-text-muted);
+}
+
+[data-contrast='dark'] .arcane-search-input,
+[data-contrast='uniform'] .arcane-search-input {
+  background: var(--ui-panel-bg);
+  border-color: var(--ui-border);
+  color: var(--ui-text);
+}
+
+[data-contrast='dark'] .arcane-search-clear,
+[data-contrast='uniform'] .arcane-search-clear {
+  background: var(--ui-surface-bg);
+  color: var(--ui-highlight);
+}
+
+[data-contrast='dark'] .tome-entry-btn,
+[data-contrast='uniform'] .tome-entry-btn,
+[data-contrast='dark'] .turn-step-card,
+[data-contrast='uniform'] .turn-step-card {
+  background: color-mix(in srgb, var(--ui-panel-bg) 88%, transparent);
+  border-color: var(--ui-border);
+}
+
+[data-contrast='dark'] .tome-entry-btn:hover,
+[data-contrast='uniform'] .tome-entry-btn:hover {
+  background: var(--ui-panel-bg);
+  border-color: var(--ui-highlight);
+}
+
+[data-contrast='dark'] .tome-entry-btn.selected,
+[data-contrast='uniform'] .tome-entry-btn.selected,
+[data-contrast='dark'] .turn-step-card.active,
+[data-contrast='uniform'] .turn-step-card.active {
+  background: color-mix(in srgb, var(--ui-accent-secondary) 28%, var(--ui-panel-bg));
+  border-color: var(--ui-highlight);
+}
+
+[data-contrast='dark'] .tome-entry-badge,
+[data-contrast='uniform'] .tome-entry-badge {
+  background: color-mix(in srgb, var(--ui-accent-secondary) 30%, var(--ui-surface-bg));
+  color: var(--ui-highlight);
+}
+
+[data-contrast='dark'] .illuminated-scroll-box,
+[data-contrast='uniform'] .illuminated-scroll-box {
+  background: color-mix(in srgb, var(--ui-panel-bg) 92%, transparent);
+  border-color: var(--ui-border);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+[data-contrast='dark'] .ruling-callout,
+[data-contrast='uniform'] .ruling-callout {
+  background: color-mix(in srgb, var(--ui-accent-secondary) 22%, var(--ui-surface-bg));
+  color: var(--ui-text);
+}
+
+[data-contrast='dark'] .example-callout,
+[data-contrast='uniform'] .example-callout {
+  background: color-mix(in srgb, var(--ui-highlight) 14%, var(--ui-surface-bg));
+  border-left-color: var(--ui-highlight);
+  color: var(--ui-text);
+}
