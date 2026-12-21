@@ -16,7 +16,7 @@ type PonyId =
 
 interface PonyDef {
   id: PonyId;
-  row: number; // Row index (0-6) inside pony-catch-sheet.webp
+  row: number;
   name: string;
   perkTitle: string;
   perkDesc: string;
@@ -190,7 +190,7 @@ interface Leaf {
 
 const CANVAS_W = 400;
 const CANVAS_H = 500;
-const BASKET_OFFSET_Y = 78;
+const BASKET_OFFSET_Y = 76;
 const MAX_LIVES = 4;
 
 function stripWhiteToAlpha(img: HTMLImageElement, threshold = 240): HTMLCanvasElement {
@@ -519,7 +519,6 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
         ctx.translate((Math.random() - 0.5) * 5, (Math.random() - 0.5) * 5);
       }
 
-      // Orchard background plate
       const bg = bgRef.current;
       if (bg && bg.complete && bg.naturalWidth > 0) {
         const scale = Math.max(CANVAS_W / bg.naturalWidth, CANVAS_H / bg.naturalHeight);
@@ -538,7 +537,6 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
         ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
       }
 
-      // Subtle drifting leaves
       for (const lf of leavesRef.current) {
         ctx.save();
         ctx.translate(lf.x, lf.y);
@@ -550,7 +548,6 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
         ctx.restore();
       }
 
-      // Active ability aura
       const isAbilityActive = abilityActiveTimerRef.current > 0;
       if (isAbilityActive) {
         ctx.save();
@@ -558,10 +555,10 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
         const pulse = radius + Math.sin(t * 12) * 7;
         const auraGrad = ctx.createRadialGradient(
           playerXRef.current,
-          CANVAS_H - 80,
+          CANVAS_H - 76,
           10,
           playerXRef.current,
-          CANVAS_H - 80,
+          CANVAS_H - 76,
           pulse
         );
         auraGrad.addColorStop(0, `${selectedPony.color}66`);
@@ -569,14 +566,14 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
         auraGrad.addColorStop(1, 'rgba(255,255,255,0)');
         ctx.fillStyle = auraGrad;
         ctx.beginPath();
-        ctx.arc(playerXRef.current, CANVAS_H - 80, pulse, 0, Math.PI * 2);
+        ctx.arc(playerXRef.current, CANVAS_H - 76, pulse, 0, Math.PI * 2);
         ctx.fill();
 
         ctx.strokeStyle = selectedPony.color;
         ctx.lineWidth = 2.5;
         ctx.setLineDash([5, 5]);
         ctx.beginPath();
-        ctx.arc(playerXRef.current, CANVAS_H - 80, pulse - 4, 0, Math.PI * 2);
+        ctx.arc(playerXRef.current, CANVAS_H - 76, pulse - 4, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
@@ -587,12 +584,55 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
         ctx.lineWidth = 1.5;
         ctx.setLineDash([3, 5]);
         ctx.beginPath();
-        ctx.arc(playerXRef.current, CANVAS_H - 80, 76, 0, Math.PI * 2);
+        ctx.arc(playerXRef.current, CANVAS_H - 76, 76, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
 
-      // Falling items from 3x3 keyed sheet
+      // 1) Pony sprite & ground shadow
+      const px = Math.round(playerXRef.current);
+      const runBob = isMovingRef.current ? Math.abs(Math.sin(t * 18)) * 4 : Math.sin(t * 4) * 1.2;
+      const py = Math.round(CANVAS_H - 76 - runBob);
+
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
+      ctx.beginPath();
+      ctx.ellipse(px, CANVAS_H - 28, 36, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      let frameCol = 0;
+      if (catchPoseTimerRef.current > 0) {
+        frameCol = 2;
+      } else if (happyPoseTimerRef.current > 0 || phase === 'victory') {
+        frameCol = 3;
+      } else if (isMovingRef.current) {
+        frameCol = 1;
+      }
+
+      ctx.save();
+      ctx.translate(px, py);
+      const sheet = sheetRef.current;
+      if (sheet && sheet.complete && sheet.naturalWidth > 0) {
+        const targetHeight = isAbilityActive ? 152 : 138;
+        drawSheetSpriteZoomed(
+          ctx,
+          sheet,
+          selectedPony.row,
+          frameCol,
+          SHEET_COLS,
+          SHEET_ROWS,
+          targetHeight,
+          facingRef.current
+        );
+      } else {
+        ctx.scale(facingRef.current, 1);
+        ctx.fillStyle = selectedPony.color;
+        ctx.beginPath();
+        ctx.roundRect(-20, -44, 40, 64, 10);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // 2) Falling items in front of the pony
       const itemSheet = itemsKeyedRef.current;
       for (const item of itemsRef.current) {
         ctx.save();
@@ -641,7 +681,6 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
         ctx.restore();
       }
 
-      // Particles
       for (const p of particlesRef.current) {
         ctx.save();
         ctx.globalAlpha = p.alpha;
@@ -652,50 +691,6 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
         ctx.restore();
       }
 
-      // Ground shadow + zoomed pony sprite
-      const px = Math.round(playerXRef.current);
-      const runBob = isMovingRef.current ? Math.abs(Math.sin(t * 18)) * 5 : Math.sin(t * 4) * 1.5;
-      const py = Math.round(CANVAS_H - 82 - runBob);
-
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
-      ctx.beginPath();
-      ctx.ellipse(px, CANVAS_H - 30, 42, 8, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      let frameCol = 0;
-      if (catchPoseTimerRef.current > 0) {
-        frameCol = 2;
-      } else if (happyPoseTimerRef.current > 0 || phase === 'victory') {
-        frameCol = 3;
-      } else if (isMovingRef.current) {
-        frameCol = 1;
-      }
-
-      ctx.save();
-      ctx.translate(px, py);
-      const sheet = sheetRef.current;
-      if (sheet && sheet.complete && sheet.naturalWidth > 0) {
-        const targetHeight = isAbilityActive ? 184 : 168;
-        drawSheetSpriteZoomed(
-          ctx,
-          sheet,
-          selectedPony.row,
-          frameCol,
-          SHEET_COLS,
-          SHEET_ROWS,
-          targetHeight,
-          facingRef.current
-        );
-      } else {
-        ctx.scale(facingRef.current, 1);
-        ctx.fillStyle = selectedPony.color;
-        ctx.beginPath();
-        ctx.roundRect(-22, -48, 44, 72, 10);
-        ctx.fill();
-      }
-      ctx.restore();
-
-      // Floating score popups
       ctx.font = 'bold 13px system-ui, sans-serif';
       ctx.textAlign = 'center';
       for (const f of floatsRef.current) {
