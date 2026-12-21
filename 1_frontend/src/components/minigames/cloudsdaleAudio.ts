@@ -13,6 +13,8 @@ export type MusicMood =
   | 'boss_early'
   | 'boss_chaos'
   | 'boss_final'
+  | 'boss_sombra'
+  | 'victory'
   | 'none';
 
 const NOTE: Record<string, number> = {
@@ -366,6 +368,70 @@ const TRACKS: Record<Exclude<MusicMood, 'none'>, TrackDef> = {
       'B', 'K', 'B', 'K', 'X', 'S', 'X', 'S', 'C', 'K', 'X', 'X', 'B', null, 'X', null,
     ],
   },
+
+  // Stage 6 Final Boss (King Sombra): Relentless dark-crystal cathedral boss theme (C# Minor / Phrygian)
+  boss_sombra: {
+    tempoMs: 84,
+    leadType: 'sawtooth',
+    leadCutoff: 3000,
+    arpGain: 0.015,
+    lead: [
+      'Cs5', 'Cs5', null, 'D5', 'Cs5', null, 'B4', 'A4', 'Gs4', null, 'Cs5', 'E5', 'Gs5', null, 'Fs5', 'E5',
+      'D5', 'D5', null, 'Cs5', 'B4', 'A4', 'Gs4', 'Fs4', 'Gs4', null, 'Cs5', 'E5', 'Gs5', null, null, null,
+      'Cs6', null, 'B5', 'A5', 'Gs5', null, 'Fs5', 'E5', 'D5', null, 'Cs5', 'B4', 'Gs4', null, 'Cs5', 'E5',
+      'Fs5', 'E5', 'D5', 'Cs5', 'B4', 'Cs5', 'D5', 'Gs5', 'Cs6', null, 'Gs5', 'E5', 'Cs5', null, null, null,
+    ],
+    arp: [
+      'Cs4', 'E4', 'Gs4', 'Cs5', 'Cs4', 'E4', 'Gs4', 'Cs5', 'A3', 'Cs4', 'E4', 'A4', 'Gs3', 'B3', 'D4', 'Gs4',
+      'D4', 'Fs4', 'A4', 'D5', 'Gs3', 'B3', 'D4', 'Gs4', 'Cs4', 'E4', 'Gs4', 'Cs5', 'Gs3', 'B3', 'D4', 'Gs4',
+      'Cs4', 'E4', 'Gs4', 'Cs5', 'A3', 'Cs4', 'E4', 'A4', 'D4', 'Fs4', 'A4', 'D5', 'Gs3', 'B3', 'D4', 'Gs4',
+      'D4', 'Fs4', 'A4', 'D5', 'Gs3', 'B3', 'D4', 'Gs4', 'Cs4', 'E4', 'Gs4', 'Cs5', 'Gs4', 'E4', 'Cs4', null,
+    ],
+    bass: [
+      'Cs2', 'Cs2', 'Cs3', 'Cs2', 'Cs2', 'Cs2', 'Cs3', 'Cs2', 'A2', 'A2', 'E3', 'A2', 'Gs2', 'Gs2', 'D3', 'Gs2',
+      'D2', 'D2', 'A2', 'D2', 'Gs2', 'Gs2', 'D3', 'Gs2', 'Cs2', 'Cs2', 'Gs2', 'Cs3', 'Gs2', 'Gs2', 'B2', 'D3',
+      'Cs2', 'Cs2', 'Cs3', 'Cs2', 'A2', 'A2', 'E3', 'A2', 'D2', 'D2', 'A2', 'D2', 'Gs2', 'Gs2', 'D3', 'Gs2',
+      'D2', 'D2', 'A2', 'D2', 'Gs2', 'Gs2', 'B2', 'D3', 'Cs2', 'Cs2', 'Gs2', 'E2', 'Cs2', null, null, null,
+    ],
+    drums: [
+      'C', 'K', 'B', 'K', 'X', 'K', 'B', 'K', 'B', 'K', 'B', 'H', 'X', 'H', 'K', 'S',
+      'B', 'K', 'B', 'K', 'X', 'S', 'X', 'S', 'C', 'K', 'B', 'H', 'X', 'H', 'S', 'S',
+      'C', 'K', 'B', 'K', 'X', 'K', 'B', 'K', 'B', 'K', 'B', 'H', 'X', 'H', 'K', 'S',
+      'B', 'K', 'B', 'K', 'X', 'S', 'X', 'S', 'C', 'K', 'X', 'X', 'B', null, 'X', null,
+    ],
+  },
+
+  // Win Screen Cutscene: Bright, triumphant victory fanfare loop (G Major)
+  victory: {
+    tempoMs: 120,
+    leadType: 'square',
+    leadCutoff: 3200,
+    arpGain: 0.013,
+    lead: [
+      'G5', null, 'G5', 'G5', 'B5', null, 'D6', null, 'C6', null, 'B5', 'A5', 'G5', null, null, null,
+      'A5', null, 'D6', 'C6', 'B5', null, 'G5', 'D5', 'E5', null, 'Fs5', 'G5', 'A5', null, null, null,
+      'B5', null, 'B5', 'C6', 'D6', null, 'G6', null, 'E6', null, 'D6', 'C6', 'B5', null, 'A5', null,
+      'G5', 'A5', 'B5', 'C6', 'D6', null, 'A5', 'Fs5', 'G5', null, 'D5', 'B4', 'G4', null, null, null,
+    ],
+    arp: [
+      'G4', 'B4', 'D5', 'G4', 'G4', 'B4', 'D5', 'G4', 'C4', 'E4', 'G4', 'C4', 'G4', 'B4', 'D5', 'G4',
+      'D4', 'Fs4', 'A4', 'D4', 'G4', 'B4', 'D5', 'G4', 'C4', 'E4', 'G4', 'C4', 'D4', 'Fs4', 'A4', 'D4',
+      'G4', 'B4', 'D5', 'G4', 'G4', 'B4', 'D5', 'G4', 'C4', 'E4', 'G4', 'C4', 'G4', 'B4', 'D5', 'G4',
+      'C4', 'E4', 'G4', 'C4', 'D4', 'Fs4', 'A4', 'D4', 'G4', 'B4', 'D5', 'B4', 'G4', null, null, null,
+    ],
+    bass: [
+      'G2', null, 'D3', null, 'G2', null, 'B2', null, 'C3', null, 'G2', null, 'G2', null, 'D3', null,
+      'D3', null, 'A2', null, 'G2', null, 'D3', null, 'C3', null, 'G2', null, 'D3', null, 'Fs2', null,
+      'G2', null, 'D3', null, 'G2', null, 'B2', null, 'C3', null, 'G2', null, 'G2', null, 'D3', null,
+      'C3', null, 'G2', null, 'D3', null, 'A2', null, 'G2', null, 'D2', 'B2', 'G2', null, null, null,
+    ],
+    drums: [
+      'C', 'H', 'S', 'H', 'K', 'H', 'S', 'H', 'K', 'H', 'S', 'H', 'K', 'H', 'S', 'S',
+      'K', 'H', 'S', 'H', 'K', 'H', 'S', 'H', 'K', 'H', 'S', 'H', 'K', 'K', 'S', 'S',
+      'C', 'H', 'S', 'H', 'K', 'H', 'S', 'H', 'K', 'H', 'S', 'H', 'K', 'H', 'S', 'H',
+      'K', 'H', 'S', 'H', 'K', 'K', 'S', 'S', 'C', null, 'S', 'H', 'K', null, null, null,
+    ],
+  },
 };
 
 class CloudsdaleAudioEngine {
@@ -438,9 +504,13 @@ class CloudsdaleAudioEngine {
   }
 
   private startLoop(): void {
-    this.stopMusic();
-    if (this.mood === 'none') return;
-    const track = TRACKS[this.mood];
+      this.stopMusic();
+      if (this.mood === 'none') return;
+      const track = TRACKS[this.mood];
+      if (!track) {
+        console.warn(`[cloudsdaleAudio] Missing track for mood: "${this.mood}"`);
+        return;
+      }
 
     this.timerId = window.setInterval(() => {
       if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
