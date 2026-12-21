@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { MiniGameProps } from './types';
 import { sweetAppleAudio } from './sweetAppleAudio';
 import ponyCatchSheet from './assets/sweetapplecatch/pony-catch-sheet.webp';
+import orchardBgImg from './assets/sweetapplecatch/background.webp';
+import itemsSheetImg from './assets/sweetapplecatch/items.webp';
 
 type PonyId =
   | 'applejack'
@@ -133,6 +135,15 @@ const PONIES: PonyDef[] = [
 
 type ItemKind = 'red_apple' | 'golden_apple' | 'muffin' | 'rotten_apple' | 'branch' | 'rock';
 
+const ITEM_CELLS: Record<ItemKind, { row: number; col: number }> = {
+  red_apple: { row: 0, col: 0 },
+  muffin: { row: 0, col: 2 },
+  golden_apple: { row: 1, col: 0 },
+  branch: { row: 2, col: 0 },
+  rotten_apple: { row: 2, col: 1 },
+  rock: { row: 2, col: 2 },
+};
+
 interface FallingItem {
   id: number;
   x: number;
@@ -179,61 +190,57 @@ interface Leaf {
 
 const CANVAS_W = 400;
 const CANVAS_H = 500;
-const BASKET_OFFSET_Y = 68;
+const BASKET_OFFSET_Y = 78;
 const MAX_LIVES = 4;
 
-function drawSheetSpriteAspectSafe(
+function stripWhiteToAlpha(img: HTMLImageElement, threshold = 240): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = img.naturalWidth;
+  c.height = img.naturalHeight;
+  const ictx = c.getContext('2d');
+  if (!ictx) return c;
+  ictx.drawImage(img, 0, 0);
+  const imgData = ictx.getImageData(0, 0, c.width, c.height);
+  const px = imgData.data;
+  for (let i = 0; i < px.length; i += 4) {
+    if (px[i] >= threshold && px[i + 1] >= threshold && px[i + 2] >= threshold) {
+      px[i + 3] = 0;
+    }
+  }
+  ictx.putImageData(imgData, 0, 0);
+  return c;
+}
+
+function drawSheetSpriteZoomed(
   ctx: CanvasRenderingContext2D,
   sheet: HTMLImageElement,
   row: number,
   col: number,
   cols: number,
   rows: number,
-  maxBoxW: number,
-  maxBoxH: number,
+  targetHeight: number,
   facing: 1 | -1
 ) {
-  const frameW = sheet.naturalWidth / cols;
-  const frameH = sheet.naturalHeight / rows;
-  if (frameW <= 0 || frameH <= 0) return;
+  const cellW = sheet.naturalWidth / cols;
+  const cellH = sheet.naturalHeight / rows;
+  if (cellW <= 0 || cellH <= 0) return;
 
-  const scale = Math.min(maxBoxW / frameW, maxBoxH / frameH);
-  const drawW = frameW * scale;
-  const drawH = frameH * scale;
+  const padX = cellW * 0.14;
+  const padY = cellH * 0.06;
+  const sx = col * cellW + padX;
+  const sy = row * cellH + padY;
+  const sWidth = cellW - padX * 2;
+  const sHeight = cellH - padY * 2;
+
+  const scale = targetHeight / sHeight;
+  const drawW = sWidth * scale;
+  const drawH = sHeight * scale;
 
   ctx.save();
   ctx.scale(facing, 1);
   ctx.imageSmoothingEnabled = true;
-  ctx.drawImage(
-    sheet,
-    col * frameW,
-    row * frameH,
-    frameW,
-    frameH,
-    -drawW / 2,
-    -drawH / 2,
-    drawW,
-    drawH
-  );
+  ctx.drawImage(sheet, sx, sy, sWidth, sHeight, -drawW / 2, -drawH / 2, drawW, drawH);
   ctx.restore();
-}
-
-function drawCanopyCluster(ctx: CanvasRenderingContext2D, cx: number, cy: number) {
-  ctx.fillStyle = '#14532d';
-  ctx.beginPath();
-  ctx.arc(cx, cy + 8, 48, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = '#166534';
-  ctx.beginPath();
-  ctx.arc(cx - 24, cy - 6, 34, 0, Math.PI * 2);
-  ctx.arc(cx + 24, cy - 4, 36, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = '#22c55e';
-  ctx.beginPath();
-  ctx.arc(cx, cy - 16, 31, 0, Math.PI * 2);
-  ctx.fill();
 }
 
 export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
@@ -249,6 +256,8 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
   const [muted, setMuted] = useState<boolean>(() => sweetAppleAudio.isMuted());
 
   const sheetRef = useRef<HTMLImageElement | null>(null);
+  const bgRef = useRef<HTMLImageElement | null>(null);
+  const itemsKeyedRef = useRef<HTMLCanvasElement | null>(null);
 
   const playerXRef = useRef<number>(CANVAS_W / 2);
   const playerTargetXRef = useRef<number>(CANVAS_W / 2);
@@ -299,14 +308,26 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
   });
 
   useEffect(() => {
-    const img = new Image();
-    img.src = ponyCatchSheet;
-    img.onload = () => {
-      sheetRef.current = img;
+    const ponyImg = new Image();
+    ponyImg.src = ponyCatchSheet;
+    ponyImg.onload = () => {
+      sheetRef.current = ponyImg;
+    };
+
+    const bgImg = new Image();
+    bgImg.src = orchardBgImg;
+    bgImg.onload = () => {
+      bgRef.current = bgImg;
+    };
+
+    const itemsImg = new Image();
+    itemsImg.src = itemsSheetImg;
+    itemsImg.onload = () => {
+      itemsKeyedRef.current = stripWhiteToAlpha(itemsImg);
     };
 
     const l: Leaf[] = [];
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 16; i++) {
       l.push({
         x: Math.random() * CANVAS_W,
         y: Math.random() * CANVAS_H,
@@ -353,7 +374,7 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
 
     sweetAppleAudio.sfxAbility();
     shakeRef.current = 0.25;
-    addFloat(playerXRef.current, CANVAS_H - 110, selectedPony.abilityName, selectedPony.color);
+    addFloat(playerXRef.current, CANVAS_H - 126, selectedPony.abilityName, selectedPony.color);
 
     if (selectedPony.id === 'rainbow_dash') {
       const goingLeft = keysRef.current['arrowleft'] || keysRef.current['a'];
@@ -364,12 +385,12 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
           ? 1
           : facingRef.current;
       facingRef.current = dashDir;
-      playerXRef.current = Math.max(34, Math.min(CANVAS_W - 34, playerXRef.current + dashDir * 140));
+      playerXRef.current = Math.max(38, Math.min(CANVAS_W - 38, playerXRef.current + dashDir * 140));
       playerTargetXRef.current = playerXRef.current;
       for (let i = 0; i < 26; i++) {
         particlesRef.current.push({
           x: playerXRef.current + (Math.random() - 0.5) * 40,
-          y: CANVAS_H - 58 + (Math.random() - 0.5) * 24,
+          y: CANVAS_H - 72 + (Math.random() - 0.5) * 24,
           vx: (Math.random() - 0.5) * 150,
           vy: (Math.random() - 0.5) * 60,
           size: 4 + Math.random() * 5,
@@ -403,7 +424,7 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
       if (livesRef.current < MAX_LIVES) {
         livesRef.current++;
         sweetAppleAudio.sfxMuffin();
-        addFloat(playerXRef.current, CANVAS_H - 120, '+1 ❤️ MUFFIN HEAL!', '#fde047');
+        addFloat(playerXRef.current, CANVAS_H - 135, '+1 ❤️ MUFFIN HEAL!', '#fde047');
       }
     }
   }, [selectedPony, phase]);
@@ -486,7 +507,7 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
     const x = ((clientX - rect.left) / rect.width) * CANVAS_W;
-    playerTargetXRef.current = Math.max(28, Math.min(CANVAS_W - 28, x));
+    playerTargetXRef.current = Math.max(34, Math.min(CANVAS_W - 34, x));
   };
 
   const drawFrame = useCallback(
@@ -498,72 +519,31 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
         ctx.translate((Math.random() - 0.5) * 5, (Math.random() - 0.5) * 5);
       }
 
-      // Layered Sweet Apple Acres sky & distant horizon
-      const sky = ctx.createLinearGradient(0, 0, 0, CANVAS_H);
-      sky.addColorStop(0, '#38bdf8');
-      sky.addColorStop(0.52, '#bae6fd');
-      sky.addColorStop(0.76, '#fef3c7');
-      sky.addColorStop(1, '#4ade80');
-      ctx.fillStyle = sky;
-      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      // Orchard background plate
+      const bg = bgRef.current;
+      if (bg && bg.complete && bg.naturalWidth > 0) {
+        const scale = Math.max(CANVAS_W / bg.naturalWidth, CANVAS_H / bg.naturalHeight);
+        const drawW = bg.naturalWidth * scale;
+        const drawH = bg.naturalHeight * scale;
+        ctx.drawImage(bg, (CANVAS_W - drawW) / 2, (CANVAS_H - drawH) / 2, drawW, drawH);
 
-      // Warm sun
-      const sunGlow = ctx.createRadialGradient(325, 58, 6, 325, 58, 52);
-      sunGlow.addColorStop(0, 'rgba(254, 249, 195, 0.95)');
-      sunGlow.addColorStop(0.5, 'rgba(253, 224, 71, 0.35)');
-      sunGlow.addColorStop(1, 'rgba(253, 224, 71, 0)');
-      ctx.fillStyle = sunGlow;
-      ctx.beginPath();
-      ctx.arc(325, 58, 52, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Rolling hills
-      ctx.fillStyle = '#4d7c0f';
-      ctx.beginPath();
-      ctx.moveTo(0, CANVAS_H - 96);
-      ctx.quadraticCurveTo(110, CANVAS_H - 148, 230, CANVAS_H - 102);
-      ctx.quadraticCurveTo(325, CANVAS_H - 135, CANVAS_W, CANVAS_H - 98);
-      ctx.lineTo(CANVAS_W, CANVAS_H);
-      ctx.lineTo(0, CANVAS_H);
-      ctx.closePath();
-      ctx.fill();
-
-      // Red barn silhouette on right horizon
-      ctx.fillStyle = '#991b1b';
-      ctx.fillRect(CANVAS_W - 96, CANVAS_H - 138, 62, 46);
-      ctx.beginPath();
-      ctx.moveTo(CANVAS_W - 102, CANVAS_H - 138);
-      ctx.lineTo(CANVAS_W - 65, CANVAS_H - 166);
-      ctx.lineTo(CANVAS_W - 28, CANVAS_H - 138);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = '#fef3c7';
-      ctx.fillRect(CANVAS_W - 75, CANVAS_H - 122, 20, 30);
-
-      // Framed side orchard canopies
-      drawCanopyCluster(ctx, 24, 62);
-      drawCanopyCluster(ctx, CANVAS_W - 24, 68);
-
-      // Wooden fence & ground
-      ctx.fillStyle = '#92400e';
-      ctx.fillRect(0, CANVAS_H - 46, CANVAS_W, 6);
-      ctx.fillStyle = '#78350f';
-      for (let f = 14; f < CANVAS_W; f += 32) {
-        ctx.fillRect(f, CANVAS_H - 52, 7, 16);
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.14)';
+        ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      } else {
+        const sky = ctx.createLinearGradient(0, 0, 0, CANVAS_H);
+        sky.addColorStop(0, '#38bdf8');
+        sky.addColorStop(0.76, '#fef3c7');
+        sky.addColorStop(1, '#4ade80');
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
       }
 
-      const grass = ctx.createLinearGradient(0, CANVAS_H - 38, 0, CANVAS_H);
-      grass.addColorStop(0, '#22c55e');
-      grass.addColorStop(1, '#14532d');
-      ctx.fillStyle = grass;
-      ctx.fillRect(0, CANVAS_H - 38, CANVAS_W, 38);
-
-      // Drifting leaves
+      // Subtle drifting leaves
       for (const lf of leavesRef.current) {
         ctx.save();
         ctx.translate(lf.x, lf.y);
         ctx.rotate(lf.angle);
-        ctx.fillStyle = '#15803d';
+        ctx.fillStyle = 'rgba(21, 128, 61, 0.72)';
         ctx.beginPath();
         ctx.ellipse(0, 0, lf.size, lf.size * 0.48, 0, 0, Math.PI * 2);
         ctx.fill();
@@ -574,14 +554,14 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
       const isAbilityActive = abilityActiveTimerRef.current > 0;
       if (isAbilityActive) {
         ctx.save();
-        const radius = selectedPony.id === 'twilight_sparkle' ? 96 : 70;
+        const radius = selectedPony.id === 'twilight_sparkle' ? 104 : 78;
         const pulse = radius + Math.sin(t * 12) * 7;
         const auraGrad = ctx.createRadialGradient(
           playerXRef.current,
-          CANVAS_H - 64,
+          CANVAS_H - 80,
           10,
           playerXRef.current,
-          CANVAS_H - 64,
+          CANVAS_H - 80,
           pulse
         );
         auraGrad.addColorStop(0, `${selectedPony.color}66`);
@@ -589,14 +569,14 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
         auraGrad.addColorStop(1, 'rgba(255,255,255,0)');
         ctx.fillStyle = auraGrad;
         ctx.beginPath();
-        ctx.arc(playerXRef.current, CANVAS_H - 64, pulse, 0, Math.PI * 2);
+        ctx.arc(playerXRef.current, CANVAS_H - 80, pulse, 0, Math.PI * 2);
         ctx.fill();
 
         ctx.strokeStyle = selectedPony.color;
         ctx.lineWidth = 2.5;
         ctx.setLineDash([5, 5]);
         ctx.beginPath();
-        ctx.arc(playerXRef.current, CANVAS_H - 64, pulse - 4, 0, Math.PI * 2);
+        ctx.arc(playerXRef.current, CANVAS_H - 80, pulse - 4, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
@@ -607,125 +587,57 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
         ctx.lineWidth = 1.5;
         ctx.setLineDash([3, 5]);
         ctx.beginPath();
-        ctx.arc(playerXRef.current, CANVAS_H - 64, 72, 0, Math.PI * 2);
+        ctx.arc(playerXRef.current, CANVAS_H - 80, 76, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
 
-      // Shaded falling items
+      // Falling items from 3x3 keyed sheet
+      const itemSheet = itemsKeyedRef.current;
       for (const item of itemsRef.current) {
         ctx.save();
         ctx.translate(item.x, item.y);
         ctx.rotate(item.rot);
 
-        if (item.kind === 'red_apple') {
-          const grad = ctx.createRadialGradient(-3, -3, 2, 0, 0, 12);
-          grad.addColorStop(0, '#f87171');
-          grad.addColorStop(0.6, '#dc2626');
-          grad.addColorStop(1, '#7f1d1d');
-          ctx.fillStyle = grad;
-          ctx.beginPath();
-          ctx.arc(-2.5, 0, 9.5, 0, Math.PI * 2);
-          ctx.arc(2.5, 0, 9.5, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = 'rgba(255,255,255,0.45)';
-          ctx.beginPath();
-          ctx.ellipse(-5, -4, 3, 1.8, -0.5, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = '#78350f';
-          ctx.fillRect(-1.5, -13, 3, 5);
-          ctx.fillStyle = '#16a34a';
-          ctx.beginPath();
-          ctx.ellipse(3, -11, 4.5, 2.2, -0.35, 0, Math.PI * 2);
-          ctx.fill();
-        } else if (item.kind === 'golden_apple') {
-          const pulseG = 11 + Math.sin(t * 14) * 2.5;
-          const halo = ctx.createRadialGradient(0, 0, 2, 0, 0, pulseG + 8);
-          halo.addColorStop(0, 'rgba(255,255,255,0.95)');
-          halo.addColorStop(0.5, 'rgba(251,191,36,0.55)');
+        if (item.kind === 'golden_apple') {
+          const pulseG = 14 + Math.sin(t * 14) * 3;
+          const halo = ctx.createRadialGradient(0, 0, 2, 0, 0, pulseG + 10);
+          halo.addColorStop(0, 'rgba(255,255,255,0.9)');
+          halo.addColorStop(0.5, 'rgba(251,191,36,0.5)');
           halo.addColorStop(1, 'rgba(251,191,36,0)');
           ctx.fillStyle = halo;
           ctx.beginPath();
-          ctx.arc(0, 0, pulseG + 8, 0, Math.PI * 2);
-          ctx.fill();
-
-          const grad = ctx.createRadialGradient(-3, -3, 2, 0, 0, 12);
-          grad.addColorStop(0, '#fef9c3');
-          grad.addColorStop(0.6, '#fbbf24');
-          grad.addColorStop(1, '#b45309');
-          ctx.fillStyle = grad;
-          ctx.beginPath();
-          ctx.arc(-2.5, 0, 10, 0, Math.PI * 2);
-          ctx.arc(2.5, 0, 10, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = '#92400e';
-          ctx.fillRect(-1.5, -13.5, 3, 5);
-        } else if (item.kind === 'muffin') {
-          ctx.fillStyle = '#fef08a';
-          ctx.strokeStyle = '#ca8a04';
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(-10, 2);
-          ctx.lineTo(-7, 11);
-          ctx.lineTo(7, 11);
-          ctx.lineTo(10, 2);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-
-          const muffinGrad = ctx.createRadialGradient(-2, -4, 2, 0, 0, 12);
-          muffinGrad.addColorStop(0, '#fbbf24');
-          muffinGrad.addColorStop(1, '#b45309');
-          ctx.fillStyle = muffinGrad;
-          ctx.beginPath();
-          ctx.arc(-5, 0, 7, 0, Math.PI * 2);
-          ctx.arc(5, 0, 7, 0, Math.PI * 2);
-          ctx.arc(0, -3.5, 9.5, 0, Math.PI * 2);
-          ctx.fill();
-
-          ctx.fillStyle = '#451a03';
-          ctx.fillRect(-4.5, -4.5, 3, 3);
-          ctx.fillRect(3, -2.5, 3, 3);
-          ctx.fillRect(-1, 2, 3, 3);
-        } else if (item.kind === 'rotten_apple') {
-          ctx.fillStyle = '#5c4033';
-          ctx.beginPath();
-          ctx.arc(-2.5, 0, 9.5, 0, Math.PI * 2);
-          ctx.arc(2.5, 0, 9.5, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = '#a3e635';
-          ctx.lineWidth = 1.5;
-          ctx.stroke();
-          ctx.fillStyle = '#84cc16';
-          ctx.beginPath();
-          ctx.roundRect(3, -3.5, 8, 3.5, 2);
-          ctx.fill();
-        } else if (item.kind === 'branch') {
-          ctx.strokeStyle = '#78350f';
-          ctx.lineWidth = 4.5;
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.moveTo(-13, -6);
-          ctx.lineTo(13, 6);
-          ctx.moveTo(-4, -2);
-          ctx.lineTo(-9, 9);
-          ctx.moveTo(4, 2);
-          ctx.lineTo(9, -9);
-          ctx.stroke();
-          ctx.fillStyle = '#15803d';
-          ctx.beginPath();
-          ctx.arc(-9, 9, 4, 0, Math.PI * 2);
-          ctx.arc(9, -9, 4, 0, Math.PI * 2);
-          ctx.fill();
-        } else if (item.kind === 'rock') {
-          const rockGrad = ctx.createRadialGradient(-3, -3, 2, 0, 0, 12);
-          rockGrad.addColorStop(0, '#94a3b8');
-          rockGrad.addColorStop(1, '#334155');
-          ctx.fillStyle = rockGrad;
-          ctx.beginPath();
-          ctx.arc(0, 0, 11.5, 0, Math.PI * 2);
+          ctx.arc(0, 0, pulseG + 10, 0, Math.PI * 2);
           ctx.fill();
         }
+
+        if (itemSheet && itemSheet.width > 0 && itemSheet.height > 0) {
+          const cell = ITEM_CELLS[item.kind];
+          const cellW = itemSheet.width / 3;
+          const cellH = itemSheet.height / 3;
+          const padX = cellW * 0.06;
+          const padY = cellH * 0.06;
+          const drawSize = item.kind === 'branch' ? 44 : 36;
+
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(
+            itemSheet,
+            cell.col * cellW + padX,
+            cell.row * cellH + padY,
+            cellW - padX * 2,
+            cellH - padY * 2,
+            -drawSize / 2,
+            -drawSize / 2,
+            drawSize,
+            drawSize
+          );
+        } else {
+          ctx.fillStyle = item.kind === 'golden_apple' ? '#fbbf24' : '#dc2626';
+          ctx.beginPath();
+          ctx.arc(0, 0, 12, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
         ctx.restore();
       }
 
@@ -740,17 +652,16 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
         ctx.restore();
       }
 
-      // Ground contact shadow under pony
+      // Ground shadow + zoomed pony sprite
       const px = Math.round(playerXRef.current);
       const runBob = isMovingRef.current ? Math.abs(Math.sin(t * 18)) * 5 : Math.sin(t * 4) * 1.5;
-      const py = Math.round(CANVAS_H - 68 - runBob);
+      const py = Math.round(CANVAS_H - 82 - runBob);
 
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.25)';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
       ctx.beginPath();
-      ctx.ellipse(px, CANVAS_H - 34, 30, 7, 0, 0, Math.PI * 2);
+      ctx.ellipse(px, CANVAS_H - 30, 42, 8, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Animated 4-frame pony sprite (aspect-ratio preserved)
       let frameCol = 0;
       if (catchPoseTimerRef.current > 0) {
         frameCol = 2;
@@ -764,26 +675,23 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
       ctx.translate(px, py);
       const sheet = sheetRef.current;
       if (sheet && sheet.complete && sheet.naturalWidth > 0) {
-        const drawBox = isAbilityActive ? 136 : 124;
-        drawSheetSpriteAspectSafe(
+        const targetHeight = isAbilityActive ? 184 : 168;
+        drawSheetSpriteZoomed(
           ctx,
           sheet,
           selectedPony.row,
           frameCol,
           SHEET_COLS,
           SHEET_ROWS,
-          drawBox,
-          drawBox,
+          targetHeight,
           facingRef.current
         );
       } else {
         ctx.scale(facingRef.current, 1);
         ctx.fillStyle = selectedPony.color;
         ctx.beginPath();
-        ctx.roundRect(-18, -38, 36, 56, 8);
+        ctx.roundRect(-22, -48, 44, 72, 10);
         ctx.fill();
-        ctx.fillStyle = '#d97706';
-        ctx.fillRect(6, -18, 26, 16);
       }
       ctx.restore();
 
@@ -846,7 +754,7 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
         if (abilityCdTimerRef.current === 0 && abilityActiveTimerRef.current === 0) {
           abilityReadyRef.current = true;
           sweetAppleAudio.sfxWaveUp();
-          addFloat(playerXRef.current, CANVAS_H - 110, 'ABILITY READY! (SPACE)', selectedPony.color);
+          addFloat(playerXRef.current, CANVAS_H - 135, 'ABILITY READY! (SPACE)', selectedPony.color);
         }
       }
       if (pinkieSaveCdRef.current > 0) {
@@ -868,7 +776,7 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
         if (Math.abs(dx) > 1.5) facingRef.current = dx > 0 ? 1 : -1;
         playerXRef.current += dx * Math.min(1, dt * 18);
       }
-      playerXRef.current = Math.max(28, Math.min(CANVAS_W - 28, playerXRef.current));
+      playerXRef.current = Math.max(34, Math.min(CANVAS_W - 34, playerXRef.current));
       isMovingRef.current = Math.abs(playerXRef.current - prevX) > 0.6;
 
       const nextWave = Math.min(6, 1 + Math.floor(itemsCaughtRef.current / 15) + Math.floor(playTimeRef.current / 22));
@@ -926,16 +834,16 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
       }
 
       const activeItems: FallingItem[] = [];
-      const bx = playerXRef.current + facingRef.current * 18;
+      const bx = playerXRef.current + facingRef.current * 22;
       const by = CANVAS_H - BASKET_OFFSET_Y;
 
       const catchW =
         selectedPony.id === 'twilight_sparkle' && abilityActiveTimerRef.current > 0
-          ? 120
+          ? 124
           : selectedPony.id === 'applejack'
-          ? 44
-          : 36;
-      const catchH = 26;
+          ? 48
+          : 40;
+      const catchH = 30;
 
       for (const item of itemsRef.current) {
         if (selectedPony.id === 'applejack') {
