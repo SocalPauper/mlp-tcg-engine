@@ -29,6 +29,13 @@ interface MiniGameDef {
   cabinetClass: string;
 }
 
+interface LeaderEntry {
+  gameId: string;
+  score: number;
+  username: string;
+  playedAt?: string;
+}
+
 const MINI_GAMES: MiniGameDef[] = [
   {
     id: 'sweet_apple_catch',
@@ -109,6 +116,7 @@ export const MiniGamesHub: React.FC = () => {
   const [dailyEarned, setDailyEarned] = useState<number>(0);
   const [dailyCap, setDailyCap] = useState<number>(DAILY_CAP);
   const [rewardBanner, setRewardBanner] = useState<string | null>(null);
+  const [leaders, setLeaders] = useState<LeaderEntry[]>([]);
 
   const fetchCards = useCallback(async () => {
     setLoadingCards(true);
@@ -148,6 +156,18 @@ export const MiniGamesHub: React.FC = () => {
     }
   }, [user]);
 
+  const fetchLeaderboard = useCallback(async () => {
+    try {
+      const apiBase = getApiBaseUrl();
+      const res = await fetch(`${apiBase}/api/minigames/leaderboard`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data?.leaders)) setLeaders(data.leaders);
+    } catch {
+      // Backend route may not be deployed yet
+    }
+  }, []);
+
   useEffect(() => {
     fetchCards();
   }, [fetchCards]);
@@ -155,6 +175,10 @@ export const MiniGamesHub: React.FC = () => {
   useEffect(() => {
     fetchStatus();
   }, [fetchStatus]);
+
+  useEffect(() => {
+    fetchLeaderboard();
+  }, [fetchLeaderboard]);
 
   const handleGameComplete = useCallback(
     async (result: MiniGameResult) => {
@@ -195,6 +219,7 @@ export const MiniGamesHub: React.FC = () => {
         if (typeof data.newBalance === 'number') {
           updateUserPoints(data.newBalance);
         }
+        fetchLeaderboard();
 
         if (data.pointsAwarded > 0) {
           setRewardBanner(
@@ -211,7 +236,7 @@ export const MiniGamesHub: React.FC = () => {
         );
       }
     },
-    [user, updateUserPoints]
+    [user, updateUserPoints, fetchLeaderboard]
   );
 
   const pct = Math.min(100, Math.round((dailyEarned / Math.max(1, dailyCap)) * 100));
@@ -241,6 +266,23 @@ export const MiniGamesHub: React.FC = () => {
             <span />
             <span />
             <span />
+          </div>
+        </div>
+
+        <div className="mg-leaderboard-panel" aria-label="Arcade High Scores">
+          <div className="mg-lb-title">🏆 High Scores</div>
+          <div className="mg-lb-list">
+            {MINI_GAMES.map((g) => {
+              const entry = leaders.find((l) => l.gameId === g.id);
+              return (
+                <div key={g.id} className="mg-lb-row">
+                  <span className="mg-lb-game">{g.title}</span>
+                  <strong className="mg-lb-score">
+                    {entry ? `${entry.score} (${entry.username})` : '—'}
+                  </strong>
+                </div>
+              );
+            })}
           </div>
         </div>
 
