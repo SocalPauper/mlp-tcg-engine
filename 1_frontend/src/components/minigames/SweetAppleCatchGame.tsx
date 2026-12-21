@@ -133,9 +133,16 @@ const PONIES: PonyDef[] = [
   },
 ];
 
-type ItemKind = 'red_apple' | 'golden_apple' | 'muffin' | 'rotten_apple' | 'branch' | 'rock';
+type ItemKind =
+  | 'red_apple'
+  | 'golden_apple'
+  | 'muffin'
+  | 'heart'
+  | 'rotten_apple'
+  | 'branch'
+  | 'rock';
 
-const ITEM_CELLS: Record<ItemKind, { row: number; col: number }> = {
+const ITEM_CELLS: Record<Exclude<ItemKind, 'heart'>, { row: number; col: number }> = {
   red_apple: { row: 0, col: 0 },
   muffin: { row: 0, col: 2 },
   golden_apple: { row: 1, col: 0 },
@@ -241,6 +248,39 @@ function drawSheetSpriteZoomed(
   ctx.restore();
 }
 
+function drawHeartPickup(ctx: CanvasRenderingContext2D, pulse: number) {
+  const halo = ctx.createRadialGradient(0, 0, 2, 0, 0, 22 + pulse * 4);
+  halo.addColorStop(0, 'rgba(255, 228, 230, 0.95)');
+  halo.addColorStop(0.55, 'rgba(244, 63, 94, 0.45)');
+  halo.addColorStop(1, 'rgba(244, 63, 94, 0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(0, 0, 22 + pulse * 4, 0, Math.PI * 2);
+  ctx.fill();
+
+  const s = 1 + pulse * 0.08;
+  ctx.save();
+  ctx.scale(s, s);
+  ctx.fillStyle = '#e11d48';
+  ctx.strokeStyle = '#881337';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, 12);
+  ctx.bezierCurveTo(-16, 2, -16, -12, -6, -12);
+  ctx.bezierCurveTo(-1, -12, 0, -7, 0, -6);
+  ctx.bezierCurveTo(0, -7, 1, -12, 6, -12);
+  ctx.bezierCurveTo(16, -12, 16, 2, 0, 12);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+  ctx.beginPath();
+  ctx.ellipse(-6, -6, 3.2, 1.8, -0.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
 function getMultiplier(combo: number): number {
   if (combo >= 20) return 4;
   if (combo >= 12) return 3;
@@ -285,10 +325,14 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
   const abilityReadyRef = useRef<boolean>(true);
   const pinkieSaveCdRef = useRef<number>(0);
 
-  // Dynamic gameplay pacing: periodic Apple Buck Frenzy bursts
   const frenzyTimerRef = useRef<number>(0);
   const nextFrenzyInRef = useRef<number>(16);
   const frenzyBannerRef = useRef<number>(0);
+  const heartCooldownRef = useRef<number>(14);
+
+  // Reachability guard state for consecutive spawns
+  const lastSpawnXRef = useRef<number>(CANVAS_W / 2);
+  const lastSpawnTimeRef = useRef<number>(0);
 
   const itemsRef = useRef<FallingItem[]>([]);
   const particlesRef = useRef<Particle[]>([]);
@@ -414,7 +458,7 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
       for (let m = 0; m < 10; m++) {
         itemsRef.current.push({
           id: nextIdRef.current++,
-          x: 40 + Math.random() * (CANVAS_W - 80),
+          x: 44 + Math.random() * (CANVAS_W - 88),
           y: -24 - m * 26,
           vy: 120 + Math.random() * 45,
           vx: (Math.random() - 0.5) * 35,
@@ -461,6 +505,10 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
     frenzyTimerRef.current = 0;
     nextFrenzyInRef.current = 15;
     frenzyBannerRef.current = 0;
+    heartCooldownRef.current = 12;
+
+    lastSpawnXRef.current = CANVAS_W / 2;
+    lastSpawnTimeRef.current = 0;
 
     itemsRef.current = [];
     particlesRef.current = [];
@@ -529,7 +577,6 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
         ctx.translate((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6);
       }
 
-      // 1) Landscape orchard backdrop (custom webp cover-fit + fallback)
       const bg = bgRef.current;
       if (bg && bg.complete && bg.naturalWidth > 0) {
         const scale = Math.max(CANVAS_W / bg.naturalWidth, CANVAS_H / bg.naturalHeight);
@@ -548,14 +595,12 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
         ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
       }
 
-      // Frenzy tint pulse
       const isFrenzy = frenzyTimerRef.current > 0;
       if (isFrenzy) {
         ctx.fillStyle = `rgba(251, 191, 36, ${0.08 + Math.sin(t * 10) * 0.04})`;
         ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
       }
 
-      // Dash ghosts
       for (const tr of trailsRef.current) {
         ctx.save();
         ctx.globalAlpha = tr.alpha;
@@ -566,7 +611,6 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
         ctx.restore();
       }
 
-      // Ability aura
       const isAbilityActive = abilityActiveTimerRef.current > 0;
       const px = Math.round(playerXRef.current);
       const runBob = isMovingRef.current ? Math.abs(Math.sin(t * 18)) * 4 : Math.sin(t * 4) * 1.2;
@@ -590,7 +634,7 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
         ctx.restore();
       }
 
-      // 2) Pony sprite & ground shadow (ALWAYS behind falling items)
+      // Pony sprite & ground shadow (always behind falling items)
       ctx.fillStyle = 'rgba(15, 23, 42, 0.3)';
       ctx.beginPath();
       ctx.ellipse(px, CANVAS_H - 22, 42, 8, 0, 0, Math.PI * 2);
@@ -625,7 +669,7 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
       }
       ctx.restore();
 
-      // 3) Foreground falling items (explicitly drawn ON TOP of the pony)
+      // Foreground falling items
       const itemSheet = itemsKeyedRef.current;
       ctx.globalCompositeOperation = 'source-over';
       for (const item of itemsRef.current) {
@@ -633,7 +677,9 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
         ctx.translate(item.x, item.y);
         ctx.rotate(item.rot);
 
-        if (item.kind === 'golden_apple') {
+        if (item.kind === 'heart') {
+          drawHeartPickup(ctx, Math.sin(t * 9));
+        } else if (item.kind === 'golden_apple') {
           const pulseG = 15 + Math.sin(t * 14) * 3;
           const halo = ctx.createRadialGradient(0, 0, 2, 0, 0, pulseG + 11);
           halo.addColorStop(0, 'rgba(255,255,255,0.95)');
@@ -644,7 +690,6 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
           ctx.arc(0, 0, pulseG + 11, 0, Math.PI * 2);
           ctx.fill();
         } else if (item.telegraph) {
-          // Hazard telegraph ring so players can read & dodge
           ctx.strokeStyle = `rgba(248, 113, 113, ${0.45 + Math.sin(t * 20) * 0.35})`;
           ctx.lineWidth = 2;
           ctx.beginPath();
@@ -652,36 +697,37 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
           ctx.stroke();
         }
 
-        if (itemSheet && itemSheet.width > 0 && itemSheet.height > 0) {
-          const cell = ITEM_CELLS[item.kind];
-          const cellW = itemSheet.width / 3;
-          const cellH = itemSheet.height / 3;
-          const padX = cellW * 0.06;
-          const padY = cellH * 0.06;
-          const drawSize = item.kind === 'branch' ? 46 : 38;
+        if (item.kind !== 'heart') {
+          if (itemSheet && itemSheet.width > 0 && itemSheet.height > 0) {
+            const cell = ITEM_CELLS[item.kind];
+            const cellW = itemSheet.width / 3;
+            const cellH = itemSheet.height / 3;
+            const padX = cellW * 0.06;
+            const padY = cellH * 0.06;
+            const drawSize = item.kind === 'branch' ? 46 : 38;
 
-          ctx.imageSmoothingEnabled = false;
-          ctx.drawImage(
-            itemSheet,
-            cell.col * cellW + padX,
-            cell.row * cellH + padY,
-            cellW - padX * 2,
-            cellH - padY * 2,
-            -drawSize / 2,
-            -drawSize / 2,
-            drawSize,
-            drawSize
-          );
-        } else {
-          ctx.fillStyle = item.kind === 'golden_apple' ? '#fbbf24' : '#dc2626';
-          ctx.beginPath();
-          ctx.arc(0, 0, 12, 0, Math.PI * 2);
-          ctx.fill();
+            ctx.imageSmoothingEnabled = false;
+            ctx.drawImage(
+              itemSheet,
+              cell.col * cellW + padX,
+              cell.row * cellH + padY,
+              cellW - padX * 2,
+              cellH - padY * 2,
+              -drawSize / 2,
+              -drawSize / 2,
+              drawSize,
+              drawSize
+            );
+          } else {
+            ctx.fillStyle = item.kind === 'golden_apple' ? '#fbbf24' : '#dc2626';
+            ctx.beginPath();
+            ctx.arc(0, 0, 12, 0, Math.PI * 2);
+            ctx.fill();
+          }
         }
         ctx.restore();
       }
 
-      // 4) Particles & floating popups in front
       for (const p of particlesRef.current) {
         ctx.save();
         ctx.globalAlpha = p.alpha;
@@ -745,6 +791,7 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
       if (catchPoseTimerRef.current > 0) catchPoseTimerRef.current = Math.max(0, catchPoseTimerRef.current - dt);
       if (happyPoseTimerRef.current > 0) happyPoseTimerRef.current = Math.max(0, happyPoseTimerRef.current - dt);
       if (frenzyBannerRef.current > 0) frenzyBannerRef.current = Math.max(0, frenzyBannerRef.current - dt);
+      if (heartCooldownRef.current > 0) heartCooldownRef.current = Math.max(0, heartCooldownRef.current - dt);
 
       if (abilityActiveTimerRef.current > 0) {
         abilityActiveTimerRef.current = Math.max(0, abilityActiveTimerRef.current - dt);
@@ -760,7 +807,6 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
         pinkieSaveCdRef.current = Math.max(0, pinkieSaveCdRef.current - dt);
       }
 
-      // Frenzy scheduling
       if (frenzyTimerRef.current > 0) {
         frenzyTimerRef.current = Math.max(0, frenzyTimerRef.current - dt);
       } else {
@@ -808,20 +854,43 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
         const roll = Math.random();
         let kind: ItemKind = 'red_apple';
 
-        const goldenChance = selectedPony.id === 'rarity' ? 0.24 : 0.09 + waveRef.current * 0.02;
-        const muffinChance = selectedPony.id === 'muffins' ? 0.22 : 0.07;
+        const canDropHeart = heartCooldownRef.current <= 0 && livesRef.current < MAX_LIVES;
+        const heartChance = canDropHeart ? 0.14 : 0;
+        const goldenChance = selectedPony.id === 'rarity' ? 0.22 : 0.09 + waveRef.current * 0.02;
+        const muffinChance = selectedPony.id === 'muffins' ? 0.2 : 0.07;
         const rottenChance = isFrenzy ? 0.04 : 0.08 + waveRef.current * 0.03;
         const hazardChance = isFrenzy ? 0.03 : waveRef.current >= 2 ? 0.07 + waveRef.current * 0.025 : 0;
 
-        if (roll < goldenChance) kind = 'golden_apple';
-        else if (roll < goldenChance + muffinChance) kind = 'muffin';
-        else if (roll < goldenChance + muffinChance + rottenChance) kind = 'rotten_apple';
-        else if (roll < goldenChance + muffinChance + rottenChance + hazardChance) {
+        if (roll < heartChance) {
+          kind = 'heart';
+          heartCooldownRef.current = 18;
+        } else if (roll < heartChance + goldenChance) {
+          kind = 'golden_apple';
+        } else if (roll < heartChance + goldenChance + muffinChance) {
+          kind = 'muffin';
+        } else if (roll < heartChance + goldenChance + muffinChance + rottenChance) {
+          kind = 'rotten_apple';
+        } else if (roll < heartChance + goldenChance + muffinChance + rottenChance + hazardChance) {
           kind = Math.random() < 0.5 ? 'branch' : 'rock';
         }
 
-        const xPos = 42 + Math.random() * (CANVAS_W - 84);
-        const fallSpeed = (125 + waveRef.current * 18 + Math.random() * 45) * (isFrenzy ? 1.22 : 1);
+        const minX = 48;
+        const maxX = CANVAS_W - 48;
+        const elapsedSinceLast = Math.max(0.15, playTimeRef.current - lastSpawnTimeRef.current);
+        // Reachability budget: allow ~72% of pony speed so consecutive spawns remain fair
+        const maxReachDelta = Math.min(CANVAS_W - 96, selectedPony.baseSpeed * elapsedSinceLast * 0.72);
+        const rawX = minX + Math.random() * (maxX - minX);
+        const xPos = Math.max(
+          minX,
+          Math.min(
+            maxX,
+            Math.max(lastSpawnXRef.current - maxReachDelta, Math.min(lastSpawnXRef.current + maxReachDelta, rawX))
+          )
+        );
+        lastSpawnXRef.current = xPos;
+        lastSpawnTimeRef.current = playTimeRef.current;
+
+        const fallSpeed = (120 + waveRef.current * 17 + Math.random() * 40) * (isFrenzy ? 1.18 : 1);
         const isBreezeActive = selectedPony.id === 'fluttershy' && abilityActiveTimerRef.current > 0;
         const isHazard = kind === 'rotten_apple' || kind === 'branch' || kind === 'rock';
 
@@ -830,16 +899,16 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
           x: xPos,
           y: -22,
           vy: isBreezeActive ? fallSpeed * 0.45 : fallSpeed,
-          vx: waveRef.current >= 3 ? (Math.random() - 0.5) * (waveRef.current * 16) : 0,
+          vx: waveRef.current >= 3 ? (Math.random() - 0.5) * (waveRef.current * 14) : 0,
           kind,
           size: kind === 'branch' ? 24 : 18,
-          rot: Math.random() * Math.PI,
-          vRot: (Math.random() - 0.5) * 3.2,
+          rot: kind === 'heart' ? 0 : Math.random() * Math.PI,
+          vRot: kind === 'heart' ? 0 : (Math.random() - 0.5) * 3.0,
           telegraph: isHazard,
         });
 
-        const baseInterval = Math.max(0.34, 1.0 - waveRef.current * 0.1);
-        spawnTimerRef.current = (isFrenzy ? baseInterval * 0.58 : baseInterval) + Math.random() * 0.35;
+        const baseInterval = Math.max(0.42, 1.05 - waveRef.current * 0.09);
+        spawnTimerRef.current = (isFrenzy ? baseInterval * 0.62 : baseInterval) + Math.random() * 0.35;
       }
 
       const activeItems: FallingItem[] = [];
@@ -868,14 +937,24 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
 
         item.y += item.vy * dt;
         item.x += item.vx * dt;
-        if (item.x < 32 || item.x > CANVAS_W - 32) item.vx *= -1;
+        if (item.x < 36 || item.x > CANVAS_W - 36) item.vx *= -1;
         item.rot += item.vRot * dt;
 
         if (Math.abs(item.x - bx) < catchW && Math.abs(item.y - by) < catchH && item.y < CANVAS_H - 32) {
           itemsCaughtRef.current++;
           const mult = getMultiplier(comboRef.current);
 
-          if (item.kind === 'red_apple') {
+          if (item.kind === 'heart') {
+            happyPoseTimerRef.current = 0.35;
+            sweetAppleAudio.sfxMuffin();
+            if (livesRef.current < MAX_LIVES) {
+              livesRef.current++;
+              addFloat(item.x, item.y, '+1 ❤️ HEALED!', '#fb7185');
+            } else {
+              scoreRef.current += 15;
+              addFloat(item.x, item.y, '❤️ FULL +15!', '#fda4af');
+            }
+          } else if (item.kind === 'red_apple') {
             comboRef.current++;
             const pts = 1 * mult;
             scoreRef.current += pts;
@@ -922,8 +1001,8 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
         }
 
         if (item.y > CANVAS_H - 38) {
-          const isGood = item.kind === 'red_apple' || item.kind === 'golden_apple' || item.kind === 'muffin';
-          if (isGood) {
+          const costsLifeOnMiss = item.kind === 'red_apple' || item.kind === 'golden_apple';
+          if (costsLifeOnMiss) {
             if (selectedPony.id === 'pinkie_pie' && pinkieSaveCdRef.current <= 0 && !item.bounced) {
               pinkieSaveCdRef.current = 12.0;
               item.bounced = true;
@@ -964,6 +1043,8 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
               drawFrame(ctx, now);
               return;
             }
+          } else if (item.kind === 'muffin' || item.kind === 'heart') {
+            comboRef.current = 0;
           }
           continue;
         }
@@ -1062,7 +1143,7 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
             🍎 Sweet Apple Harvest 🍎
           </h2>
           <p style={{ margin: '0 0 1rem', fontSize: '0.82rem', color: '#cbd5e1' }}>
-            Chain combos for up to 4× score, survive Apple Buck Frenzies, and dodge hazards.
+            Chain combos for up to 4× score, catch hearts to refill, and dodge hazards.
           </p>
 
           <div
@@ -1182,9 +1263,7 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
             }}
           >
             <span>Wave: {hud.wave} / 6</span>
-            <span>
-              {hud.frenzyActive ? '🍎 FRENZY!' : `Pony: ${selectedPony.name}`}
-            </span>
+            <span>{hud.frenzyActive ? '🍎 FRENZY!' : `Pony: ${selectedPony.name}`}</span>
             <span>
               {hud.abilityActive
                 ? '⭐ ACTIVE!'
