@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { MiniGameProps } from './types';
 import { QUIZ_BANK, CuratedQuestion } from './quizBank';
+import { arcadeAudio } from './arcadeAudio';
 
-const TOTAL_QUESTIONS = 5;
 const SECONDS_PER_QUESTION = 12;
+const MAX_WRONG = 3;
 
 function shuffle<T>(items: T[]): T[] {
   const arr = [...items];
@@ -18,25 +19,39 @@ interface RoundQuestion extends CuratedQuestion {
   shuffledOptions: string[];
 }
 
-function buildRound(): RoundQuestion[] {
-  return shuffle(QUIZ_BANK)
-    .slice(0, Math.min(TOTAL_QUESTIONS, QUIZ_BANK.length))
-    .map((q) => ({
-      ...q,
-      shuffledOptions: shuffle([...q.options]),
-    }));
+function buildDeck(): RoundQuestion[] {
+  return shuffle(QUIZ_BANK).map((q) => ({
+    ...q,
+    shuffledOptions: shuffle([...q.options]),
+  }));
 }
 
 export const CardQuizGame: React.FC<MiniGameProps> = ({ onComplete, onBack }) => {
-  const [questions, setQuestions] = useState<RoundQuestion[]>(() => buildRound());
+  const [deck, setDeck] = useState<RoundQuestion[]>(() => buildDeck());
   const [qIdx, setQIdx] = useState<number>(0);
   const [selected, setSelected] = useState<string | null>(null);
   const [correctCount, setCorrectCount] = useState<number>(0);
+  const [wrongCount, setWrongCount] = useState<number>(0);
+  const [streak, setStreak] = useState<number>(0);
+  const [bestStreak, setBestStreak] = useState<number>(0);
   const [timeLeft, setTimeLeft] = useState<number>(SECONDS_PER_QUESTION);
   const [timedOut, setTimedOut] = useState<boolean>(false);
   const [isComplete, setIsComplete] = useState<boolean>(false);
+  const [muted, setMuted] = useState<boolean>(() => arcadeAudio.isMuted());
 
-  const current = useMemo(() => questions[qIdx] ?? null, [questions, qIdx]);
+  const current = useMemo(() => deck[qIdx] ?? null, [deck, qIdx]);
+
+  useEffect(() => {
+    arcadeAudio.startMusic('quiz');
+    return () => {
+      arcadeAudio.stopMusic();
+    };
+  }, []);
+
+  const toggleSound = useCallback(() => {
+    arcadeAudio.unlock();
+    setMuted(arcadeAudio.toggleMute());
+  }, []);
 
   useEffect(() => {
     if (selected !== null || isComplete || !current) return;
@@ -44,6 +59,9 @@ export const CardQuizGame: React.FC<MiniGameProps> = ({ onComplete, onBack }) =>
     if (timeLeft <= 0) {
       setTimedOut(true);
       setSelected('__TIMEOUT__');
+      setWrongCount((w) => w + 1);
+      setStreak(0);
+      arcadeAudio.sfxWrong();
       return;
     }
 
@@ -55,45 +73,69 @@ export const CardQuizGame: React.FC<MiniGameProps> = ({ onComplete, onBack }) =>
   }, [timeLeft, selected, isComplete, current]);
 
   const restart = useCallback(() => {
-    setQuestions(buildRound());
+    setDeck(buildDeck());
     setQIdx(0);
     setSelected(null);
     setCorrectCount(0);
+    setWrongCount(0);
+    setStreak(0);
+    setBestStreak(0);
     setTimeLeft(SECONDS_PER_QUESTION);
     setTimedOut(false);
     setIsComplete(false);
+    arcadeAudio.startMusic('quiz');
   }, []);
 
   const handleAnswer = (choice: string) => {
     if (!current || selected !== null || isComplete) return;
+    arcadeAudio.unlock();
     setSelected(choice);
+
     if (choice === current.answer) {
       setCorrectCount((c) => c + 1);
+      setStreak((s) => {
+        const next = s + 1;
+        setBestStreak((b) => Math.max(b, next));
+        return next;
+      });
+      arcadeAudio.sfxCorrect();
+    } else {
+      setWrongCount((w) => w + 1);
+      setStreak(0);
+      arcadeAudio.sfxWrong();
     }
   };
 
   const handleNext = () => {
-    if (qIdx + 1 >= questions.length) {
+    if (wrongCount >= MAX_WRONG) {
       setIsComplete(true);
-      const computedScore = Math.max(2, Math.min(20, correctCount * 4));
+      arcadeAudio.stopMusic();
+      arcadeAudio.sfxGameOver();
       onComplete({
         gameId: 'card_quiz',
-        score: computedScore,
+        score: correctCount,
         meta: {
           correctCount,
-          total: questions.length,
+          wrongCount,
+          bestStreak,
+          mode: 'endless',
         },
       });
       return;
     }
 
-    setQIdx((i) => i + 1);
+    if (qIdx + 1 >= deck.length) {
+      setDeck(buildDeck());
+      setQIdx(0);
+    } else {
+      setQIdx((i) => i + 1);
+    }
     setSelected(null);
     setTimeLeft(SECONDS_PER_QUESTION);
     setTimedOut(false);
   };
 
-  if (questions.length === 0 || !current) {
+  if (deck.length === 0 || !current) {
     return (
       <div className="mg-placeholder">
         <p style={{ marginBottom: '0.75rem' }}>No lore questions available right now.</p>
@@ -106,17 +148,19 @@ export const CardQuizGame: React.FC<MiniGameProps> = ({ onComplete, onBack }) =>
 
   if (isComplete) {
     return (
-      <div className="mg-placeholder">
-        <h3 style={{ marginTop: 0, fontSize: '1.4rem' }}>
-          Quiz Complete: {correctCount} / {questions.length}
+      <div className="mg-placeholder" style={{ textAlign: 'center', padding: '1.5rem 1rem' }}>
+        <h3 style={{ marginTop: 0, fontSize: '1.5rem', color: '#fde047' }}>
+          Quiz Over! Score: {correctCount}
         </h3>
+        <p style={{ marginBottom: '1.25rem', color: '#cbd5e1' }}>
+          Best streak: <strong>{bestStreak}</strong> • Strikes: {wrongCount} / {MAX_WRONG}
+        </p>
         <div
           style={{
             display: 'flex',
             gap: '0.75rem',
             justifyContent: 'center',
             flexWrap: 'wrap',
-            marginTop: '1rem',
           }}
         >
           <button
@@ -137,6 +181,7 @@ export const CardQuizGame: React.FC<MiniGameProps> = ({ onComplete, onBack }) =>
 
   const revealed = selected !== null;
   const pct = Math.max(0, Math.round((timeLeft / SECONDS_PER_QUESTION) * 100));
+  const livesLeft = Math.max(0, MAX_WRONG - wrongCount);
 
   return (
     <div style={{ maxWidth: '580px', margin: '0 auto', textAlign: 'center' }}>
@@ -147,12 +192,26 @@ export const CardQuizGame: React.FC<MiniGameProps> = ({ onComplete, onBack }) =>
           alignItems: 'center',
           fontWeight: 700,
           marginBottom: '0.75rem',
+          gap: '0.5rem',
         }}
       >
-        <span>
-          Question {qIdx + 1} / {questions.length}
-        </span>
         <span>Score: {correctCount}</span>
+        <span>Streak: {streak}</span>
+        <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          {Array.from({ length: MAX_WRONG }, (_, i) => (
+            <span key={i} style={{ opacity: i < livesLeft ? 1 : 0.25 }}>
+              ❤️
+            </span>
+          ))}
+          <button
+            type="button"
+            onClick={toggleSound}
+            aria-label={muted ? 'Unmute' : 'Mute'}
+            style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: '0.95rem' }}
+          >
+            {muted ? '🔇' : '🔊'}
+          </button>
+        </span>
       </div>
 
       {/* Countdown Timer Bar */}
@@ -252,7 +311,7 @@ export const CardQuizGame: React.FC<MiniGameProps> = ({ onComplete, onBack }) =>
             style={{ maxWidth: '220px' }}
             onClick={handleNext}
           >
-            {qIdx + 1 >= questions.length ? 'Finish Quiz' : 'Next Question →'}
+            {wrongCount >= MAX_WRONG ? 'Finish Quiz' : 'Next Question →'}
           </button>
         </div>
       )}

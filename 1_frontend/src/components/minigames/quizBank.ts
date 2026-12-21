@@ -19,7 +19,7 @@ export interface CuratedQuestion {
 }
 
 export const QUIZ_BANK: CuratedQuestion[] = [
-  // --- Pets (8) ---
+  // --- Pets (10) ---
   {
     id: 'pet-01',
     category: 'pets',
@@ -78,8 +78,22 @@ export const QUIZ_BANK: CuratedQuestion[] = [
     answer: 'Alligator',
     explanation: 'Gummy is a toothless baby alligator.',
   },
+  {
+    id: 'pet-09',
+    category: 'pets',
+    prompt: 'What is the name of the baby phoenix Spike briefly adopted in Season 2?',
+    options: ['Peewee', 'Philomena', 'Ray', 'Ember'],
+    answer: 'Peewee',
+  },
+  {
+    id: 'pet-10',
+    category: 'pets',
+    prompt: "What is the name of Maud Pie's beloved pet rock?",
+    options: ['Boulder', 'Pebble', 'Granite', 'Tom'],
+    answer: 'Boulder',
+  },
 
-  // --- Mane 6 & Elements (14) ---
+  // --- Mane 6 & Elements (19) ---
   {
     id: 'mane-01',
     category: 'mane6',
@@ -183,8 +197,48 @@ export const QUIZ_BANK: CuratedQuestion[] = [
     options: ['Shining Armor', 'Flash Sentry', 'Soarin', 'Sunburst'],
     answer: 'Shining Armor',
   },
+  {
+    id: 'mane-15',
+    category: 'mane6',
+    prompt: 'What is the name of Rarity’s younger sister?',
+    options: ['Sweetie Belle', 'Apple Bloom', 'Scootaloo', 'Babs Seed'],
+    answer: 'Sweetie Belle',
+  },
+  {
+    id: 'mane-16',
+    category: 'mane6',
+    prompt: 'In which season finale does Twilight Sparkle become an Alicorn princess?',
+    options: ['Season 3', 'Season 2', 'Season 4', 'Season 1'],
+    answer: 'Season 3',
+  },
+  {
+    id: 'mane-17',
+    category: 'mane6',
+    prompt: 'What is Pinkie Pie’s Cutie Mark?',
+    options: [
+      'Three balloons (two blue, one yellow)',
+      'A frosted cupcake',
+      'Two streamers and a hat',
+      'Three pink confetti stars',
+    ],
+    answer: 'Three balloons (two blue, one yellow)',
+  },
+  {
+    id: 'mane-18',
+    category: 'mane6',
+    prompt: 'What is Fluttershy’s Cutie Mark?',
+    options: ['Three pink butterflies', 'A yellow robin', 'Two white daisies', 'A single bluebird'],
+    answer: 'Three pink butterflies',
+  },
+  {
+    id: 'mane-19',
+    category: 'mane6',
+    prompt: 'Which pony is famously known for saying "Okie dokie lokie"?',
+    options: ['Pinkie Pie', 'Rainbow Dash', 'Apple Bloom', 'Twilight Sparkle'],
+    answer: 'Pinkie Pie',
+  },
 
-  // --- Locations (12) ---
+  // --- Locations (17) ---
   {
     id: 'loc-01',
     category: 'locations',
@@ -295,8 +349,43 @@ export const QUIZ_BANK: CuratedQuestion[] = [
     ],
     answer: 'School of Friendship',
   },
+  {
+    id: 'loc-13',
+    category: 'locations',
+    prompt: 'What is the name of the snowy, rugged homeland of the yaks?',
+    options: ['Yakyakistan', 'Griffonstone', 'Mount Aris', 'The Dragon Lands'],
+    answer: 'Yakyakistan',
+  },
+  {
+    id: 'loc-14',
+    category: 'locations',
+    prompt: 'What is the name of the desert city visited in My Little Pony: The Movie (2017)?',
+    options: ['Klugetown', 'Las Pegasus', 'Dodge Junction', 'Maretime Bay'],
+    answer: 'Klugetown',
+  },
+  {
+    id: 'loc-15',
+    category: 'locations',
+    prompt: 'Which underwater kingdom is home to the Seaponies?',
+    options: ['Seaquestria', 'Mount Aris', 'Coral Cove', 'Atlantmane'],
+    answer: 'Seaquestria',
+  },
+  {
+    id: 'loc-16',
+    category: 'locations',
+    prompt: 'What is the name of the glitzy resort city where Applejack and Fluttershy meet Gladmane?',
+    options: ['Las Pegasus', 'Manehattan', 'Baltimare', 'Vanhoover'],
+    answer: 'Las Pegasus',
+  },
+  {
+    id: 'loc-17',
+    category: 'locations',
+    prompt: 'Where do the Changelings live in their original hive before Thorax takes over?',
+    options: ['The Badlands', 'Everfree Forest', 'Tartarus', 'Dragon Lands'],
+    answer: 'The Badlands',
+  },
 
-  // --- Villains (10) ---
+  // --- Villains (14) ---
   {
     id: 'vil-01',
     category: 'villains',
@@ -367,8 +456,41 @@ export const QUIZ_BANK: CuratedQuestion[] = [
     options: ['The Tantabus', 'The Umbrum', 'The Windigo', 'The Pony of Shadows'],
     answer: 'The Tantabus',
   },
+  {
+    id: 'vil-11',
+    category: 'villains',
+    prompt: 'Who are the trio of singing Sirens in Equestria Girls: Rainbow Rocks?',
+    options: [
+      'The Dazzlings (Adagio, Aria, Sonata)',
+      'The Shadowbolts',
+      'The Wonderbolts',
+      'The Rainbooms',
+    ],
+    answer: 'The Dazzlings (Adagio, Aria, Sonata)',
+  },
+  {
+    id: 'vil-12',
+    category: 'villains',
+    prompt: 'Which evil persona of Princess Celestia appears inside Starlight Glimmer’s dream?',
+    options: ['Daybreaker', 'Nightmare Moon', 'Solaris', 'Midnight Sparkle'],
+    answer: 'Daybreaker',
+  },
+  {
+    id: 'vil-13',
+    category: 'villains',
+    prompt: 'What is the name of the centaur brother of Lord Tirek who warned Celestia and Luna?',
+    options: ['Scorpan', 'Grogar', 'Stygian', 'Iron Will'],
+    answer: 'Scorpan',
+  },
+  {
+    id: 'vil-14',
+    category: 'villains',
+    prompt: 'Who was the ancient ram villain impersonated by Discord throughout Season 9?',
+    options: ['Grogar', 'King Sombra', 'Lord Tirek', 'Stygian'],
+    answer: 'Grogar',
+  },
 
-  // --- Secondary Characters (14) ---
+  // --- Secondary Characters (23) ---
   {
     id: 'chr-01',
     category: 'characters',
@@ -472,8 +594,81 @@ export const QUIZ_BANK: CuratedQuestion[] = [
     options: ['Diamond Tiara', 'Cozy Glow', 'Suri Polomare', 'Lightning Dust'],
     answer: 'Diamond Tiara',
   },
+  {
+    id: 'chr-15',
+    category: 'characters',
+    prompt: 'What is the real name of Bon Bon, revealed in the 100th episode "Slice of Life"?',
+    options: ['Special Agent Sweetie Drops', 'Sugar Drop', 'Minty Fresh', 'Velvet Rose'],
+    answer: 'Special Agent Sweetie Drops',
+  },
+  {
+    id: 'chr-16',
+    category: 'characters',
+    prompt: 'Who is the Dragon Lord who succeeds Torch in Season 6?',
+    options: ['Ember', 'Smolder', 'Garble', 'Spike'],
+    answer: 'Ember',
+  },
+  {
+    id: 'chr-17',
+    category: 'characters',
+    prompt: 'Which group of six diverse students becomes the main cast of the School of Friendship?',
+    options: [
+      'The Young Six (Sandbar, Yona, Gallus, Smolder, Ocellus, Silverstream)',
+      'The Pillars of Equestria',
+      'The Cutie Mark Crusaders',
+      'The Wonderbolts',
+    ],
+    answer: 'The Young Six (Sandbar, Yona, Gallus, Smolder, Ocellus, Silverstream)',
+  },
+  {
+    id: 'chr-18',
+    category: 'characters',
+    prompt: 'Who is the legendary unicorn wizard who founded the Pillars of Equestria?',
+    options: ['Star Swirl the Bearded', 'Sunburst', 'Clover the Clever', 'Sombra'],
+    answer: 'Star Swirl the Bearded',
+  },
+  {
+    id: 'chr-19',
+    category: 'characters',
+    prompt: 'What is the name of the famous pop star voiced by Lena Hall in "The Mane Attraction"?',
+    options: ['Countess Coloratura (Rara)', 'Sapphire Shores', 'Songbird Serenade', 'Suri Polomare'],
+    answer: 'Countess Coloratura (Rara)',
+  },
+  {
+    id: 'chr-20',
+    category: 'characters',
+    prompt: 'Who is the famous Ponyville fashion rival of Rarity who stole her Manehattan dress designs?',
+    options: ['Suri Polomare', 'Coco Pommel', 'Hoity Toity', 'Photo Finish'],
+    answer: 'Suri Polomare',
+  },
+  {
+    id: 'chr-21',
+    category: 'characters',
+    prompt: 'Who are Applejack’s parents?',
+    options: [
+      'Bright Mac and Pear Butter',
+      'Grand Pear and Granny Smith',
+      'Carrot Cake and Cup Cake',
+      'Igneous Rock and Cloudy Quartz',
+    ],
+    answer: 'Bright Mac and Pear Butter',
+  },
+  {
+    id: 'chr-22',
+    category: 'characters',
+    prompt: 'What is the name of Rainbow Dash’s enthusiastic, overly supportive father?',
+    options: ['Bow Hothoof', 'Windy Whistles', 'Soarin', 'Flash Magnus'],
+    answer: 'Bow Hothoof',
+  },
+  {
+    id: 'chr-23',
+    category: 'characters',
+    prompt: 'Which background pegasus is famous for loving muffins and having crossed eyes?',
+    options: ['Muffins (Derpy Hooves)', 'Cloudchaser', 'Blossomforth', 'Flitter'],
+    answer: 'Muffins (Derpy Hooves)',
+  },
 
-  // --- General Lore & Holidays (11) ---
+  // --- General Lore & Holidays (19) ---
   {
     id: 'lore-01',
     category: 'lore',
@@ -586,8 +781,69 @@ export const QUIZ_BANK: CuratedQuestion[] = [
     ],
     answer: 'The Crystal Heart',
   },
+  {
+    id: 'lore-12',
+    category: 'lore',
+    prompt: 'What is the name of the dangerous prison where Lord Tirek and Cerberus reside?',
+    options: ['Tartarus', 'The Badlands', 'Shadow Realm', 'Canterlot Vault'],
+    answer: 'Tartarus',
+  },
+  {
+    id: 'lore-13',
+    category: 'lore',
+    prompt: 'What is the magical pond Pinkie Pie used to clone herself in "Too Many Pinkie Pies"?',
+    options: ['The Mirror Pool', 'The Wishing Well', 'Crystal Lake', 'Echo Spring'],
+    answer: 'The Mirror Pool',
+  },
+  {
+    id: 'lore-14',
+    category: 'lore',
+    prompt: 'Which rare, colorful fruit-eating creatures briefly turned Fluttershy into a vampire?',
+    options: ['Vampire Fruit Bats', 'Parasprites', 'Timberwolves', 'Breezies'],
+    answer: 'Vampire Fruit Bats',
+  },
+  {
+    id: 'lore-15',
+    category: 'lore',
+    prompt: 'What is the name of the autumn Ponyville footrace that knocks leaves off the trees?',
+    options: [
+      'Running of the Leaves',
+      'Winter Wrap Up',
+      'Equestria Games',
+      'Apple Buck Race',
+    ],
+    answer: 'Running of the Leaves',
+  },
+  {
+    id: 'lore-16',
+    category: 'lore',
+    prompt: 'What wooden wolf-like monsters live in the Everfree Forest?',
+    options: ['Timberwolves', 'Manticores', 'Windigos', 'Changelings'],
+    answer: 'Timberwolves',
+  },
+  {
+    id: 'lore-17',
+    category: 'lore',
+    prompt: 'What is the name of the tiny, winged fairy-like creatures Fluttershy helped migrate?',
+    options: ['Breezies', 'Parasprites', 'Sprites', 'Changeling nymphs'],
+    answer: 'Breezies',
+  },
+  {
+    id: 'lore-18',
+    category: 'lore',
+    prompt: 'What corrupted charm did Trixie wear in "Magic Duel" to boost her magic?',
+    options: ['The Alicorn Amulet', 'The Bewitching Bell', 'The Crystal Heart', 'The Staff of Sacanas'],
+    answer: 'The Alicorn Amulet',
+  },
+  {
+    id: 'lore-19',
+    category: 'lore',
+    prompt: 'In which season did the Cutie Mark Crusaders finally earn their Cutie Marks?',
+    options: ['Season 5', 'Season 4', 'Season 6', 'Season 7'],
+    answer: 'Season 5',
+  },
 
-  // --- Songs & Moments (6) ---
+  // --- Songs & Moments (11) ---
   {
     id: 'song-01',
     category: 'songs',
@@ -654,5 +910,50 @@ export const QUIZ_BANK: CuratedQuestion[] = [
       'Flawless',
     ],
     answer: 'Cutie Mark Crusaders Theme Song',
+  },
+  {
+    id: 'song-07',
+    category: 'songs',
+    prompt: 'Which song do the Mane 6 sing in "Fame and Misfortune" about being imperfect?',
+    options: ['Flawless', 'At the Gala', 'You’ll Play Your Part', 'A True, True Friend'],
+    answer: 'Flawless',
+  },
+  {
+    id: 'song-08',
+    category: 'songs',
+    prompt: 'Which duo sings "The Flim Flam Cider Song" when competing against Sweet Apple Acres?',
+    options: ['Flim and Flam', 'Snips and Snails', 'Hoity Toity and Photo Finish', 'Big Mac and Braeburn'],
+    answer: 'Flim and Flam',
+  },
+  {
+    id: 'song-09',
+    category: 'songs',
+    prompt: 'What song do Twilight Sparkle and the Princesses sing in "Twilight’s Kingdom" Part 1?',
+    options: [
+      'You’ll Play Your Part',
+      'Let the Rainbow Remind You',
+      'Celestia’s Ballad',
+      'Magic Inside',
+    ],
+    answer: 'You’ll Play Your Part',
+  },
+  {
+    id: 'song-10',
+    category: 'songs',
+    prompt: 'Which song does Countess Coloratura sing at the end of "The Mane Attraction"?',
+    options: [
+      'The Magic Inside',
+      'Find the Music in You',
+      'Becoming Popular',
+      'Light of Your Cutie Mark',
+    ],
+    answer: 'The Magic Inside',
+  },
+  {
+    id: 'song-11',
+    category: 'songs',
+    prompt: 'Which song do the Pony Tones quartet sing in "Filli Vanilli"?',
+    options: ['Find the Music in You', 'Hearts Strong as Horses', 'Apples to the Core', 'Babs Seed'],
+    answer: 'Find the Music in You',
   },
 ];

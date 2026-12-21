@@ -10,6 +10,7 @@ import pinkieFront from './assets/sweetapplecatch/pinkie-front.webp';
 import twilightFront from './assets/sweetapplecatch/twilight-front.webp';
 import fluttershyFront from './assets/sweetapplecatch/fluttershy-front.webp';
 import rarityFront from './assets/sweetapplecatch/rarity-front.webp';
+import muffinsFront from './assets/sweetapplecatch/muffins-front.webp';
 
 type PonyId =
   | 'applejack'
@@ -45,10 +46,10 @@ const PONIES: PonyDef[] = [
     row: 0,
     name: 'Applejack',
     perkTitle: 'Harvest Magnet',
-    perkDesc: 'Pulls nearby apples toward her basket; wide catch radius.',
+    perkDesc: 'Gently pulls nearby apples toward her basket.',
     abilityName: 'MAGNETIC HARVEST',
-    abilityCooldown: 12,
-    abilityDuration: 5.0,
+    abilityCooldown: 14,
+    abilityDuration: 3.5,
     color: '#f59e0b',
     accent: '#ef4444',
     baseSpeed: 360,
@@ -60,13 +61,13 @@ const PONIES: PonyDef[] = [
     row: 1,
     name: 'Rainbow Dash',
     perkTitle: 'Sonic Dash',
-    perkDesc: 'Fastest movement + rainboom dash across the orchard.',
+    perkDesc: 'Fastest movement + crisp dash across the orchard.',
     abilityName: 'SONIC RAIN-DASH',
-    abilityCooldown: 7,
-    abilityDuration: 0.35,
+    abilityCooldown: 9,
+    abilityDuration: 0.3,
     color: '#0ea5e9',
     accent: '#f43f5e',
-    baseSpeed: 460,
+    baseSpeed: 440,
     emoji: '⚡',
     portrait: rainbowDashFront,
   },
@@ -75,13 +76,13 @@ const PONIES: PonyDef[] = [
     row: 2,
     name: 'Pinkie Pie',
     perkTitle: 'Party Bounce',
-    perkDesc: 'Bounces one missed good item back up every 12s.',
+    perkDesc: 'Bounces one missed apple back up every 18s.',
     abilityName: 'CONFETTI TRAMPOLINE',
-    abilityCooldown: 12,
+    abilityCooldown: 18,
     abilityDuration: 1.0,
     color: '#ec4899',
     accent: '#fbbf24',
-    baseSpeed: 380,
+    baseSpeed: 375,
     emoji: '🎈',
     portrait: pinkieFront,
   },
@@ -90,10 +91,10 @@ const PONIES: PonyDef[] = [
     row: 3,
     name: 'Twilight Sparkle',
     perkTitle: 'Telekinesis Catch',
-    perkDesc: 'Magic aura catches across a huge horizontal arc.',
+    perkDesc: 'Magic aura widens her catch arc briefly.',
     abilityName: 'MAGIC TRACTOR AURA',
-    abilityCooldown: 14,
-    abilityDuration: 4.5,
+    abilityCooldown: 16,
+    abilityDuration: 3.5,
     color: '#8b5cf6',
     accent: '#c084fc',
     baseSpeed: 350,
@@ -105,13 +106,13 @@ const PONIES: PonyDef[] = [
     row: 4,
     name: 'Fluttershy',
     perkTitle: 'Gentle Breeze',
-    perkDesc: 'Slows gravity so combos are easier to chain.',
+    perkDesc: 'Slows falling speed slightly to help chain combos.',
     abilityName: 'ORCHARD BREEZE',
-    abilityCooldown: 14,
-    abilityDuration: 5.0,
+    abilityCooldown: 16,
+    abilityDuration: 3.5,
     color: '#eab308',
     accent: '#f472b6',
-    baseSpeed: 340,
+    baseSpeed: 345,
     emoji: '🦋',
     portrait: fluttershyFront,
   },
@@ -120,9 +121,9 @@ const PONIES: PonyDef[] = [
     row: 5,
     name: 'Rarity',
     perkTitle: 'Golden Touch',
-    perkDesc: 'Higher golden-apple rate; ability turns active apples to gold.',
+    perkDesc: 'Slightly higher gold rate; turns up to 3 apples gold.',
     abilityName: 'GOLDEN HARVEST',
-    abilityCooldown: 15,
+    abilityCooldown: 18,
     abilityDuration: 1.0,
     color: '#d8b4fe',
     accent: '#fbbf24',
@@ -135,14 +136,15 @@ const PONIES: PonyDef[] = [
     row: 6,
     name: 'Muffins (Derpy)',
     perkTitle: 'Muffin Rain!',
-    perkDesc: 'Spawns a muffin shower + heals 1 heart if below max.',
+    perkDesc: 'Spawns a 5-muffin bonus shower for quick combo points.',
     abilityName: 'MUFFIN SHOWER',
-    abilityCooldown: 16,
-    abilityDuration: 3.5,
+    abilityCooldown: 22,
+    abilityDuration: 2.5,
     color: '#94a3b8',
     accent: '#fde047',
-    baseSpeed: 385,
+    baseSpeed: 380,
     emoji: '🧁',
+    portrait: muffinsFront,
   },
 ];
 
@@ -454,54 +456,51 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
       facingRef.current = dashDir;
       for (let g = 0; g < 4; g++) {
         trailsRef.current.push({
-          x: playerXRef.current + dashDir * g * 32,
+          x: playerXRef.current + dashDir * g * 26,
           y: CANVAS_H - 74,
           alpha: 0.55 - g * 0.1,
           color: selectedPony.color,
         });
       }
-      playerXRef.current = Math.max(46, Math.min(CANVAS_W - 46, playerXRef.current + dashDir * 175));
+      playerXRef.current = Math.max(46, Math.min(CANVAS_W - 46, playerXRef.current + dashDir * 135));
       playerTargetXRef.current = playerXRef.current;
-      for (let i = 0; i < 24; i++) {
+      for (let i = 0; i < 20; i++) {
         particlesRef.current.push({
-          x: playerXRef.current + (Math.random() - 0.5) * 50,
+          x: playerXRef.current + (Math.random() - 0.5) * 44,
           y: CANVAS_H - 74 + (Math.random() - 0.5) * 24,
-          vx: (Math.random() - 0.5) * 180,
-          vy: (Math.random() - 0.5) * 70,
+          vx: (Math.random() - 0.5) * 160,
+          vy: (Math.random() - 0.5) * 60,
           size: 4 + Math.random() * 4,
           color: DASH_COLORS[i % DASH_COLORS.length],
-          life: 0.55,
-          maxLife: 0.55,
+          life: 0.5,
+          maxLife: 0.5,
           alpha: 1,
         });
       }
     } else if (selectedPony.id === 'rarity') {
       const items = itemsRef.current;
-      for (let i = 0; i < items.length; i++) {
+      let converted = 0;
+      for (let i = 0; i < items.length && converted < 3; i++) {
         const item = items[i];
         if (item.kind === 'red_apple') {
           item.kind = 'golden_apple';
+          converted++;
           addFloat(item.x, item.y, '✨ GOLD ✨', '#fbbf24');
         }
       }
     } else if (selectedPony.id === 'muffins') {
-      for (let m = 0; m < 10; m++) {
+      for (let m = 0; m < 5; m++) {
         itemsRef.current.push({
           id: nextIdRef.current++,
-          x: 44 + Math.random() * (CANVAS_W - 88),
-          y: -24 - m * 26,
-          vy: 120 + Math.random() * 45,
-          vx: (Math.random() - 0.5) * 35,
+          x: 56 + Math.random() * (CANVAS_W - 112),
+          y: -26 - m * 42,
+          vy: 145 + Math.random() * 45,
+          vx: (Math.random() - 0.5) * 40,
           kind: 'muffin',
           size: 20,
           rot: Math.random() * Math.PI,
           vRot: (Math.random() - 0.5) * 3,
         });
-      }
-      if (livesRef.current < MAX_LIVES) {
-        livesRef.current++;
-        sweetAppleAudio.sfxMuffin();
-        addFloat(playerXRef.current, CANVAS_H - 145, '+1 ❤️ MUFFIN HEAL!', '#fde047');
       }
     }
   }, [selectedPony, phase, addFloat]);
@@ -654,10 +653,10 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
         ctx.save();
         const radius =
           selectedPony.id === 'twilight_sparkle' && isAbilityActive
-            ? 122
+            ? 98
             : isAbilityActive
-            ? 88
-            : 72;
+            ? 84
+            : 60;
         const pulse = radius + Math.sin(t * 10) * 5;
         ctx.strokeStyle = isAbilityActive ? selectedPony.color : 'rgba(245, 158, 11, 0.35)';
         ctx.lineWidth = isAbilityActive ? 2.5 : 1.5;
@@ -895,8 +894,8 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
 
         const canDropHeart = heartCooldownRef.current <= 0 && livesRef.current < MAX_LIVES;
         const heartChance = canDropHeart ? 0.14 : 0;
-        const goldenChance = selectedPony.id === 'rarity' ? 0.22 : 0.09 + waveRef.current * 0.02;
-        const muffinChance = selectedPony.id === 'muffins' ? 0.2 : 0.07;
+        const goldenChance = selectedPony.id === 'rarity' ? 0.16 : 0.09 + waveRef.current * 0.02;
+        const muffinChance = selectedPony.id === 'muffins' ? 0.12 : 0.07;
         const rottenChance = isFrenzy ? 0.04 : 0.08 + waveRef.current * 0.03;
         const hazardChance = isFrenzy ? 0.03 : waveRef.current >= 2 ? 0.07 + waveRef.current * 0.025 : 0;
 
@@ -936,7 +935,7 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
           id: nextIdRef.current++,
           x: xPos,
           y: -22,
-          vy: isBreezeActive ? fallSpeed * 0.45 : fallSpeed,
+          vy: isBreezeActive ? fallSpeed * 0.6 : fallSpeed,
           vx: waveRef.current >= 3 ? (Math.random() - 0.5) * (waveRef.current * 14) : 0,
           kind,
           size: kind === 'branch' ? 24 : 18,
@@ -956,21 +955,21 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
 
       const catchW =
         selectedPony.id === 'twilight_sparkle' && abilityActiveTimerRef.current > 0
-          ? 135
+          ? 98
           : selectedPony.id === 'applejack'
-          ? 54
+          ? 50
           : 44;
       const catchH = 32;
 
       for (let i = 0; i < items.length; i++) {
         const item = items[i];
         if (selectedPony.id === 'applejack') {
-          const pullDist = abilityActiveTimerRef.current > 0 ? 130 : 72;
+          const pullDist = abilityActiveTimerRef.current > 0 ? 100 : 60;
           const dxToBasket = bx - item.x;
           const dyToBasket = by - item.y;
           const distToBasket = Math.hypot(dxToBasket, dyToBasket);
           if (distToBasket < pullDist && dyToBasket > 0) {
-            const pullStrength = abilityActiveTimerRef.current > 0 ? 210 : 95;
+            const pullStrength = abilityActiveTimerRef.current > 0 ? 150 : 75;
             item.x += (dxToBasket / distToBasket) * pullStrength * dt;
           }
         }
@@ -1044,7 +1043,7 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
           const costsLifeOnMiss = item.kind === 'red_apple' || item.kind === 'golden_apple';
           if (costsLifeOnMiss) {
             if (selectedPony.id === 'pinkie_pie' && pinkieSaveCdRef.current <= 0 && !item.bounced) {
-              pinkieSaveCdRef.current = 12.0;
+              pinkieSaveCdRef.current = 18.0;
               item.bounced = true;
               item.vy = -210;
               item.vx = (Math.random() - 0.5) * 70;
@@ -1096,7 +1095,6 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
       }
       items.length = writeIdx;
 
-      // In-place compaction for trails, particles, and floating popups
       const trails = trailsRef.current;
       let trWrite = 0;
       for (let i = 0; i < trails.length; i++) {
@@ -1159,7 +1157,6 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
         return;
       }
 
-      // Only push a React state update when a visible HUD value changes
       const nextScore = scoreRef.current;
       const nextLives = livesRef.current;
       const nextCombo = comboRef.current;

@@ -1,7 +1,8 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { MiniGameCard, MiniGameProps } from './types';
+import { arcadeAudio } from './arcadeAudio';
 
-const TOTAL_ROUNDS = 5;
+const MAX_WRONG = 3;
 
 function getCardImage(card: MiniGameCard): string {
   return card.image_url || card.imageUrl || '';
@@ -26,7 +27,7 @@ interface RoundData {
   options: string[];
 }
 
-function buildRounds(cards: MiniGameCard[]): RoundData[] {
+function buildDeck(cards: MiniGameCard[]): RoundData[] {
   const withImages = cards.filter((c) => Boolean(getCardImage(c)) && Boolean(c.name));
   const characterCards = withImages.filter((c) => {
     const t = (c.card_type || '').toLowerCase();
@@ -44,10 +45,7 @@ function buildRounds(cards: MiniGameCard[]): RoundData[] {
 
   if (uniqueByBaseName.length < 4) return [];
 
-  const pickedAnswers = shuffle(uniqueByBaseName).slice(
-    0,
-    Math.min(TOTAL_ROUNDS, uniqueByBaseName.length)
-  );
+  const pickedAnswers = shuffle(uniqueByBaseName);
 
   return pickedAnswers.map((answer) => {
     const answerLabel = cleanBaseName(answer.name);
@@ -72,28 +70,45 @@ export const SilhouetteGuessGame: React.FC<MiniGameProps> = ({
   onComplete,
   onBack,
 }) => {
-  const [rounds, setRounds] = useState<RoundData[]>(() => buildRounds(cards));
+  const [deck, setDeck] = useState<RoundData[]>(() => buildDeck(cards));
   const [roundIdx, setRoundIdx] = useState<number>(0);
   const [selected, setSelected] = useState<string | null>(null);
   const [correctCount, setCorrectCount] = useState<number>(0);
+  const [wrongCount, setWrongCount] = useState<number>(0);
   const [streak, setStreak] = useState<number>(0);
   const [bestStreak, setBestStreak] = useState<number>(0);
   const [isComplete, setIsComplete] = useState<boolean>(false);
+  const [muted, setMuted] = useState<boolean>(() => arcadeAudio.isMuted());
 
-  const current = useMemo(() => rounds[roundIdx] ?? null, [rounds, roundIdx]);
+  const current = useMemo(() => deck[roundIdx] ?? null, [deck, roundIdx]);
+
+  useEffect(() => {
+    arcadeAudio.startMusic('silhouette');
+    return () => {
+      arcadeAudio.stopMusic();
+    };
+  }, []);
+
+  const toggleSound = useCallback(() => {
+    arcadeAudio.unlock();
+    setMuted(arcadeAudio.toggleMute());
+  }, []);
 
   const restart = useCallback(() => {
-    setRounds(buildRounds(cards));
+    setDeck(buildDeck(cards));
     setRoundIdx(0);
     setSelected(null);
     setCorrectCount(0);
+    setWrongCount(0);
     setStreak(0);
     setBestStreak(0);
     setIsComplete(false);
+    arcadeAudio.startMusic('silhouette');
   }, [cards]);
 
   const handleGuess = (choice: string) => {
     if (!current || selected !== null || isComplete) return;
+    arcadeAudio.unlock();
     setSelected(choice);
 
     if (choice === current.answerLabel) {
@@ -103,35 +118,42 @@ export const SilhouetteGuessGame: React.FC<MiniGameProps> = ({
         setBestStreak((b) => Math.max(b, next));
         return next;
       });
+      arcadeAudio.sfxCorrect();
     } else {
+      setWrongCount((w) => w + 1);
       setStreak(0);
+      arcadeAudio.sfxWrong();
     }
   };
 
   const handleNext = () => {
-    if (roundIdx + 1 >= rounds.length) {
+    if (wrongCount >= MAX_WRONG) {
       setIsComplete(true);
-      const base = correctCount * 3;
-      const bonus = bestStreak >= 3 ? Math.min(5, bestStreak) : 0;
-      const computedScore = Math.max(2, Math.min(20, base + bonus));
-
+      arcadeAudio.stopMusic();
+      arcadeAudio.sfxGameOver();
       onComplete({
         gameId: 'silhouette_guess',
-        score: computedScore,
+        score: correctCount,
         meta: {
           correctCount,
-          total: rounds.length,
+          wrongCount,
           bestStreak,
+          mode: 'endless',
         },
       });
       return;
     }
 
-    setRoundIdx((i) => i + 1);
+    if (roundIdx + 1 >= deck.length) {
+      setDeck(buildDeck(cards));
+      setRoundIdx(0);
+    } else {
+      setRoundIdx((i) => i + 1);
+    }
     setSelected(null);
   };
 
-  if (rounds.length === 0 || !current) {
+  if (deck.length === 0 || !current) {
     return (
       <div className="mg-placeholder">
         <p style={{ marginBottom: '0.75rem' }}>
@@ -146,12 +168,12 @@ export const SilhouetteGuessGame: React.FC<MiniGameProps> = ({
 
   if (isComplete) {
     return (
-      <div className="mg-placeholder">
-        <h3 style={{ marginTop: 0, fontSize: '1.4rem' }}>
-          Round Complete: {correctCount} / {rounds.length}
+      <div className="mg-placeholder" style={{ textAlign: 'center', padding: '1.5rem 1rem' }}>
+        <h3 style={{ marginTop: 0, fontSize: '1.5rem', color: '#fde047' }}>
+          Game Over! Score: {correctCount}
         </h3>
-        <p style={{ marginBottom: '1.25rem' }}>
-          Best streak: <strong>{bestStreak}</strong>
+        <p style={{ marginBottom: '1.25rem', color: '#cbd5e1' }}>
+          Best streak: <strong>{bestStreak}</strong> • Strikes: {wrongCount} / {MAX_WRONG}
         </p>
         <div
           style={{
@@ -179,6 +201,7 @@ export const SilhouetteGuessGame: React.FC<MiniGameProps> = ({
 
   const revealed = selected !== null;
   const imgUrl = getCardImage(current.answer);
+  const livesLeft = Math.max(0, MAX_WRONG - wrongCount);
 
   return (
     <div style={{ maxWidth: '560px', margin: '0 auto', textAlign: 'center' }}>
@@ -189,13 +212,26 @@ export const SilhouetteGuessGame: React.FC<MiniGameProps> = ({
           alignItems: 'center',
           fontWeight: 700,
           marginBottom: '1rem',
+          gap: '0.5rem',
         }}
       >
-        <span>
-          Round {roundIdx + 1} / {rounds.length}
-        </span>
         <span>Score: {correctCount}</span>
         <span>Streak: {streak}</span>
+        <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          {Array.from({ length: MAX_WRONG }, (_, i) => (
+            <span key={i} style={{ opacity: i < livesLeft ? 1 : 0.25 }}>
+              ❤️
+            </span>
+          ))}
+          <button
+            type="button"
+            onClick={toggleSound}
+            aria-label={muted ? 'Unmute' : 'Mute'}
+            style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: '0.95rem' }}
+          >
+            {muted ? '🔇' : '🔊'}
+          </button>
+        </span>
       </div>
 
       <div
@@ -286,7 +322,7 @@ export const SilhouetteGuessGame: React.FC<MiniGameProps> = ({
             style={{ maxWidth: '220px' }}
             onClick={handleNext}
           >
-            {roundIdx + 1 >= rounds.length ? 'Finish Round' : 'Next Pony →'}
+            {wrongCount >= MAX_WRONG ? 'Finish Round' : 'Next Pony →'}
           </button>
         </div>
       )}
