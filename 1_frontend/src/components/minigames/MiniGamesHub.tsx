@@ -249,9 +249,9 @@ export const MiniGamesHub: React.FC = () => {
         </div>
 
         <div className="mg-header-content">
-          <span className="mg-eyebrow">Equestria Clash • Vinyl Scratch Room</span>
+          <span className="mg-eyebrow">Equestria Clash Arcade, Brought to you by DJ Pon-3</span>
           <h1 className="mg-neon-title">DJ Pon-3 Arcade</h1>
-          <p>Select a cabinet to insert coin • Earn Pony Points!</p>
+          <p>Free play • Pick a cabinet and earn Pony Points!</p>
           <div className="mg-eq-bars" aria-hidden="true">
             <span />
             <span />
