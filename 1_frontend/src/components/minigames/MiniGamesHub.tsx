@@ -21,7 +21,6 @@ interface MiniGameDef {
   title: string;
   description: string;
   rewardLabel: string;
-  estTime: string;
   difficulty: 'Easy' | 'Medium' | 'Hard' | 'Mixed';
   genre: string;
   cover: string;
@@ -43,7 +42,6 @@ const MINI_GAMES: MiniGameDef[] = [
     description:
       'Catch falling apples & muffins with the Mane 6 + Muffins! 7 playable ponies with unique perks.',
     rewardLabel: 'Up to 25 pts',
-    estTime: '~2 min',
     difficulty: 'Medium',
     genre: 'Agility',
     cover: cabinetAppleHarvestImg,
@@ -56,7 +54,6 @@ const MINI_GAMES: MiniGameDef[] = [
     description:
       '6-stage sky campaign! Gather Cutie Marks for Sonic Rainbooms, rescue the Mane 6, and battle bosses.',
     rewardLabel: 'Up to 30 pts',
-    estTime: '~2 min',
     difficulty: 'Hard',
     genre: 'Flight',
     cover: cabinetCloudsdaleImg,
@@ -69,7 +66,6 @@ const MINI_GAMES: MiniGameDef[] = [
     description:
       'Flip and pair matching card art from the catalog. Fewer moves earn a bigger Pony Points bonus.',
     rewardLabel: 'Up to 15 pts',
-    estTime: '~2 min',
     difficulty: 'Easy',
     genre: 'Memory',
     cover: cabinetMemoryImg,
@@ -82,7 +78,6 @@ const MINI_GAMES: MiniGameDef[] = [
     description:
       'Identify a Mane Character or Friend from a zoomed, blurred art clue before the reveal.',
     rewardLabel: 'Up to 20 pts',
-    estTime: '~1 min',
     difficulty: 'Medium',
     genre: 'Trivia',
     cover: cabinetSilhouetteImg,
@@ -93,9 +88,8 @@ const MINI_GAMES: MiniGameDef[] = [
     id: 'card_quiz',
     title: 'Rules & Lore Quiz',
     description:
-      'Five rapid-fire G4 lore and fandom trivia questions on a 12-second countdown timer.',
+      'Endless G4 lore and fandom trivia questions on a 12-second countdown timer. Three strikes and you are out!',
     rewardLabel: 'Up to 20 pts',
-    estTime: '~1 min',
     difficulty: 'Mixed',
     genre: 'Knowledge',
     cover: cabinetQuizImg,
@@ -407,7 +401,7 @@ export const MiniGamesHub: React.FC = () => {
 
                 {/* Meta Strip + Play Button below cabinet */}
                 <div className="mg-cab-meta-strip">
-                  {game.estTime} • {game.difficulty} • {game.genre}
+                  {game.difficulty} • {game.genre}
                 </div>
                 <button
                   type="button"
