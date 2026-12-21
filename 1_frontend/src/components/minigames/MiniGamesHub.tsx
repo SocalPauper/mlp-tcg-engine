@@ -178,9 +178,14 @@ export const MiniGamesHub: React.FC = () => {
         });
 
         if (!res.ok) {
-          setRewardBanner(
-            `Round complete (score: ${result.score})! Rewards endpoint is not live yet.`
-          );
+          let msg = `Round complete (score: ${result.score})! Could not claim reward.`;
+          try {
+            const errBody = await res.json();
+            if (errBody?.message) msg = errBody.message;
+          } catch {
+            // ignore non-JSON error body
+          }
+          setRewardBanner(msg);
           return;
         }
 
