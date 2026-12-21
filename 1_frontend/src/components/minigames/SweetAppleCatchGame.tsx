@@ -4,6 +4,12 @@ import { sweetAppleAudio } from './sweetAppleAudio';
 import ponyCatchSheet from './assets/sweetapplecatch/pony-catch-sheet.webp';
 import orchardBgImg from './assets/sweetapplecatch/background.webp';
 import itemsSheetImg from './assets/sweetapplecatch/items.webp';
+import applejackFront from './assets/sweetapplecatch/applejack-front.webp';
+import rainbowDashFront from './assets/sweetapplecatch/rainbow-dash-front.webp';
+import pinkieFront from './assets/sweetapplecatch/pinkie-front.webp';
+import twilightFront from './assets/sweetapplecatch/twilight-front.webp';
+import fluttershyFront from './assets/sweetapplecatch/fluttershy-front.webp';
+import rarityFront from './assets/sweetapplecatch/rarity-front.webp';
 
 type PonyId =
   | 'applejack'
@@ -27,6 +33,7 @@ interface PonyDef {
   accent: string;
   baseSpeed: number;
   emoji: string;
+  portrait?: string;
 }
 
 const SHEET_COLS = 4;
@@ -46,6 +53,7 @@ const PONIES: PonyDef[] = [
     accent: '#ef4444',
     baseSpeed: 360,
     emoji: '🍎',
+    portrait: applejackFront,
   },
   {
     id: 'rainbow_dash',
@@ -60,6 +68,7 @@ const PONIES: PonyDef[] = [
     accent: '#f43f5e',
     baseSpeed: 460,
     emoji: '⚡',
+    portrait: rainbowDashFront,
   },
   {
     id: 'pinkie_pie',
@@ -74,6 +83,7 @@ const PONIES: PonyDef[] = [
     accent: '#fbbf24',
     baseSpeed: 380,
     emoji: '🎈',
+    portrait: pinkieFront,
   },
   {
     id: 'twilight_sparkle',
@@ -88,6 +98,7 @@ const PONIES: PonyDef[] = [
     accent: '#c084fc',
     baseSpeed: 350,
     emoji: '⭐',
+    portrait: twilightFront,
   },
   {
     id: 'fluttershy',
@@ -102,6 +113,7 @@ const PONIES: PonyDef[] = [
     accent: '#f472b6',
     baseSpeed: 340,
     emoji: '🦋',
+    portrait: fluttershyFront,
   },
   {
     id: 'rarity',
@@ -116,6 +128,7 @@ const PONIES: PonyDef[] = [
     accent: '#fbbf24',
     baseSpeed: 350,
     emoji: '💎',
+    portrait: rarityFront,
   },
   {
     id: 'muffins',
@@ -330,7 +343,6 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
   const frenzyBannerRef = useRef<number>(0);
   const heartCooldownRef = useRef<number>(14);
 
-  // Reachability guard state for consecutive spawns
   const lastSpawnXRef = useRef<number>(CANVAS_W / 2);
   const lastSpawnTimeRef = useRef<number>(0);
 
@@ -634,7 +646,6 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
         ctx.restore();
       }
 
-      // Pony sprite & ground shadow (always behind falling items)
       ctx.fillStyle = 'rgba(15, 23, 42, 0.3)';
       ctx.beginPath();
       ctx.ellipse(px, CANVAS_H - 22, 42, 8, 0, 0, Math.PI * 2);
@@ -669,7 +680,6 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
       }
       ctx.restore();
 
-      // Foreground falling items
       const itemSheet = itemsKeyedRef.current;
       ctx.globalCompositeOperation = 'source-over';
       for (const item of itemsRef.current) {
@@ -877,7 +887,6 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
         const minX = 48;
         const maxX = CANVAS_W - 48;
         const elapsedSinceLast = Math.max(0.15, playTimeRef.current - lastSpawnTimeRef.current);
-        // Reachability budget: allow ~72% of pony speed so consecutive spawns remain fair
         const maxReachDelta = Math.min(CANVAS_W - 96, selectedPony.baseSpeed * elapsedSinceLast * 0.72);
         const rawX = minX + Math.random() * (maxX - minX);
         const xPos = Math.max(
@@ -1131,12 +1140,13 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
       {phase === 'select' && (
         <div
           style={{
-            background: 'rgba(15, 23, 42, 0.92)',
-            borderRadius: '16px',
+            background: 'linear-gradient(180deg, rgba(24, 16, 42, 0.88) 0%, rgba(15, 23, 42, 0.94) 100%)',
+            backdropFilter: 'blur(8px)',
+            borderRadius: '18px',
             padding: '1.25rem',
-            color: '#fff',
-            border: '2px solid #fbbf24',
-            boxShadow: '0 8px 24px rgba(0,0,0,0.5)',
+            color: '#f8fafc',
+            border: '1.5px solid rgba(251, 191, 36, 0.65)',
+            boxShadow: '0 14px 34px rgba(0, 0, 0, 0.55)',
           }}
         >
           <h2 style={{ margin: '0 0 0.35rem', fontSize: '1.45rem', color: '#fde047' }}>
@@ -1150,8 +1160,8 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
             style={{
               display: 'grid',
               gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
-              gap: '0.6rem',
-              maxHeight: '340px',
+              gap: '0.65rem',
+              maxHeight: '360px',
               overflowY: 'auto',
               paddingRight: '4px',
             }}
@@ -1164,11 +1174,11 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
                 style={{
                   display: 'flex',
                   alignItems: 'center',
-                  gap: '0.7rem',
-                  background: 'rgba(255, 255, 255, 0.08)',
+                  gap: '0.75rem',
+                  background: 'rgba(15, 23, 42, 0.72)',
                   border: `1.5px solid ${p.color}`,
-                  borderRadius: '10px',
-                  padding: '0.6rem',
+                  borderRadius: '12px',
+                  padding: '0.6rem 0.7rem',
                   cursor: 'pointer',
                   textAlign: 'left',
                   color: '#fff',
@@ -1176,34 +1186,49 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
               >
                 <div
                   style={{
-                    width: '40px',
-                    height: '40px',
-                    borderRadius: '50%',
-                    background: p.color,
+                    width: '52px',
+                    height: '52px',
+                    borderRadius: '10px',
+                    background: `radial-gradient(circle at 30% 25%, ${p.color}55, rgba(15, 23, 42, 0.9))`,
+                    border: `1px solid ${p.color}88`,
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    fontSize: '1.3rem',
+                    overflow: 'hidden',
                     flexShrink: 0,
                   }}
                 >
-                  {p.emoji}
+                  {p.portrait ? (
+                    <img
+                      src={p.portrait}
+                      alt={p.name}
+                      style={{
+                        width: '100%',
+                        height: '100%',
+                        objectFit: 'cover',
+                        objectPosition: 'center 18%',
+                      }}
+                    />
+                  ) : (
+                    <span style={{ fontSize: '1.5rem' }}>{p.emoji}</span>
+                  )}
                 </div>
-                <div style={{ flex: 1 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <strong style={{ fontSize: '0.9rem', color: p.color }}>{p.name}</strong>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.4rem' }}>
+                    <strong style={{ fontSize: '0.92rem', color: p.color }}>{p.name}</strong>
                     <span
                       style={{
                         fontSize: '0.68rem',
-                        background: 'rgba(255,255,255,0.15)',
-                        padding: '1px 5px',
-                        borderRadius: '4px',
+                        background: 'rgba(255,255,255,0.14)',
+                        padding: '2px 6px',
+                        borderRadius: '999px',
+                        whiteSpace: 'nowrap',
                       }}
                     >
                       {p.perkTitle}
                     </span>
                   </div>
-                  <div style={{ fontSize: '0.72rem', color: '#e2e8f0', marginTop: '2px' }}>
+                  <div style={{ fontSize: '0.73rem', color: '#e2e8f0', marginTop: '3px', lineHeight: 1.3 }}>
                     {p.perkDesc}
                   </div>
                 </div>
@@ -1211,14 +1236,24 @@ export const SweetAppleCatchGame: React.FC<MiniGameProps> = ({
             ))}
           </div>
 
-          <button
-            type="button"
-            className="mg-btn mg-btn-secondary"
-            onClick={onBack}
-            style={{ marginTop: '1rem', width: '100%' }}
-          >
-            ← Back to Arcade
-          </button>
+          <div style={{ display: 'flex', justifyContent: 'center', marginTop: '1rem' }}>
+            <button
+              type="button"
+              onClick={onBack}
+              style={{
+                background: 'rgba(255, 255, 255, 0.08)',
+                color: '#f8fafc',
+                border: '1px solid rgba(253, 224, 71, 0.55)',
+                borderRadius: '10px',
+                padding: '0.55rem 1.25rem',
+                fontWeight: 700,
+                fontSize: '0.88rem',
+                cursor: 'pointer',
+              }}
+            >
+              ← Back to Arcade
+            </button>
+          </div>
         </div>
       )}
 
