@@ -1346,7 +1346,7 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
         ctx.fillRect(Math.round(px - 16), Math.round(py - 20), 32, 40);
       }
 
-      // Touhou-style tiny glowing core hitbox (always subtly visible during boss fights or Shift focus)
+      // Touhou-style tiny glowing core hitbox (visible during boss fights or Shift focus)
       if (boss.active || focusingRef.current) {
         ctx.save();
         ctx.fillStyle = focusingRef.current ? '#ffffff' : 'rgba(255,255,255,0.85)';
@@ -1754,7 +1754,7 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
 
       if (invulnRef.current > 0) invulnRef.current = Math.max(0, invulnRef.current - dt);
 
-      // Phase-Based & Bullet-Hell Boss Attacks
+      // Phase-Based & Escalated Bullet-Hell Boss Attacks
       if (boss.active && boss.id) {
         const moveRate =
           boss.id === 'tirek'
@@ -1794,70 +1794,78 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
             }
           } else if (boss.id === 'discord') {
             if (step % 3 === 0) {
-              boss.attackTimer = 1.2;
-              spawnBullet(boss.x, 120, -105, 185, 10);
-              spawnBullet(boss.x, 120, 105, 185, 10);
+              // Wider 4-orb chaos ricochet fan
+              boss.attackTimer = 0.95;
+              [-130, -55, 55, 130].forEach((vx) => spawnBullet(boss.x, 120, vx, 200, 9));
             } else {
-              boss.attackTimer = 1.1;
-              spawnBullet(boss.x, 120, Math.random() < 0.5 ? -90 : 90, 200, 10);
+              boss.attackTimer = 0.82;
+              spawnBullet(boss.x, 120, Math.random() < 0.5 ? -115 : 115, 225, 10);
+              spawnBullet(boss.x, 120, 0, 235, 9);
             }
           } else if (boss.id === 'nightmare') {
             if (step % 2 === 0) {
-              boss.attackTimer = 1.45;
-              const count = 9;
+              // Tighter 12-orb Lunar Ring Burst
+              boss.attackTimer = 1.15;
+              const count = 12;
               for (let i = 0; i < count; i++) {
                 const ang = (i / count) * Math.PI * 2 + boss.spiralAngle;
-                if (Math.sin(ang) < -0.3) continue;
-                spawnBullet(boss.x, 112, Math.cos(ang) * 115, Math.sin(ang) * 115 + 105, 8);
+                if (Math.sin(ang) < -0.25) continue;
+                spawnBullet(boss.x, 112, Math.cos(ang) * 130, Math.sin(ang) * 130 + 115, 8);
               }
-              boss.spiralAngle += 0.35;
+              boss.spiralAngle += 0.28;
             } else {
-              boss.attackTimer = 0.9;
-              const dx = playerXRef.current - boss.x;
-              const dy = playerYRef.current - 112;
-              const len = Math.max(1, Math.hypot(dx, dy));
-              spawnBullet(boss.x, 112, (dx / len) * 215, (dy / len) * 215, 9);
+              // 3-way aimed star darts
+              boss.attackTimer = 0.72;
+              const baseAng = Math.atan2(playerYRef.current - 112, playerXRef.current - boss.x);
+              [-0.22, 0, 0.22].forEach((off) => {
+                const a = baseAng + off;
+                spawnBullet(boss.x, 112, Math.cos(a) * 235, Math.sin(a) * 235, 8);
+              });
             }
           } else if (boss.id === 'chrysalis') {
             if (step % 4 === 3) {
-              boss.attackTimer = 1.3;
-              const dropX = 56 + Math.random() * (CANVAS_W - 112);
-              entitiesRef.current.push({
-                id: nextIdRef.current++,
-                x: dropX,
-                baseX: dropX,
-                y: 112,
-                kind: 'changeling',
-                phase: Math.random() * Math.PI,
-                shifted: false,
-                telegraph: 0,
+              // Pair of diving Changelings
+              boss.attackTimer = 1.05;
+              [90, CANVAS_W - 90].forEach((dropX) => {
+                entitiesRef.current.push({
+                  id: nextIdRef.current++,
+                  x: dropX + (Math.random() - 0.5) * 30,
+                  baseX: dropX,
+                  y: 112,
+                  kind: 'changeling',
+                  phase: Math.random() * Math.PI,
+                  shifted: false,
+                  telegraph: 0,
+                });
               });
             } else {
-              boss.attackTimer = 0.58;
-              for (let k = 0; k < 2; k++) {
-                const ang = boss.spiralAngle + k * Math.PI * 0.65;
-                spawnBullet(boss.x, 112, Math.sin(ang) * 115, 165 + Math.cos(ang) * 35, 8);
+              // Triple-helix Hive Spiral Stream
+              boss.attackTimer = 0.44;
+              for (let k = 0; k < 3; k++) {
+                const ang = boss.spiralAngle + (k * Math.PI * 2) / 3;
+                spawnBullet(boss.x, 112, Math.sin(ang) * 135, 180 + Math.cos(ang) * 40, 8);
               }
-              boss.spiralAngle += 0.55;
+              boss.spiralAngle += 0.5;
             }
           } else {
+            // King Sombra: Faster Shadow Curtains + Enraged Cross-Bursts
             const enraged = boss.hp <= boss.maxHp / 2;
             if (step % 3 === 0) {
-              boss.attackTimer = enraged ? 1.1 : 1.35;
-              const gapIdx = Math.floor(Math.random() * 6);
-              for (let i = 0; i < 6; i++) {
+              boss.attackTimer = enraged ? 0.85 : 1.1;
+              const gapIdx = Math.floor(Math.random() * 7);
+              for (let i = 0; i < 7; i++) {
                 if (i === gapIdx) continue;
-                spawnBullet(34 + i * 58, 115, 0, enraged ? 205 : 175, 9);
+                spawnBullet(26 + i * 51, 115, 0, enraged ? 225 : 195, 8.5);
               }
             } else {
-              boss.attackTimer = enraged ? 0.85 : 1.15;
-              const petals = enraged ? 10 : 8;
+              boss.attackTimer = enraged ? 0.65 : 0.9;
+              const petals = enraged ? 13 : 10;
               for (let i = 0; i < petals; i++) {
                 const ang = (i / petals) * Math.PI * 2 + boss.spiralAngle;
-                if (Math.sin(ang) < -0.2) continue;
-                spawnBullet(boss.x, 112, Math.cos(ang) * 120, Math.sin(ang) * 115 + 110, 8);
+                if (Math.sin(ang) < -0.15) continue;
+                spawnBullet(boss.x, 112, Math.cos(ang) * 135, Math.sin(ang) * 130 + 120, 8);
               }
-              boss.spiralAngle += 0.42;
+              boss.spiralAngle += 0.38;
             }
           }
 
@@ -1877,23 +1885,29 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
         }
       }
 
-      // 5-Column Normal Wave Spawning with organic X scatter
+      // 5-Column Normal Wave Spawning (denser waves for free 2D flight)
       if (!boss.active && stageTransitionTimerRef.current <= 0) {
         spawnTimerRef.current -= dt;
         if (spawnTimerRef.current <= 0) {
           const cols = [...SPAWN_COLUMNS].sort(() => Math.random() - 0.5);
-          const count = Math.random() < (currentZone.stageNum >= 4 ? 0.65 : 0.48) ? 2 : 1;
+          const stage = currentZone.stageNum;
+          const count =
+            stage >= 5
+              ? Math.random() < 0.45 ? 4 : 3
+              : stage >= 3
+              ? Math.random() < 0.55 ? 3 : 2
+              : Math.random() < 0.7 ? 2 : 1;
 
           for (let i = 0; i < count; i++) {
-            const sx = cols[i] + (Math.random() - 0.5) * 20;
+            const sx = cols[i] + (Math.random() - 0.5) * 22;
             const roll = Math.random();
             let kind: EntityKind = 'cutie_mark';
 
             if (
               i === 0 &&
-              currentZone.stageNum >= 2 &&
+              stage >= 2 &&
               livesRef.current < maxLivesRef.current &&
-              Math.random() < 0.09
+              Math.random() < 0.1
             ) {
               kind = 'heart';
             } else if (currentZone.id === 'cloudsdale') {
@@ -1932,15 +1946,15 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
               id: nextIdRef.current++,
               x: sx,
               baseX: sx,
-              y: -36 - i * 32,
+              y: -36 - i * 28,
               kind,
               phase: Math.random() * Math.PI * 2,
               shifted: false,
               telegraph: 0,
             });
           }
-          const minGap = Math.max(0.56, 0.9 - (baseSpeed - 165) / 520);
-          spawnTimerRef.current = boosting ? minGap * 0.78 : minGap;
+          const minGap = Math.max(0.42, 0.72 - (baseSpeed - 165) / 500);
+          spawnTimerRef.current = boosting ? minGap * 0.75 : minGap;
         }
       }
 
