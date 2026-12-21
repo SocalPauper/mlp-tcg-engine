@@ -16,6 +16,7 @@ const GAME_MAX_POINTS: Record<string, number> = {
   silhouette_guess: 20,
   card_quiz: 20,
   cloudsdale_dash: 20,
+  sweet_apple_catch: 25,
 };
 
 async function getDailyEarned(userId: string): Promise<number> {
