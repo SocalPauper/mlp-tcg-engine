@@ -231,35 +231,39 @@ const TRACKS: Record<Exclude<MusicMood, 'none'>, TrackDef> = {
     ],
   },
 
-  // SONIC RAINBOOM: Super Mario Starman–inspired frantic invincible theme!
+// SONIC RAINBOOM: Fast, heroic MLP-inspired power-up riff (D Major -> G -> A -> D)
   rainboom: {
-    tempoMs: 76,
-    leadType: 'square',
-    leadCutoff: 3400,
-    arpGain: 0.015,
+    tempoMs: 82,
+    leadType: 'sawtooth',
+    leadCutoff: 3100,
+    arpGain: 0.014,
     lead: [
-      'C6', 'C6', 'C6', null, 'C6', null, 'G5', 'C6', 'C6', 'C6', null, 'C6', null, 'G5', 'C6', null,
-      'B5', 'B5', 'B5', null, 'B5', null, 'F5', 'B5', 'B5', 'B5', null, 'B5', null, 'F5', 'B5', null,
-      'C6', 'C6', 'C6', null, 'D6', null, 'E6', 'F6', 'G6', null, 'E6', 'C6', 'G5', 'E5', 'C5', null,
-      'D6', 'D6', 'D6', null, 'E6', null, 'F6', 'D6', 'G5', 'A5', 'B5', 'C6', 'D6', 'E6', 'F6', 'G6',
+      // Phrase 1: Rising heroic fanfare hook
+      'A5', 'D6', 'A5', 'Fs5', 'D5', null, 'E5', 'Fs5', 'G5', 'A5', 'B5', 'A5', 'G5', 'Fs5', 'E5', null,
+      // Phrase 2: Bouncy triumphant climb
+      'A5', 'B5', 'Cs6', 'D6', 'Cs6', 'B5', 'A5', null, 'B5', 'G5', 'D6', 'B5', 'A5', null, null, null,
+      // Phrase 3: Octave-soaring chorus lift
+      'D6', null, 'A5', 'Fs5', 'D5', null, 'A5', 'D6', 'E6', 'D6', 'Cs6', 'B5', 'A5', null, 'Fs5', 'A5',
+      // Phrase 4: Snappy turnaround back to the top
+      'B5', 'G5', 'D6', 'B5', 'Cs6', 'A5', 'E6', 'Cs6', 'D6', null, 'A5', 'Fs5', 'D5', null, 'A5', null,
     ],
     arp: [
-      'C5', 'E5', 'G5', 'C6', 'C5', 'E5', 'G5', 'C6', 'C5', 'E5', 'G5', 'C6', 'C5', 'E5', 'G5', 'C6',
-      'D5', 'F5', 'G5', 'B5', 'D5', 'F5', 'G5', 'B5', 'D5', 'F5', 'G5', 'B5', 'D5', 'F5', 'G5', 'B5',
-      'C5', 'E5', 'G5', 'C6', 'D5', 'F5', 'A5', 'D6', 'E5', 'G5', 'C6', 'E6', 'C5', 'E5', 'G5', 'C6',
-      'D5', 'F5', 'A5', 'D6', 'D5', 'F5', 'A5', 'D6', 'G4', 'B4', 'D5', 'G5', 'B4', 'D5', 'G5', 'B5',
+      'D5', 'Fs5', 'A5', 'D6', 'D5', 'Fs5', 'A5', 'D6', 'G4', 'B4', 'D5', 'G5', 'A4', 'Cs5', 'E5', 'A5',
+      'D5', 'Fs5', 'A5', 'D6', 'D5', 'Fs5', 'A5', 'D6', 'G4', 'B4', 'D5', 'G5', 'D5', 'Fs5', 'A5', 'D6',
+      'D5', 'Fs5', 'A5', 'D6', 'D5', 'Fs5', 'A5', 'D6', 'A4', 'Cs5', 'E5', 'A5', 'A4', 'Cs5', 'E5', 'A5',
+      'G4', 'B4', 'D5', 'G5', 'A4', 'Cs5', 'E5', 'A5', 'D5', 'Fs5', 'A5', 'D6', 'A5', 'Fs5', 'D5', null,
     ],
     bass: [
-      'C3', 'C4', 'C3', 'C4', 'C3', 'C4', 'G3', 'C4', 'C3', 'C4', 'C3', 'C4', 'G3', 'C4', 'C3', 'C4',
-      'B2', 'B3', 'B2', 'B3', 'B2', 'B3', 'F3', 'B3', 'B2', 'B3', 'B2', 'B3', 'G3', 'B3', 'B2', 'B3',
-      'C3', 'C4', 'C3', 'C4', 'D3', 'D4', 'D3', 'D4', 'E3', 'E4', 'E3', 'E4', 'C3', 'C4', 'G3', 'C4',
-      'D3', 'D4', 'D3', 'D4', 'D3', 'D4', 'D3', 'D4', 'G2', 'G3', 'A2', 'A3', 'B2', 'B3', 'G2', 'G3',
+      'D3', 'D3', 'D4', 'D3', 'D3', 'D3', 'D4', 'D3', 'G2', 'G3', 'G2', 'G3', 'A2', 'A3', 'A2', 'A3',
+      'D3', 'D3', 'D4', 'D3', 'Fs2', 'Fs3', 'Fs2', 'Fs3', 'G2', 'G3', 'G2', 'G3', 'D3', 'D3', 'A2', 'Cs3',
+      'D3', 'D3', 'D4', 'D3', 'D3', 'D3', 'D4', 'D3', 'A2', 'A3', 'A2', 'A3', 'A2', 'A3', 'Cs3', 'E3',
+      'G2', 'G3', 'G2', 'G3', 'A2', 'A3', 'A2', 'A3', 'D3', null, 'A2', 'Fs2', 'D2', null, 'A2', null,
     ],
     drums: [
       'C', 'H', 'B', 'H', 'X', 'H', 'B', 'H', 'B', 'H', 'B', 'H', 'X', 'H', 'B', 'S',
       'B', 'H', 'B', 'H', 'X', 'H', 'B', 'H', 'B', 'H', 'B', 'H', 'X', 'S', 'B', 'S',
       'C', 'H', 'B', 'H', 'X', 'H', 'B', 'H', 'B', 'H', 'B', 'H', 'X', 'H', 'B', 'S',
-      'B', 'K', 'B', 'K', 'X', 'S', 'X', 'S', 'B', 'K', 'X', 'S', 'C', 'K', 'S', 'S',
+      'B', 'K', 'B', 'K', 'X', 'S', 'X', 'S', 'C', 'K', 'X', 'S', 'B', null, 'S', 'S',
     ],
   },
 
