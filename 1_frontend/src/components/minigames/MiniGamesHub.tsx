@@ -5,6 +5,7 @@ import { MemoryMatchGame } from './MemoryMatchGame';
 import { SilhouetteGuessGame } from './SilhouetteGuessGame';
 import { CardQuizGame } from './CardQuizGame';
 import { CloudsdaleDashGame } from './CloudsdaleDashGame';
+import { SweetAppleCatchGame } from './SweetAppleCatchGame';
 import { MiniGameCard, MiniGameId, MiniGameResult } from './types';
 import './MiniGames.css';
 
@@ -13,6 +14,7 @@ import cabinetMemoryImg from './assets/cabinet-memory.webp';
 import cabinetSilhouetteImg from './assets/cabinet-silhouette.webp';
 import cabinetQuizImg from './assets/cabinet-quiz.webp';
 import cabinetCloudsdaleImg from './assets/cabinet-cloudsdale.webp';
+import cabinetAppleHarvestImg from './assets/cabinet-sweet-apple-catch.webp';
 
 interface MiniGameDef {
   id: MiniGameId;
@@ -20,13 +22,40 @@ interface MiniGameDef {
   description: string;
   rewardLabel: string;
   estTime: string;
-  difficulty: 'Easy' | 'Medium' | 'Mixed';
+  difficulty: 'Easy' | 'Medium' | 'Hard' | 'Mixed';
+  genre: string;
   cover: string;
   accent: string;
   cabinetClass: string;
 }
 
 const MINI_GAMES: MiniGameDef[] = [
+  {
+    id: 'sweet_apple_catch',
+    title: 'Sweet Apple Harvest',
+    description:
+      'Catch falling apples & muffins with the Mane 6 + Muffins! 7 playable ponies with unique perks.',
+    rewardLabel: 'Up to 25 pts',
+    estTime: '~2 min',
+    difficulty: 'Medium',
+    genre: 'Agility',
+    cover: cabinetAppleHarvestImg,
+    accent: '#f59e0b',
+    cabinetClass: 'mg-cab-apple',
+  },
+  {
+    id: 'cloudsdale_dash',
+    title: 'Cloudsdale Dash',
+    description:
+      '6-stage sky campaign! Gather Cutie Marks for Sonic Rainbooms, rescue the Mane 6, and battle bosses.',
+    rewardLabel: 'Up to 30 pts',
+    estTime: '~2 min',
+    difficulty: 'Hard',
+    genre: 'Flight',
+    cover: cabinetCloudsdaleImg,
+    accent: '#38bdf8',
+    cabinetClass: 'mg-cab-cyan',
+  },
   {
     id: 'memory_match',
     title: 'Cutie Mark Match',
@@ -35,6 +64,7 @@ const MINI_GAMES: MiniGameDef[] = [
     rewardLabel: 'Up to 15 pts',
     estTime: '~2 min',
     difficulty: 'Easy',
+    genre: 'Memory',
     cover: cabinetMemoryImg,
     accent: '#a855f7',
     cabinetClass: 'mg-cab-purple',
@@ -43,10 +73,11 @@ const MINI_GAMES: MiniGameDef[] = [
     id: 'silhouette_guess',
     title: "Who's That Pony?",
     description:
-      'Identify a Mane Character or Friend from a zoomed, blurred art clue before the reveal. Build a streak to boost your score.',
+      'Identify a Mane Character or Friend from a zoomed, blurred art clue before the reveal.',
     rewardLabel: 'Up to 20 pts',
     estTime: '~1 min',
     difficulty: 'Medium',
+    genre: 'Trivia',
     cover: cabinetSilhouetteImg,
     accent: '#ec4899',
     cabinetClass: 'mg-cab-magenta',
@@ -59,21 +90,10 @@ const MINI_GAMES: MiniGameDef[] = [
     rewardLabel: 'Up to 20 pts',
     estTime: '~1 min',
     difficulty: 'Mixed',
+    genre: 'Knowledge',
     cover: cabinetQuizImg,
-    accent: '#f59e0b',
+    accent: '#fbbf24',
     cabinetClass: 'mg-cab-gold',
-  },
-  {
-    id: 'cloudsdale_dash',
-    title: 'Cloudsdale Dash',
-    description:
-      '6-stage sky campaign! Gather Cutie Marks for Sonic Rainbooms, rescue the Mane 6 for perks, and battle bosses.',
-    rewardLabel: 'Up to 30 pts',
-    estTime: '~3 min',
-    difficulty: 'Medium',
-    cover: cabinetCloudsdaleImg,
-    accent: '#38bdf8',
-    cabinetClass: 'mg-cab-cyan',
   },
 ];
 
@@ -200,13 +220,14 @@ export const MiniGamesHub: React.FC = () => {
   return (
     <section className="mg-hub" aria-label="Equestria Clash Mini-Games Arcade">
       <header className="mg-header">
+        <div className="mg-dj-wrap" aria-hidden="true">
+          <img src={djPon3Img} alt="" className="mg-dj-mascot" />
+        </div>
+
         <div className="mg-header-content">
           <span className="mg-eyebrow">Equestria Clash • Vinyl Scratch Room</span>
           <h1 className="mg-neon-title">DJ Pon-3 Arcade</h1>
-          <p>
-            Pick a cabinet, drop a coin, and earn Pony Points while waiting in
-            queue.
-          </p>
+          <p>Select a cabinet to insert coin • Earn Pony Points!</p>
           <div className="mg-eq-bars" aria-hidden="true">
             <span />
             <span />
@@ -216,14 +237,6 @@ export const MiniGamesHub: React.FC = () => {
             <span />
             <span />
           </div>
-        </div>
-
-        <div className="mg-dj-wrap" aria-hidden="true">
-          <img
-            src={djPon3Img}
-            alt=""
-            className="mg-dj-mascot"
-          />
         </div>
 
         <div className="mg-points-panel" aria-live="polite">
@@ -273,84 +286,94 @@ export const MiniGamesHub: React.FC = () => {
       )}
 
       {!selectedDef ? (
-        <div className="mg-cabinet-grid">
+        <div className="mg-cabinet-row">
           {MINI_GAMES.map((game) => {
             const isLoadingThis =
               loadingCards &&
               game.id !== 'card_quiz' &&
-              game.id !== 'cloudsdale_dash';
+              game.id !== 'cloudsdale_dash' &&
+              game.id !== 'sweet_apple_catch';
 
             return (
-              <article
+              <div
                 key={game.id}
-                className={`mg-cabinet ${game.cabinetClass}`}
+                className={`mg-cab-slot ${game.cabinetClass}`}
                 style={{ '--cab-accent': game.accent } as React.CSSProperties}
               >
-                {/* Top Glowing Marquee */}
-                <div className="mg-cab-marquee">
-                  <span className="mg-cab-marquee-title">{game.title}</span>
-                  <span className="mg-cab-badge">{game.rewardLabel}</span>
-                </div>
+                {/* Floating Reward Pill above cabinet */}
+                <span className="mg-cab-pill">{game.rewardLabel}</span>
 
-                {/* Recessed CRT Screen Bezel */}
-                <div className="mg-cab-bezel">
-                  <div className="mg-cab-screen">
-                    <img
-                      src={game.cover}
-                      alt={game.title}
-                      className="mg-cab-screen-art"
-                    />
-                    <div className="mg-cab-scanlines" aria-hidden="true" />
-                    <div className="mg-cab-glare" aria-hidden="true" />
+                {/* Upright Standing Arcade Cabinet */}
+                <article className="mg-cab-unit">
+                  {/* Illuminated Marquee */}
+                  <div className="mg-cab-marquee">
+                    <span className="mg-cab-marquee-title">{game.title}</span>
                   </div>
-                </div>
 
-                {/* Info Plate */}
-                <div className="mg-cab-info">
-                  <p>{game.description}</p>
-                  <div className="mg-cab-meta">
-                    <span>{game.estTime}</span>
-                    <span>{game.difficulty}</span>
+                  {/* Speaker Grilles */}
+                  <div className="mg-cab-speakers" aria-hidden="true">
+                    <span />
+                    <span />
                   </div>
-                </div>
 
-                {/* Tilted Control Deck */}
-                <div className="mg-cab-deck">
-                  <div className="mg-cab-controls" aria-hidden="true">
+                  {/* Recessed CRT Screen */}
+                  <div className="mg-cab-bezel">
+                    <div className="mg-cab-screen">
+                      <img
+                        src={game.cover}
+                        alt={game.title}
+                        className="mg-cab-screen-art"
+                      />
+                      <div className="mg-cab-scanlines" aria-hidden="true" />
+                      <div className="mg-cab-glare" aria-hidden="true" />
+                    </div>
+                  </div>
+
+                  {/* 3D-Style Control Deck */}
+                  <div className="mg-cab-deck" aria-hidden="true">
                     <div className="mg-joystick">
-                      <span className="mg-joy-shaft" />
                       <span className="mg-joy-ball" />
+                      <span className="mg-joy-shaft" />
                     </div>
                     <div className="mg-arc-btns">
                       <span className="mg-arc-btn" />
                       <span className="mg-arc-btn" />
+                      <span className="mg-arc-btn" />
+                      <span className="mg-arc-btn" />
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    className="mg-cab-play-btn"
-                    disabled={isLoadingThis}
-                    onClick={() => {
-                      setRewardBanner(null);
-                      setActiveGame(game.id);
-                    }}
-                  >
-                    {isLoadingThis ? 'LOADING...' : 'PLAY NOW'}
-                  </button>
-                </div>
 
-                {/* Coin Slot Footer */}
-                <div className="mg-cab-footer" aria-hidden="true">
-                  <span className="mg-coin-slot">
-                    <span className="mg-coin-led" />
-                    25¢
-                  </span>
-                  <span className="mg-coin-slot">
-                    <span className="mg-coin-led" />
-                    1P
-                  </span>
+                  {/* Lower Cabinet Body with Coin Door */}
+                  <div className="mg-cab-body" aria-hidden="true">
+                    <div className="mg-coin-door">
+                      <div className="mg-coin-slots">
+                        <span className="mg-coin-slot-led" />
+                        <span className="mg-coin-slot-led" />
+                      </div>
+                      <div className="mg-coin-returns">
+                        <span />
+                        <span />
+                      </div>
+                    </div>
+                  </div>
+                </article>
+
+                {/* Meta Strip + Play Button below cabinet */}
+                <div className="mg-cab-meta-strip">
+                  {game.estTime} • {game.difficulty} • {game.genre}
                 </div>
-              </article>
+                <button
+                  type="button"
+                  className="mg-cab-play-btn"
+                  disabled={isLoadingThis}
+                  onClick={() => {
+                    setRewardBanner(null);
+                    setActiveGame(game.id);
+                  }}
+                >
+                  {isLoadingThis ? 'LOADING...' : 'PLAY NOW'}
+                </button>
+              </div>
             );
           })}
         </div>
@@ -390,6 +413,13 @@ export const MiniGamesHub: React.FC = () => {
           )}
           {activeGame === 'cloudsdale_dash' && (
             <CloudsdaleDashGame
+              cards={cards}
+              onComplete={handleGameComplete}
+              onBack={handleBack}
+            />
+          )}
+          {activeGame === 'sweet_apple_catch' && (
+            <SweetAppleCatchGame
               cards={cards}
               onComplete={handleGameComplete}
               onBack={handleBack}
