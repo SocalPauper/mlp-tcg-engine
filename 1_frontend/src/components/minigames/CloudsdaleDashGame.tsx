@@ -1376,11 +1376,17 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
       const dist = distanceRef.current;
       const currentZone = getZoneForDistance(dist);
 
-// Dynamic soundtrack switching: Rainboom (Star) > Boss > Unique Stage Theme
+// Dynamic soundtrack switching: Rainboom > Tiered Boss > Unique Stage Theme
       if (boosting) {
         gameAudio.setMusicMood('rainboom');
       } else if (boss.active) {
-        gameAudio.setMusicMood('boss');
+        if (currentZone.stageNum >= 5) {
+          gameAudio.setMusicMood('boss_final');
+        } else if (currentZone.stageNum >= 3) {
+          gameAudio.setMusicMood('boss_chaos');
+        } else {
+          gameAudio.setMusicMood('boss_early');
+        }
       } else {
         gameAudio.setMusicMood(currentZone.id);
       }

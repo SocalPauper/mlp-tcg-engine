@@ -10,7 +10,9 @@ export type MusicMood =
   | 'canterlot'
   | 'crystal_empire'
   | 'rainboom'
-  | 'boss'
+  | 'boss_early'
+  | 'boss_chaos'
+  | 'boss_final'
   | 'none';
 
 const NOTE: Record<string, number> = {
@@ -267,12 +269,12 @@ const TRACKS: Record<Exclude<MusicMood, 'none'>, TrackDef> = {
     ],
   },
 
-  // Boss Battle: Relentless double-kick E Minor battle theme
-  boss: {
-    tempoMs: 92,
+// Stages 1–2 Bosses (Bugbear, Tirek): Scrappy E Minor action battle
+  boss_early: {
+    tempoMs: 94,
     leadType: 'sawtooth',
-    leadCutoff: 2700,
-    arpGain: 0.012,
+    leadCutoff: 2550,
+    arpGain: 0.011,
     lead: [
       'E5', 'E5', null, 'F5', 'E5', null, 'D5', 'C5', 'B4', 'C5', 'D5', 'E5', 'Fs5', null, 'E5', null,
       'G5', 'G5', null, 'A5', 'G5', null, 'Fs5', 'E5', 'D5', null, 'E5', 'Fs5', 'G5', null, null, null,
@@ -293,6 +295,72 @@ const TRACKS: Record<Exclude<MusicMood, 'none'>, TrackDef> = {
     ],
     drums: [
       'C', 'K', 'B', 'H', 'X', 'H', 'B', 'K', 'B', 'H', 'K', 'H', 'X', 'H', 'K', 'S',
+      'B', 'K', 'B', 'H', 'X', 'H', 'B', 'K', 'B', 'K', 'S', 'S', 'X', 'S', 'X', 'S',
+      'C', 'K', 'B', 'H', 'X', 'H', 'B', 'K', 'B', 'K', 'B', 'H', 'X', 'H', 'K', 'S',
+      'B', 'K', 'B', 'K', 'X', 'S', 'X', 'S', 'C', 'K', 'X', 'X', 'B', null, 'X', null,
+    ],
+  },
+
+  // Stages 3–4 Bosses (Discord, Nightmare Moon): Ominous A Harmonic Minor tension
+  boss_chaos: {
+    tempoMs: 98,
+    leadType: 'sawtooth',
+    leadCutoff: 1950,
+    arpGain: 0.013,
+    lead: [
+      'A4', null, 'Gs4', 'A4', 'C5', null, 'Eb5', null, 'D5', 'C5', 'B4', null, 'Gs4', null, null, null,
+      'E5', null, 'F5', 'E5', 'D5', 'C5', 'B4', 'Gs4', 'A4', null, 'E5', 'Gs5', 'A5', null, null, null,
+      'C5', null, 'B4', 'C5', 'F5', null, 'E5', null, 'D5', 'C5', 'B4', 'Gs4', 'E4', null, null, null,
+      'A5', 'Gs5', 'F5', 'E5', 'D5', 'C5', 'B4', 'Gs4', 'A4', null, 'E4', 'A4', 'E5', null, null, null,
+    ],
+    arp: [
+      'A3', 'C4', 'E4', 'A4', 'Gs3', 'B3', 'D4', 'E4', 'A3', 'C4', 'Eb4', 'A4', 'E3', 'Gs3', 'B3', 'E4',
+      'F3', 'A3', 'C4', 'F4', 'D3', 'F3', 'A3', 'D4', 'E3', 'Gs3', 'B3', 'E4', 'E3', 'Gs3', 'B3', 'E4',
+      'A3', 'C4', 'E4', 'A4', 'F3', 'A3', 'C4', 'F4', 'D3', 'F3', 'A3', 'D4', 'E3', 'Gs3', 'B3', 'E4',
+      'F3', 'A3', 'C4', 'F4', 'E3', 'Gs3', 'B3', 'E4', 'A3', 'C4', 'E4', 'A4', 'E4', 'C4', 'A3', null,
+    ],
+    bass: [
+      'A2', 'A2', 'E2', 'A2', 'Gs2', 'Gs2', 'E2', 'Gs2', 'A2', 'A2', 'Eb3', 'A2', 'E2', 'E2', 'Gs2', 'B2',
+      'F2', 'F2', 'C3', 'F2', 'D2', 'D2', 'A2', 'D2', 'E2', 'E2', 'B2', 'E2', 'E2', 'Gs2', 'B2', 'E3',
+      'A2', 'A2', 'E2', 'A2', 'F2', 'F2', 'C3', 'F2', 'D2', 'D2', 'A2', 'D2', 'E2', 'E2', 'B2', 'E2',
+      'F2', 'F2', 'C3', 'F2', 'E2', 'E2', 'Gs2', 'B2', 'A2', null, 'E2', 'C2', 'A2', null, null, null,
+    ],
+    drums: [
+      'C', 'H', 'B', 'H', 'X', 'H', 'K', 'H', 'B', 'H', 'B', 'K', 'X', 'H', 'S', 'S',
+      'B', 'H', 'B', 'H', 'X', 'H', 'K', 'H', 'B', 'K', 'X', 'H', 'S', 'S', 'X', 'S',
+      'C', 'H', 'B', 'H', 'X', 'H', 'K', 'H', 'B', 'H', 'B', 'K', 'X', 'H', 'S', 'S',
+      'B', 'K', 'B', 'K', 'X', 'S', 'X', 'S', 'C', null, 'S', 'S', 'K', null, 'X', null,
+    ],
+  },
+
+  // Stages 5–6 Bosses (Chrysalis, King Sombra): Castlevania-style gothic organ finale (D Harmonic Minor)
+  boss_final: {
+    tempoMs: 90,
+    leadType: 'sawtooth',
+    leadCutoff: 2900,
+    arpGain: 0.015,
+    lead: [
+      // Neoclassical descending gothic hook
+      'D5', null, 'F5', 'A5', 'Bb5', 'A5', 'Gs5', 'A5', 'D6', null, 'Cs6', 'D6', 'A5', null, 'F5', 'D5',
+      'G5', null, 'Bb5', 'D6', 'Cs6', 'Bb5', 'A5', 'G5', 'A5', null, 'E5', 'Cs5', 'A4', null, null, null,
+      // Dramatic organ climb
+      'D5', 'E5', 'F5', 'G5', 'A5', 'Bb5', 'Cs6', 'D6', 'Bb5', null, 'G5', 'E5', 'Cs5', null, 'A4', null,
+      'D6', 'Cs6', 'Bb5', 'A5', 'G5', 'F5', 'E5', 'Cs5', 'D5', null, 'A4', 'F4', 'D4', null, null, null,
+    ],
+    arp: [
+      'D4', 'F4', 'A4', 'D5', 'D4', 'F4', 'A4', 'D5', 'D4', 'F4', 'A4', 'D5', 'A3', 'Cs4', 'E4', 'A4',
+      'G3', 'Bb3', 'D4', 'G4', 'G3', 'Bb3', 'D4', 'G4', 'A3', 'Cs4', 'E4', 'A4', 'A3', 'Cs4', 'E4', 'A4',
+      'D4', 'F4', 'A4', 'D5', 'Bb3', 'D4', 'F4', 'Bb4', 'G3', 'Bb3', 'D4', 'G4', 'A3', 'Cs4', 'E4', 'A4',
+      'Bb3', 'D4', 'F4', 'Bb4', 'A3', 'Cs4', 'E4', 'A4', 'D4', 'F4', 'A4', 'D5', 'A4', 'F4', 'D4', null,
+    ],
+    bass: [
+      'D2', 'D2', 'D3', 'D2', 'D2', 'D2', 'D3', 'D2', 'D2', 'D2', 'D3', 'D2', 'A2', 'A2', 'E3', 'A2',
+      'G2', 'G2', 'G3', 'G2', 'G2', 'G2', 'D3', 'G2', 'A2', 'A2', 'E3', 'A2', 'A2', 'Cs3', 'E3', 'A2',
+      'D2', 'D2', 'A2', 'D2', 'Bb2', 'Bb2', 'F3', 'Bb2', 'G2', 'G2', 'D3', 'G2', 'A2', 'A2', 'E3', 'A2',
+      'Bb2', 'Bb2', 'F3', 'Bb2', 'A2', 'A2', 'E3', 'A2', 'D2', 'D2', 'A2', 'F2', 'D2', null, null, null,
+    ],
+    drums: [
+      'C', 'K', 'B', 'H', 'X', 'H', 'B', 'K', 'B', 'K', 'B', 'H', 'X', 'H', 'K', 'S',
       'B', 'K', 'B', 'H', 'X', 'H', 'B', 'K', 'B', 'K', 'S', 'S', 'X', 'S', 'X', 'S',
       'C', 'K', 'B', 'H', 'X', 'H', 'B', 'K', 'B', 'K', 'B', 'H', 'X', 'H', 'K', 'S',
       'B', 'K', 'B', 'K', 'X', 'S', 'X', 'S', 'C', 'K', 'X', 'X', 'B', null, 'X', null,
