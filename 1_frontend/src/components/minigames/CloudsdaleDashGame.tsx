@@ -37,7 +37,7 @@ type EntityKind =
   | 'tornado'
   | 'barrel'
   | 'bat'
-  | 'cupcake'
+  | 'chaos_bubble'
   | 'magic_orb'
   | 'dark_crystal'
   | 'heart'
@@ -80,6 +80,8 @@ interface BossState {
   x: number;
   targetX: number;
   attackTimer: number;
+  patternStep: number;
+  spiralAngle: number;
   active: boolean;
   hitFlash: number;
 }
@@ -95,6 +97,8 @@ interface Entity {
   shifted: boolean;
   telegraph: number;
   vx?: number;
+  vy?: number;
+  radius?: number;
 }
 
 interface TrailParticle {
@@ -106,6 +110,20 @@ interface TrailParticle {
   maxLife: number;
   color: string;
   size: number;
+}
+
+interface ConfettiParticle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  rot: number;
+  vr: number;
+  life: number;
+  maxLife: number;
+  color: string;
+  w: number;
+  h: number;
 }
 
 interface SceneryProp {
@@ -143,12 +161,13 @@ const CANVAS_W = 360;
 const CANVAS_H = 520;
 const LANE_CENTERS = [72, 180, 288];
 const PLAYER_Y = 432;
-const PLAYER_R = 22;
+const PLAYER_R = 20;
 const BASE_MAX_LIVES = 3;
 const BOOST_THRESHOLD = 8;
-const BOOST_DURATION = 3.5;
+const BOOST_DURATION = 4.0;
 
 const RAINBOW = ['#ef4444', '#f97316', '#facc15', '#22c55e', '#3b82f6', '#a855f7'];
+const CONFETTI_COLORS = ['#f472b6', '#fde047', '#38bdf8', '#4ade80', '#c084fc', '#fb923c'];
 
 const ZONES: ZoneDef[] = [
   {
@@ -156,10 +175,10 @@ const ZONES: ZoneDef[] = [
     stageNum: 1,
     name: 'Cloudsdale',
     minDist: 0,
-    bossTriggerDist: 550,
+    bossTriggerDist: 700,
     bossId: 'bugbear',
     bossName: 'THE BUGBEAR',
-    bossMaxHp: 8,
+    bossMaxHp: 9,
     allyName: 'Fluttershy',
     perkLabel: 'PERK: BIRD SHIELD (TANKS 1 HIT)',
     skyTop: '#0284c7',
@@ -173,11 +192,11 @@ const ZONES: ZoneDef[] = [
     id: 'sweet_apple_acres',
     stageNum: 2,
     name: 'Sweet Apple Acres',
-    minDist: 650,
-    bossTriggerDist: 1200,
+    minDist: 800,
+    bossTriggerDist: 1500,
     bossId: 'tirek',
     bossName: 'LORD TIREK',
-    bossMaxHp: 11,
+    bossMaxHp: 12,
     allyName: 'Applejack',
     perkLabel: 'PERK: +1 MAX HEART!',
     skyTop: '#166534',
@@ -191,11 +210,11 @@ const ZONES: ZoneDef[] = [
     id: 'ponyville',
     stageNum: 3,
     name: 'Ponyville',
-    minDist: 1300,
-    bossTriggerDist: 1850,
+    minDist: 1600,
+    bossTriggerDist: 2300,
     bossId: 'discord',
     bossName: 'DISCORD',
-    bossMaxHp: 13,
+    bossMaxHp: 14,
     allyName: 'Pinkie Pie',
     perkLabel: 'PERK: PARTY CANNON (SPACE / FIRE)',
     skyTop: '#1d4ed8',
@@ -209,11 +228,11 @@ const ZONES: ZoneDef[] = [
     id: 'everfree_forest',
     stageNum: 4,
     name: 'Everfree Forest',
-    minDist: 1950,
-    bossTriggerDist: 2500,
+    minDist: 2400,
+    bossTriggerDist: 3100,
     bossId: 'nightmare',
     bossName: 'NIGHTMARE MOON',
-    bossMaxHp: 14,
+    bossMaxHp: 16,
     allyName: 'Twilight Sparkle',
     perkLabel: 'PERK: HALF-DAMAGE BARRIER!',
     skyTop: '#022c22',
@@ -227,11 +246,11 @@ const ZONES: ZoneDef[] = [
     id: 'canterlot',
     stageNum: 5,
     name: 'Canterlot',
-    minDist: 2600,
-    bossTriggerDist: 3150,
+    minDist: 3200,
+    bossTriggerDist: 3900,
     bossId: 'chrysalis',
     bossName: 'QUEEN CHRYSALIS',
-    bossMaxHp: 16,
+    bossMaxHp: 18,
     allyName: 'Rarity',
     perkLabel: 'PERK: CUTIE MARK MAGNET!',
     skyTop: '#312e81',
@@ -245,11 +264,11 @@ const ZONES: ZoneDef[] = [
     id: 'crystal_empire',
     stageNum: 6,
     name: 'Crystal Empire',
-    minDist: 3250,
-    bossTriggerDist: 3800,
+    minDist: 4000,
+    bossTriggerDist: 4700,
     bossId: 'sombra',
     bossName: 'KING SOMBRA',
-    bossMaxHp: 20,
+    bossMaxHp: 22,
     allyName: 'The Mane 6',
     perkLabel: 'ALL 6 PONIES UNITED!',
     skyTop: '#020617',
@@ -336,9 +355,9 @@ function makeWindStreaks(): WindStreak[] {
     streaks.push({
       x: Math.random() * CANVAS_W,
       y: Math.random() * CANVAS_H,
-      len: 20 + Math.random() * 34,
-      speedFactor: 1.1 + Math.random() * 0.7,
-      alpha: 0.1 + Math.random() * 0.16,
+      len: 18 + Math.random() * 28,
+      speedFactor: 0.9 + Math.random() * 0.6,
+      alpha: 0.08 + Math.random() * 0.14,
     });
   }
   return streaks;
@@ -529,13 +548,14 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
   const windStreaksRef = useRef<WindStreak[]>(makeWindStreaks());
   const starsRef = useRef<Star[]>(makeStars());
   const trailRef = useRef<TrailParticle[]>([]);
+  const confettiRef = useRef<ConfettiParticle[]>([]);
   const floatsRef = useRef<FloatingText[]>([]);
 
   const playerLaneRef = useRef<0 | 1 | 2>(1);
   const playerXRef = useRef<number>(LANE_CENTERS[1]);
   const playerTiltRef = useRef<number>(0);
   const entitiesRef = useRef<Entity[]>([]);
-  const speedRef = useRef<number>(215);
+  const speedRef = useRef<number>(165);
   const scrollYRef = useRef<number>(0);
   const distanceRef = useRef<number>(0);
   const cutieMarksRef = useRef<number>(0);
@@ -550,10 +570,10 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
   const shakeRef = useRef<number>(0);
 
   // Mane 6 Rescue Perk states
-  const birdShieldRef = useRef<boolean>(false); // Fluttershy: tanks 1 hit
-  const cannonReadyRef = useRef<boolean>(false); // Pinkie Pie: 1-use projectile
-  const hasBarrierRef = useRef<boolean>(false); // Twilight Sparkle: half damage
-  const hasMagnetRef = useRef<boolean>(false); // Rarity: cutie mark magnet
+  const birdShieldRef = useRef<boolean>(false);
+  const cannonReadyRef = useRef<boolean>(false);
+  const hasBarrierRef = useRef<boolean>(false);
+  const hasMagnetRef = useRef<boolean>(false);
 
   const stageTransitionTimerRef = useRef<number>(0);
   const nextMissionTextRef = useRef<string>('');
@@ -569,6 +589,8 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
     x: LANE_CENTERS[1],
     targetX: LANE_CENTERS[1],
     attackTimer: 0,
+    patternStep: 0,
+    spiralAngle: 0,
     active: false,
     hitFlash: 0,
   });
@@ -580,6 +602,21 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
   }, []);
 
   const [phase, setPhase] = useState<'ready' | 'playing' | 'gameover' | 'victory'>('ready');
+  const [cutsceneStep, setCutsceneStep] = useState<number>(0);
+
+  useEffect(() => {
+    if (phase !== 'victory') {
+      setCutsceneStep(0);
+      return;
+    }
+    const t1 = window.setTimeout(() => setCutsceneStep(1), 1600);
+    const t2 = window.setTimeout(() => setCutsceneStep(2), 3400);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, [phase]);
+
   const [hud, setHud] = useState({
     distance: 0,
     cutieMarks: 0,
@@ -629,10 +666,31 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
     floatsRef.current.push({ x, y, text, color, life: 0.85 });
   };
 
+  const spawnConfetti = useCallback((x: number, y: number, count = 24) => {
+    for (let i = 0; i < count; i++) {
+      const ang = -Math.PI * 0.85 + Math.random() * Math.PI * 0.7;
+      const spd = 90 + Math.random() * 190;
+      confettiRef.current.push({
+        x,
+        y,
+        vx: Math.cos(ang) * spd + (Math.random() - 0.5) * 60,
+        vy: Math.sin(ang) * spd - 30,
+        rot: Math.random() * Math.PI * 2,
+        vr: (Math.random() - 0.5) * 14,
+        life: 0.85 + Math.random() * 0.5,
+        maxLife: 1.35,
+        color: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
+        w: 4 + Math.random() * 4,
+        h: 3 + Math.random() * 3,
+      });
+    }
+  }, []);
+
   const firePartyCannon = useCallback(() => {
     if (!cannonReadyRef.current) return;
     cannonReadyRef.current = false;
-    gameAudio.sfxPartyCannon();
+    gameAudio.sfxPartyBlower();
+    spawnConfetti(playerXRef.current, PLAYER_Y - 24, 28);
     entitiesRef.current.push({
       id: nextIdRef.current++,
       lane: playerLaneRef.current,
@@ -646,7 +704,7 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
     });
     shakeRef.current = 0.22;
     addFloat(playerXRef.current, PLAYER_Y - 30, 'PARTY CANNON!', '#f472b6');
-  }, []);
+  }, [spawnConfetti]);
 
   const startGame = useCallback(() => {
     gameAudio.unlock();
@@ -657,8 +715,9 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
     playerTiltRef.current = 0;
     entitiesRef.current = [];
     trailRef.current = [];
+    confettiRef.current = [];
     floatsRef.current = [];
-    speedRef.current = 215;
+    speedRef.current = 165;
     scrollYRef.current = 0;
     distanceRef.current = 0;
     cutieMarksRef.current = 0;
@@ -681,7 +740,7 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
     nextPerkTextRef.current = '';
     rescuedAlliesRef.current = [];
     victoryPortraitRef.current = undefined;
-    spawnTimerRef.current = 0.45;
+    spawnTimerRef.current = 0.65;
     lastTimeRef.current = 0;
     completedRef.current = false;
 
@@ -692,6 +751,8 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
       x: LANE_CENTERS[1],
       targetX: LANE_CENTERS[1],
       attackTimer: 0,
+      patternStep: 0,
+      spiralAngle: 0,
       active: false,
       hitFlash: 0,
     };
@@ -735,6 +796,7 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
   const drawFrame = useCallback((ctx: CanvasRenderingContext2D, now: number) => {
     const dist = distanceRef.current;
     const zone = getZoneForDistance(dist);
+    const isDarkBiome = zone.id === 'everfree_forest' || zone.id === 'crystal_empire';
     const t = now * 0.001;
 
     ctx.save();
@@ -804,6 +866,15 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
       else if (boss.id === 'sombra') bossImg = sprites.sombra;
 
       ctx.save();
+      if (isDarkBiome) {
+        const bgHalo = ctx.createRadialGradient(bx, by, 14, bx, by, 66);
+        bgHalo.addColorStop(0, 'rgba(248, 250, 252, 0.25)');
+        bgHalo.addColorStop(1, 'rgba(103, 232, 249, 0)');
+        ctx.fillStyle = bgHalo;
+        ctx.beginPath();
+        ctx.arc(bx, by, 66, 0, Math.PI * 2);
+        ctx.fill();
+      }
       if (boss.hitFlash > 0) {
         const flashGlow = ctx.createRadialGradient(bx, by, 8, bx, by, 60);
         flashGlow.addColorStop(0, 'rgba(255,255,255,0.85)');
@@ -813,8 +884,8 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
         ctx.arc(bx, by, 60, 0, Math.PI * 2);
         ctx.fill();
       }
-      const bW = boss.id === 'tirek' ? 122 : boss.id === 'sombra' ? 104 : 112;
-      const bH = boss.id === 'tirek' ? 122 : boss.id === 'sombra' ? 104 : 112;
+      const bW = boss.id === 'tirek' ? 122 : boss.id === 'sombra' ? 108 : 112;
+      const bH = boss.id === 'tirek' ? 122 : boss.id === 'sombra' ? 108 : 112;
       const sway = Math.cos(t * 3.5) * 0.06;
       if (!drawSpriteTransformed(ctx, bossImg, bx, by, bW, bH, sway)) {
         ctx.fillStyle = '#dc2626';
@@ -829,7 +900,7 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
       const barX = Math.round(CANVAS_W / 2 - barW / 2);
       const barY = 12;
 
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
       ctx.beginPath();
       ctx.roundRect(barX - 4, barY - 3, barW + 8, barH + 6, 8);
       ctx.fill();
@@ -869,7 +940,7 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
         const bobY = Math.sin(t * 5 + ent.phase) * 3;
         const size = 46 * pulse;
         const glow = ctx.createRadialGradient(ex, ey + bobY, 4, ex, ey + bobY, 28 * pulse);
-        glow.addColorStop(0, 'rgba(254,240,138,0.62)');
+        glow.addColorStop(0, 'rgba(254,240,138,0.68)');
         glow.addColorStop(1, 'rgba(254,240,138,0)');
         ctx.fillStyle = glow;
         ctx.beginPath();
@@ -882,16 +953,60 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
           ctx.fill();
         }
       } else if (ent.kind === 'heart') {
-        const bobY = Math.sin(t * 6 + ent.phase) * 3;
+        // Golden-Winged Heart Crystal pickup (unmistakably beneficial!)
+        const bobY = Math.sin(t * 6 + ent.phase) * 3.5;
+        const pulse = 1 + 0.09 * Math.sin(t * 8 + ent.phase);
         ctx.save();
-        ctx.fillStyle = 'rgba(244,63,94,0.35)';
+        ctx.translate(ex, ey + bobY);
+
+        const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, 26 * pulse);
+        glow.addColorStop(0, 'rgba(74, 222, 128, 0.55)');
+        glow.addColorStop(0.55, 'rgba(244, 63, 94, 0.35)');
+        glow.addColorStop(1, 'rgba(74, 222, 128, 0)');
+        ctx.fillStyle = glow;
         ctx.beginPath();
-        ctx.arc(ex, ey + bobY, 18, 0, Math.PI * 2);
+        ctx.arc(0, 0, 26 * pulse, 0, Math.PI * 2);
         ctx.fill();
-        ctx.font = 'bold 22px system-ui, sans-serif';
+
+        // Golden wings
+        ctx.fillStyle = '#fde047';
+        ctx.strokeStyle = '#fef9c3';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(-6, -1);
+        ctx.quadraticCurveTo(-22, -12, -24, -2);
+        ctx.quadraticCurveTo(-18, 4, -8, 3);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(6, -1);
+        ctx.quadraticCurveTo(22, -12, 24, -2);
+        ctx.quadraticCurveTo(18, 4, 8, 3);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Bright heart crystal body
+        ctx.fillStyle = '#f43f5e';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(0, 10);
+        ctx.bezierCurveTo(-14, 0, -14, -12, -6, -12);
+        ctx.bezierCurveTo(-2, -12, 0, -8, 0, -6);
+        ctx.bezierCurveTo(0, -8, 2, -12, 6, -12);
+        ctx.bezierCurveTo(14, -12, 14, 0, 0, 10);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Rising "+" sparkle indicator
+        ctx.fillStyle = '#bbf7d0';
+        ctx.font = 'bold 11px system-ui, sans-serif';
         ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('❤️', ex, ey + bobY);
+        ctx.fillText('+', 10, -12 - Math.sin(t * 6) * 2);
         ctx.restore();
       } else if (ent.kind === 'cloud') {
         const rumbleX = Math.sin(t * 14 + ent.phase) * 1.5;
@@ -910,11 +1025,19 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
           ctx.fill();
         }
       } else if (ent.kind === 'changeling') {
+        if (isDarkBiome) {
+          ctx.save();
+          ctx.fillStyle = 'rgba(45, 212, 191, 0.22)';
+          ctx.beginPath();
+          ctx.arc(ex, ey, 34, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
         if (ent.telegraph > 0) {
           ctx.save();
-          ctx.fillStyle = 'rgba(45,212,191,0.4)';
+          ctx.fillStyle = 'rgba(45,212,191,0.45)';
           ctx.beginPath();
-          ctx.arc(ex, ey, 32, 0, Math.PI * 2);
+          ctx.arc(ex, ey, 34, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
         }
@@ -936,9 +1059,12 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
         ctx.translate(ex, ey);
         ctx.rotate(t * 4);
         ctx.fillStyle = '#92400e';
+        ctx.strokeStyle = '#fde68a';
+        ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.roundRect(-16, -20, 32, 40, 6);
         ctx.fill();
+        ctx.stroke();
         ctx.fillStyle = '#b45309';
         ctx.fillRect(-12, -16, 24, 32);
         ctx.fillStyle = '#cbd5e1';
@@ -946,57 +1072,126 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
         ctx.fillRect(-16, 8, 32, 3);
         ctx.restore();
       } else if (ent.kind === 'bat') {
-        const flap = Math.sin(t * 22) * 12;
-        ctx.fillStyle = '#312e81';
+        // Upgraded Vampire Fruit Bat silhouette with high-contrast rim
+        const flap = Math.sin(t * 22 + ent.phase) * 8;
+        ctx.save();
+        ctx.translate(ex, ey);
+
+        ctx.fillStyle = 'rgba(244, 114, 182, 0.22)';
         ctx.beginPath();
-        ctx.moveTo(ex, ey);
-        ctx.lineTo(ex - 22, ey - flap);
-        ctx.lineTo(ex - 6, ey + 4);
-        ctx.lineTo(ex, ey + 12);
-        ctx.lineTo(ex + 6, ey + 4);
-        ctx.lineTo(ex + 22, ey - flap);
+        ctx.ellipse(0, 0, 28, 15, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#312e81';
+        ctx.strokeStyle = '#e879f9';
+        ctx.lineWidth = 1.75;
+        ctx.beginPath();
+        ctx.moveTo(0, -2);
+        ctx.quadraticCurveTo(-14, -18 - flap, -26, -4 - flap);
+        ctx.quadraticCurveTo(-16, 4, -12, 11 - flap * 0.4);
+        ctx.quadraticCurveTo(-6, 4, 0, 8);
+        ctx.quadraticCurveTo(6, 4, 12, 11 - flap * 0.4);
+        ctx.quadraticCurveTo(16, 4, 26, -4 - flap);
+        ctx.quadraticCurveTo(14, -18 - flap, 0, -2);
         ctx.closePath();
         ctx.fill();
-        ctx.fillStyle = '#ec4899';
+        ctx.stroke();
+
+        ctx.fillStyle = '#1e1b4b';
         ctx.beginPath();
-        ctx.arc(ex - 2, ey, 2.5, 0, Math.PI * 2);
-        ctx.arc(ex + 2, ey, 2.5, 0, Math.PI * 2);
+        ctx.arc(0, 1, 7, 0, Math.PI * 2);
         ctx.fill();
-      } else if (ent.kind === 'cupcake') {
-        ctx.fillStyle = '#f472b6';
+        ctx.fillStyle = '#fb7185';
+        ctx.fillRect(-3.5, -1, 2.5, 2.5);
+        ctx.fillRect(1.5, -1, 2.5, 2.5);
+        ctx.restore();
+      } else if (ent.kind === 'chaos_bubble') {
+        // Replaces cupcakes: unmistakably dangerous spiked Chaos Bubble
+        const pulse = 1 + 0.08 * Math.sin(t * 10 + ent.phase);
+        ctx.save();
+        ctx.translate(ex, ey);
+        ctx.rotate(t * 1.8);
+        ctx.scale(pulse, pulse);
+
+        ctx.fillStyle = '#dc2626';
+        for (let s = 0; s < 8; s++) {
+          const ang = (s * Math.PI) / 4;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(ang - 0.22) * 13, Math.sin(ang - 0.22) * 13);
+          ctx.lineTo(Math.cos(ang) * 21, Math.sin(ang) * 21);
+          ctx.lineTo(Math.cos(ang + 0.22) * 13, Math.sin(ang + 0.22) * 13);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        const g = ctx.createRadialGradient(-4, -4, 2, 0, 0, 15);
+        g.addColorStop(0, '#f472b6');
+        g.addColorStop(0.55, '#7e22ce');
+        g.addColorStop(1, '#1e1b4b');
+        ctx.fillStyle = g;
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.arc(ex, ey - 4, 14, 0, Math.PI * 2);
+        ctx.arc(0, 0, 14, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = '#fbbf24';
+        ctx.stroke();
+
+        // Angry X mark
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 2.2;
         ctx.beginPath();
-        ctx.roundRect(ex - 12, ey + 2, 24, 14, 3);
-        ctx.fill();
-        ctx.fillStyle = '#ef4444';
-        ctx.beginPath();
-        ctx.arc(ex, ey - 14, 5, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.moveTo(-4, -4);
+        ctx.lineTo(4, 4);
+        ctx.moveTo(4, -4);
+        ctx.lineTo(-4, 4);
+        ctx.stroke();
+        ctx.restore();
       } else if (ent.kind === 'magic_orb') {
         const glow = ctx.createRadialGradient(ex, ey, 2, ex, ey, 22);
-        glow.addColorStop(0, '#fff');
-        glow.addColorStop(0.4, '#a855f7');
+        glow.addColorStop(0, '#ffffff');
+        glow.addColorStop(0.45, '#c084fc');
         glow.addColorStop(1, 'rgba(168,85,247,0)');
         ctx.fillStyle = glow;
         ctx.beginPath();
         ctx.arc(ex, ey, 22, 0, Math.PI * 2);
         ctx.fill();
-      } else if (ent.kind === 'dark_crystal') {
-        ctx.fillStyle = '#0f172a';
+        ctx.strokeStyle = '#f8fafc';
+        ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.moveTo(ex, ey - 22);
-        ctx.lineTo(ex + 12, ey + 4);
+        ctx.arc(ex, ey, 11, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (ent.kind === 'dark_crystal') {
+        // High-contrast Dark Crystal with bright icy core + white/cyan rim
+        ctx.save();
+        ctx.fillStyle = 'rgba(103, 232, 249, 0.25)';
+        ctx.beginPath();
+        ctx.arc(ex, ey, 24, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#0f172a';
+        ctx.strokeStyle = '#e0f2fe';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(ex, ey - 23);
+        ctx.lineTo(ex + 13, ey + 3);
         ctx.lineTo(ex, ey + 22);
-        ctx.lineTo(ex - 12, ey + 4);
+        ctx.lineTo(ex - 13, ey + 3);
         ctx.closePath();
         ctx.fill();
-        ctx.strokeStyle = '#67e8f9';
-        ctx.lineWidth = 2;
         ctx.stroke();
+
+        // Inner bright crystal core
+        ctx.fillStyle = '#22d3ee';
+        ctx.beginPath();
+        ctx.moveTo(ex, ey - 13);
+        ctx.lineTo(ex + 6, ey + 2);
+        ctx.lineTo(ex, ey + 13);
+        ctx.lineTo(ex - 6, ey + 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
       } else if (ent.kind === 'boss_projectile') {
+        const r = ent.radius ?? 10;
         const color =
           boss.id === 'bugbear'
             ? '#f59e0b'
@@ -1008,22 +1203,33 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
             ? '#38bdf8'
             : boss.id === 'chrysalis'
             ? '#14b8a6'
-            : '#a855f7';
-        const glow = ctx.createRadialGradient(ex, ey, 2, ex, ey, 16);
+            : '#c084fc';
+        const glow = ctx.createRadialGradient(ex, ey, 2, ex, ey, r + 8);
         glow.addColorStop(0, '#ffffff');
-        glow.addColorStop(0.45, color);
+        glow.addColorStop(0.5, color);
         glow.addColorStop(1, 'rgba(0,0,0,0)');
         ctx.fillStyle = glow;
         ctx.beginPath();
-        ctx.arc(ex, ey, 16, 0, Math.PI * 2);
+        ctx.arc(ex, ey, r + 8, 0, Math.PI * 2);
         ctx.fill();
+
+        // Crisp high-contrast rim ring for bullet-hell readability
+        ctx.strokeStyle = isDarkBiome ? '#f8fafc' : '#0f172a';
+        ctx.lineWidth = 1.75;
+        ctx.beginPath();
+        ctx.arc(ex, ey, r, 0, Math.PI * 2);
+        ctx.stroke();
       } else if (ent.kind === 'zap_bolt') {
         const bob = Math.sin(t * 12) * 3;
         ctx.save();
-        ctx.fillStyle = 'rgba(250,204,21,0.35)';
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
         ctx.beginPath();
         ctx.arc(ex, ey + bob, 18, 0, Math.PI * 2);
         ctx.fill();
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
         ctx.fillStyle = '#facc15';
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = 1.5;
@@ -1061,6 +1267,17 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
         ctx.textBaseline = 'middle';
         ctx.fillText('🎉', ex, ey);
       }
+    }
+
+    // Draw Confetti Particles
+    for (const c of confettiRef.current) {
+      ctx.save();
+      ctx.translate(c.x, c.y);
+      ctx.rotate(c.rot);
+      ctx.globalAlpha = Math.max(0, c.life / c.maxLife);
+      ctx.fillStyle = c.color;
+      ctx.fillRect(-c.w / 2, -c.h / 2, c.w, c.h);
+      ctx.restore();
     }
 
     const px = playerXRef.current;
@@ -1246,11 +1463,12 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
     }
 
     const triggerVictory = (currentZone: ZoneDef, now: number) => {
-      gameAudio.stopMusic();
       gameAudio.sfxVictory();
+      gameAudio.setMusicMood('victory');
+      spawnConfetti(CANVAS_W / 2, CANVAS_H / 2, 38);
 
       const finalDist = Math.floor(distanceRef.current);
-      const score = Math.max(10, Math.min(30, Math.floor(finalDist / 22) + cutieMarksRef.current * 2));
+      const score = Math.max(10, Math.min(30, Math.floor(finalDist / 45) + cutieMarksRef.current * 2));
       setFinalStats({
         distance: finalDist,
         cutieMarks: cutieMarksRef.current,
@@ -1272,6 +1490,7 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
 
     const handleStageClear = (currentZone: ZoneDef) => {
       gameAudio.sfxStageClear();
+      spawnConfetti(CANVAS_W / 2, 160, 26);
 
       const rescued = currentZone.allyName;
       if (!rescuedAlliesRef.current.includes(rescued)) {
@@ -1321,13 +1540,36 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
           lane: l,
           targetLane: l,
           x: LANE_CENTERS[l],
-          y: -20 - m * 42,
+          y: -20 - m * 46,
           kind: 'cutie_mark',
           phase: Math.random() * Math.PI,
           shifted: false,
           telegraph: 0,
         });
       }
+    };
+
+    const spawnBullet = (
+      x: number,
+      y: number,
+      vx: number,
+      vy: number,
+      radius = 9
+    ) => {
+      entitiesRef.current.push({
+        id: nextIdRef.current++,
+        lane: 1,
+        targetLane: 1,
+        x,
+        y,
+        kind: 'boss_projectile',
+        phase: Math.random() * Math.PI,
+        shifted: false,
+        telegraph: 0,
+        vx,
+        vy,
+        radius,
+      });
     };
 
     const loop = (now: number) => {
@@ -1358,29 +1600,32 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
         playerXRef.current = targetX;
         playerTiltRef.current = 0;
       } else {
-        playerXRef.current += dxToTarget * Math.min(1, dt * 16);
+        playerXRef.current += dxToTarget * Math.min(1, dt * 15);
         const desiredTilt = Math.max(-0.28, Math.min(0.28, dxToTarget * 0.008));
         playerTiltRef.current += (desiredTilt - playerTiltRef.current) * Math.min(1, dt * 14);
       }
 
       const currentZonePre = getZoneForDistance(distanceRef.current);
-      const baseSpeed = Math.min(520, 215 + currentZonePre.stageNum * 26 + distanceRef.current * 0.03);
+      // Calibrated calmer pacing: 165 -> 310 px/s max cruise
+      const baseSpeed = Math.min(310, 165 + currentZonePre.stageNum * 16 + distanceRef.current * 0.012);
       speedRef.current = baseSpeed;
-      const effectiveSpeed = boosting ? baseSpeed * 1.45 : baseSpeed;
+      const effectiveSpeed = boosting ? baseSpeed * 1.38 : baseSpeed;
       scrollYRef.current += effectiveSpeed * dt * 0.55;
 
       if (!boss.active && stageTransitionTimerRef.current <= 0) {
-        distanceRef.current += effectiveSpeed * dt * 0.085;
+        distanceRef.current += effectiveSpeed * dt * 0.095;
       }
 
       const dist = distanceRef.current;
       const currentZone = getZoneForDistance(dist);
 
-// Dynamic soundtrack switching: Rainboom > Tiered Boss > Unique Stage Theme
+      // Dynamic soundtrack switching: Rainboom > Sombra Final Boss > Tiered Boss > Stage Theme
       if (boosting) {
         gameAudio.setMusicMood('rainboom');
       } else if (boss.active) {
-        if (currentZone.stageNum >= 5) {
+        if (boss.id === 'sombra') {
+          gameAudio.setMusicMood('boss_sombra');
+        } else if (currentZone.stageNum >= 5) {
           gameAudio.setMusicMood('boss_final');
         } else if (currentZone.stageNum >= 3) {
           gameAudio.setMusicMood('boss_chaos');
@@ -1399,19 +1644,21 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
             maxHp: currentZone.bossMaxHp,
             x: LANE_CENTERS[1],
             targetX: LANE_CENTERS[1],
-            attackTimer: 1.25,
+            attackTimer: 1.4,
+            patternStep: 0,
+            spiralAngle: 0,
             active: true,
             hitFlash: 0,
           };
           patternNoteRef.current = `BOSS: ${currentZone.bossName}!`;
-          zoneBannerTimerRef.current = 2.4;
+          zoneBannerTimerRef.current = 2.6;
         }
       }
 
       if (currentZone.id !== currentZoneIdRef.current) {
         currentZoneIdRef.current = currentZone.id;
         patternNoteRef.current = `STAGE ${currentZone.stageNum}: ${currentZone.name.toUpperCase()}`;
-        zoneBannerTimerRef.current = 2.2;
+        zoneBannerTimerRef.current = 2.4;
       }
       if (zoneBannerTimerRef.current > 0) {
         zoneBannerTimerRef.current = Math.max(0, zoneBannerTimerRef.current - dt);
@@ -1424,10 +1671,10 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
           trailRef.current.push({
             x: playerXRef.current + (Math.random() - 0.5) * 18,
             y: PLAYER_Y + 18 + Math.random() * 8,
-            vx: (Math.random() - 0.5) * 26,
-            vy: effectiveSpeed * 0.55 + Math.random() * 32,
-            life: boosting ? 0.52 : 0.36,
-            maxLife: boosting ? 0.52 : 0.36,
+            vx: (Math.random() - 0.5) * 24,
+            vy: effectiveSpeed * 0.55 + Math.random() * 28,
+            life: boosting ? 0.5 : 0.34,
+            maxLife: boosting ? 0.5 : 0.34,
             color,
             size: boosting ? 9 : 7,
           });
@@ -1437,6 +1684,17 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
       trailRef.current = trailRef.current
         .map((p) => ({ ...p, x: p.x + p.vx * dt, y: p.y + p.vy * dt, life: p.life - dt }))
         .filter((p) => p.life > 0);
+
+      confettiRef.current = confettiRef.current
+        .map((c) => ({
+          ...c,
+          x: c.x + c.vx * dt,
+          y: c.y + c.vy * dt,
+          vy: c.vy + 220 * dt,
+          rot: c.rot + c.vr * dt,
+          life: c.life - dt,
+        }))
+        .filter((c) => c.life > 0);
 
       floatsRef.current = floatsRef.current
         .map((f) => ({ ...f, y: f.y - 44 * dt, life: f.life - dt }))
@@ -1459,18 +1717,19 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
 
       if (invulnRef.current > 0) invulnRef.current = Math.max(0, invulnRef.current - dt);
 
+      // Phase-Based & Bullet-Hell Boss Attacks
       if (boss.active && boss.id) {
         const moveRate =
           boss.id === 'tirek'
-            ? 3.0
+            ? 2.8
             : boss.id === 'discord'
-            ? 9.2
+            ? 8.5
             : boss.id === 'sombra' && boss.hp <= boss.maxHp / 2
-            ? 7.5
-            : 4.8;
+            ? 6.8
+            : 4.2;
         boss.x += (boss.targetX - boss.x) * Math.min(1, dt * moveRate);
 
-        const shiftChance = boss.id === 'discord' ? 1.45 : boss.id === 'sombra' ? 1.15 : 0.7;
+        const shiftChance = boss.id === 'discord' ? 1.25 : boss.id === 'sombra' ? 0.95 : 0.6;
         if (Math.random() < dt * shiftChance) {
           boss.targetX = LANE_CENTERS[Math.floor(Math.random() * 3)];
         }
@@ -1484,120 +1743,123 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
               ? 1
               : 2
           ) as 0 | 1 | 2;
-
+          const step = boss.patternStep++;
           const blockedLanes = new Set<number>();
 
           if (boss.id === 'bugbear') {
-            boss.attackTimer = 1.35;
-            blockedLanes.add(bossLane);
-            entitiesRef.current.push({
-              id: nextIdRef.current++,
-              lane: bossLane,
-              targetLane: bossLane,
-              x: boss.x,
-              y: 120,
-              kind: 'boss_projectile',
-              phase: Math.random() * Math.PI,
-              shifted: false,
-              telegraph: 0,
-            });
+            if (step % 3 === 2) {
+              // Slow 3-way tutorial fan spread
+              boss.attackTimer = 1.6;
+              [-65, 0, 65].forEach((vx) => spawnBullet(boss.x, 120, vx, 175, 10));
+            } else {
+              boss.attackTimer = 1.35;
+              blockedLanes.add(bossLane);
+              spawnBullet(boss.x, 120, 0, 195, 11);
+            }
           } else if (boss.id === 'tirek') {
-            boss.attackTimer = 1.4;
-            const secondLane = ((bossLane + (Math.random() < 0.5 ? 1 : 2)) % 3) as 0 | 1 | 2;
-            [bossLane, secondLane].forEach((l) => {
-              blockedLanes.add(l);
-              entitiesRef.current.push({
-                id: nextIdRef.current++,
-                lane: l,
-                targetLane: l,
-                x: LANE_CENTERS[l],
-                y: 120,
-                kind: 'boss_projectile',
-                phase: Math.random() * Math.PI,
-                shifted: false,
-                telegraph: 0,
+            if (step % 2 === 0) {
+              boss.attackTimer = 1.45;
+              const secondLane = ((bossLane + (Math.random() < 0.5 ? 1 : 2)) % 3) as 0 | 1 | 2;
+              [bossLane, secondLane].forEach((l) => {
+                blockedLanes.add(l);
+                spawnBullet(LANE_CENTERS[l], 120, 0, 210, 11);
               });
-            });
+            } else {
+              // Twin sweeping beam burst
+              boss.attackTimer = 1.5;
+              [-95, -35, 35, 95].forEach((vx) => spawnBullet(boss.x, 118, vx, 190, 9));
+            }
           } else if (boss.id === 'discord') {
-            boss.attackTimer = 1.15;
-            blockedLanes.add(bossLane);
-            entitiesRef.current.push({
-              id: nextIdRef.current++,
-              lane: bossLane,
-              targetLane: bossLane,
-              x: boss.x,
-              y: 120,
-              kind: 'boss_projectile',
-              phase: Math.random() * Math.PI,
-              shifted: false,
-              telegraph: 0,
-              vx: Math.random() < 0.5 ? -95 : 95,
-            });
+            if (step % 3 === 0) {
+              // Chaos angled bouncing orbs
+              boss.attackTimer = 1.25;
+              spawnBullet(boss.x, 120, -105, 185, 10);
+              spawnBullet(boss.x, 120, 105, 185, 10);
+            } else {
+              boss.attackTimer = 1.15;
+              blockedLanes.add(bossLane);
+              spawnBullet(boss.x, 120, Math.random() < 0.5 ? -90 : 90, 200, 10);
+            }
           } else if (boss.id === 'nightmare') {
-            boss.attackTimer = 0.8;
-            blockedLanes.add(bossLane);
-            entitiesRef.current.push({
-              id: nextIdRef.current++,
-              lane: bossLane,
-              targetLane: bossLane,
-              x: boss.x,
-              y: 120,
-              kind: 'boss_projectile',
-              phase: Math.random() * Math.PI,
-              shifted: false,
-              telegraph: 0,
-            });
+            // Bullet Hell Tier 1: Lunar Ring Burst + aimed star darts
+            if (step % 2 === 0) {
+              boss.attackTimer = 1.55;
+              const count = 8;
+              for (let i = 0; i < count; i++) {
+                const ang = (i / count) * Math.PI * 2 + boss.spiralAngle;
+                if (Math.sin(ang) < -0.35) continue; // keep top clean
+                spawnBullet(boss.x, 112, Math.cos(ang) * 115, Math.sin(ang) * 115 + 110, 8);
+              }
+              boss.spiralAngle += 0.35;
+            } else {
+              boss.attackTimer = 0.95;
+              const dx = playerXRef.current - boss.x;
+              const dy = PLAYER_Y - 112;
+              const len = Math.max(1, Math.hypot(dx, dy));
+              spawnBullet(boss.x, 112, (dx / len) * 215, (dy / len) * 215, 9);
+            }
           } else if (boss.id === 'chrysalis') {
-            boss.attackTimer = 1.1;
-            const safeLane = Math.floor(Math.random() * 3) as 0 | 1 | 2;
-            ([0, 1, 2] as (0 | 1 | 2)[]).forEach((l) => {
-              if (l === safeLane) return;
-              blockedLanes.add(l);
+            // Bullet Hell Tier 2: Hive Spiral Stream + diving Changeling
+            if (step % 4 === 3) {
+              boss.attackTimer = 1.35;
+              const dropL = Math.floor(Math.random() * 3) as 0 | 1 | 2;
+              blockedLanes.add(dropL);
               entitiesRef.current.push({
                 id: nextIdRef.current++,
-                lane: l,
-                targetLane: l,
-                x: LANE_CENTERS[l],
-                y: 120,
-                kind: Math.random() < 0.28 ? 'changeling' : 'boss_projectile',
+                lane: dropL,
+                targetLane: dropL,
+                x: LANE_CENTERS[dropL],
+                y: 112,
+                kind: 'changeling',
                 phase: Math.random() * Math.PI,
                 shifted: false,
                 telegraph: 0,
               });
-            });
+            } else {
+              boss.attackTimer = 0.62;
+              for (let k = 0; k < 2; k++) {
+                const ang = boss.spiralAngle + k * Math.PI * 0.65;
+                spawnBullet(boss.x, 112, Math.sin(ang) * 110, 165 + Math.cos(ang) * 35, 8);
+              }
+              boss.spiralAngle += 0.55;
+            }
           } else {
+            // Stage 6 Final Boss (King Sombra): Full Bullet Hell Curtain + radial crystal burst
             const enraged = boss.hp <= boss.maxHp / 2;
-            boss.attackTimer = enraged ? 0.78 : 1.05;
-            const safeLane = Math.floor(Math.random() * 3) as 0 | 1 | 2;
-            ([0, 1, 2] as (0 | 1 | 2)[]).forEach((l) => {
-              if (l === safeLane) return;
-              blockedLanes.add(l);
-              entitiesRef.current.push({
-                id: nextIdRef.current++,
-                lane: l,
-                targetLane: l,
-                x: LANE_CENTERS[l],
-                y: 120,
-                kind: 'boss_projectile',
-                phase: Math.random() * Math.PI,
-                shifted: false,
-                telegraph: 0,
-              });
-            });
+            if (step % 3 === 0) {
+              // Shadow Curtain with 1 clear gap
+              boss.attackTimer = enraged ? 1.15 : 1.4;
+              const gapIdx = Math.floor(Math.random() * 6);
+              for (let i = 0; i < 6; i++) {
+                if (i === gapIdx) continue;
+                spawnBullet(34 + i * 58, 115, 0, enraged ? 205 : 175, 9);
+              }
+            } else {
+              // Radial dark crystal burst
+              boss.attackTimer = enraged ? 0.9 : 1.2;
+              const petals = enraged ? 9 : 7;
+              for (let i = 0; i < petals; i++) {
+                const ang = (i / petals) * Math.PI * 2 + boss.spiralAngle;
+                if (Math.sin(ang) < -0.25) continue;
+                spawnBullet(boss.x, 112, Math.cos(ang) * 120, Math.sin(ang) * 115 + 115, 8);
+              }
+              boss.spiralAngle += 0.42;
+            }
           }
 
-          if (Math.random() < 0.72) {
+          // Smarter Zap Bolt drop: prefer open lanes & avoid fresh orb overlap
+          if (Math.random() < 0.65) {
             const openLanes = ([0, 1, 2] as (0 | 1 | 2)[]).filter((l) => !blockedLanes.has(l));
-            const useOpen = openLanes.length > 0 && Math.random() < 0.8;
-            const dropLane = useOpen
-              ? openLanes[Math.floor(Math.random() * openLanes.length)]
-              : (Math.floor(Math.random() * 3) as 0 | 1 | 2);
+            const dropLane =
+              openLanes.length > 0 && Math.random() < 0.8
+                ? openLanes[Math.floor(Math.random() * openLanes.length)]
+                : (Math.floor(Math.random() * 3) as 0 | 1 | 2);
 
             const tooClose = entitiesRef.current.some(
               (e) =>
                 e.kind === 'boss_projectile' &&
-                Math.abs(e.x - LANE_CENTERS[dropLane]) < 30 &&
-                Math.abs(e.y - 108) < 60
+                Math.abs(e.x - LANE_CENTERS[dropLane]) < 34 &&
+                Math.abs(e.y - 108) < 62
             );
 
             if (!tooClose) {
@@ -1617,6 +1879,7 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
         }
       }
 
+      // Normal obstacle wave spawning with generous spacing
       if (!boss.active && stageTransitionTimerRef.current <= 0) {
         spawnTimerRef.current -= dt;
         if (spawnTimerRef.current <= 0) {
@@ -1625,7 +1888,7 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
             const j = Math.floor(Math.random() * (i + 1));
             [lanes[i], lanes[j]] = [lanes[j], lanes[i]];
           }
-          const count = Math.random() < (currentZone.stageNum >= 3 ? 0.56 : 0.45) ? 2 : 1;
+          const count = Math.random() < (currentZone.stageNum >= 4 ? 0.54 : 0.42) ? 2 : 1;
 
           for (let i = 0; i < count; i++) {
             const lane = lanes[i];
@@ -1636,29 +1899,28 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
               i === 0 &&
               currentZone.stageNum >= 2 &&
               livesRef.current < maxLivesRef.current &&
-              Math.random() < 0.065
+              Math.random() < 0.08
             ) {
               kind = 'heart';
             } else if (currentZone.id === 'cloudsdale') {
-              if (roll < 0.32) kind = 'cutie_mark';
-              else if (roll < 0.6) kind = 'cloud';
-              else if (roll < 0.82) kind = 'parasprite';
+              if (roll < 0.34) kind = 'cutie_mark';
+              else if (roll < 0.62) kind = 'cloud';
+              else if (roll < 0.84) kind = 'parasprite';
               else kind = 'tornado';
             } else if (currentZone.id === 'sweet_apple_acres') {
               if (roll < 0.32) kind = 'cutie_mark';
               else if (roll < 0.58) kind = 'barrel';
-              else if (roll < 0.78) kind = 'bat';
-              else if (roll < 0.9) kind = 'parasprite';
-              else kind = 'cloud';
+              else if (roll < 0.8) kind = 'bat';
+              else kind = 'parasprite';
             } else if (currentZone.id === 'ponyville') {
               if (roll < 0.32) kind = 'cutie_mark';
-              else if (roll < 0.6) kind = 'cupcake';
-              else if (roll < 0.8) kind = 'parasprite';
+              else if (roll < 0.62) kind = 'chaos_bubble';
+              else if (roll < 0.82) kind = 'parasprite';
               else kind = 'tornado';
             } else if (currentZone.id === 'everfree_forest') {
               if (roll < 0.3) kind = 'cutie_mark';
               else if (roll < 0.58) kind = 'changeling';
-              else if (roll < 0.78) kind = 'bat';
+              else if (roll < 0.8) kind = 'bat';
               else kind = 'cloud';
             } else if (currentZone.id === 'canterlot') {
               if (roll < 0.3) kind = 'cutie_mark';
@@ -1677,15 +1939,15 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
               lane,
               targetLane: lane,
               x: LANE_CENTERS[lane],
-              y: -36 - i * 32,
+              y: -36 - i * 36,
               kind,
               phase: Math.random() * Math.PI * 2,
               shifted: false,
               telegraph: 0,
             });
           }
-          const minGap = Math.max(0.35, 0.82 - (baseSpeed - 215) / 520);
-          spawnTimerRef.current = boosting ? minGap * 0.72 : minGap;
+          const minGap = Math.max(0.62, 0.96 - (baseSpeed - 165) / 520);
+          spawnTimerRef.current = boosting ? minGap * 0.78 : minGap;
         }
       }
 
@@ -1693,8 +1955,8 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
       let hudDirty = false;
       for (const ent of entitiesRef.current) {
         const isPlayerShot = ent.kind === 'player_missile' || ent.kind === 'party_cannon';
-        const fallSpeed = isPlayerShot ? -380 : effectiveSpeed;
-        ent.y += fallSpeed * dt;
+        const moveY = ent.vy !== undefined ? ent.vy : isPlayerShot ? -360 : effectiveSpeed;
+        ent.y += moveY * dt;
 
         if (ent.kind === 'cutie_mark' && hasMagnetRef.current && ent.y > 140 && ent.y < PLAYER_Y + 20) {
           const distToPlayer = Math.abs(ent.x - playerXRef.current);
@@ -1705,7 +1967,9 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
 
         if (ent.vx) {
           ent.x += ent.vx * dt;
-          if (ent.x < 36 || ent.x > CANVAS_W - 36) ent.vx = -ent.vx;
+          if (ent.kind === 'boss_projectile' && boss.id === 'discord') {
+            if (ent.x < 24 || ent.x > CANVAS_W - 24) ent.vx = -ent.vx;
+          }
         }
 
         if (ent.kind === 'party_cannon') {
@@ -1715,6 +1979,7 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
               boss.hp = Math.max(0, boss.hp - 3);
               boss.hitFlash = 0.28;
               gameAudio.sfxBossHit();
+              spawnConfetti(boss.x, 90, 32);
               addFloat(boss.x, 70, '-3 HP PARTY!', '#f472b6');
               shakeRef.current = 0.28;
               hudDirty = true;
@@ -1739,6 +2004,7 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
             if (hitIdx !== -1) {
               const target = entitiesRef.current[hitIdx];
               gameAudio.sfxBossHit();
+              spawnConfetti(target.x, target.y, 24);
               addFloat(target.x, target.y, 'BOOM!', '#f472b6');
               entitiesRef.current.splice(hitIdx, 1);
               continue;
@@ -1788,28 +2054,29 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
         if (ent.kind === 'tornado' && !boosting && ent.y > PLAYER_Y - 140 && ent.y < PLAYER_Y + 20) {
           const pullDir = Math.sign(ent.x - playerXRef.current);
           if (Math.abs(ent.x - playerXRef.current) < 120) {
-            playerXRef.current += pullDir * 44 * dt;
+            playerXRef.current += pullDir * 38 * dt;
           }
         }
 
-        if (!ent.vx && !(ent.kind === 'cutie_mark' && hasMagnetRef.current)) {
+        if (ent.vx === undefined && !(ent.kind === 'cutie_mark' && hasMagnetRef.current)) {
           const entTargetX = LANE_CENTERS[ent.targetLane];
           if (ent.kind === 'parasprite') {
             ent.x = entTargetX + Math.sin(now * 0.006 + ent.phase) * 24;
           } else {
-            ent.x += (entTargetX - ent.x) * Math.min(1, dt * 4.5);
+            ent.x += (entTargetX - ent.x) * Math.min(1, dt * 4.2);
           }
         }
 
         const dx = Math.abs(ent.x - playerXRef.current);
         const dy = Math.abs(ent.y - PLAYER_Y);
+        const hitR = ent.kind === 'boss_projectile' ? (ent.radius ?? 9) + 12 : PLAYER_R + 10;
 
-        if (dx < PLAYER_R + 12 && dy < PLAYER_R + 12) {
+        if (dx < hitR && dy < hitR) {
           if (ent.kind === 'heart') {
             const heal = hasBarrierRef.current ? 0.5 : 1;
             livesRef.current = Math.min(maxLivesRef.current, livesRef.current + heal);
             gameAudio.sfxHeart();
-            addFloat(ent.x, ent.y - 16, `+${heal} ❤️`, '#fb7185');
+            addFloat(ent.x, ent.y - 16, `+${heal} ❤️`, '#4ade80');
             hudDirty = true;
             continue;
           } else if (ent.kind === 'cutie_mark') {
@@ -1886,7 +2153,7 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
               if (livesRef.current <= 0) {
                 gameAudio.stopMusic();
                 const finalDist = Math.floor(distanceRef.current);
-                const score = Math.max(2, Math.min(20, Math.floor(finalDist / 25) + cutieMarksRef.current * 2));
+                const score = Math.max(2, Math.min(20, Math.floor(finalDist / 45) + cutieMarksRef.current * 2));
                 setFinalStats({
                   distance: finalDist,
                   cutieMarks: cutieMarksRef.current,
@@ -1911,7 +2178,7 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
           }
         }
 
-        if (ent.y < CANVAS_H + 50) {
+        if (ent.y < CANVAS_H + 60 && ent.x > -40 && ent.x < CANVAS_W + 40) {
           remaining.push(ent);
         }
       }
@@ -1943,7 +2210,7 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
     return () => {
       if (rafRef.current !== null) window.cancelAnimationFrame(rafRef.current);
     };
-  }, [phase, drawFrame, onComplete]);
+  }, [phase, drawFrame, onComplete, spawnConfetti]);
 
   const handleCanvasTap = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (phase !== 'playing') return;
@@ -2117,55 +2384,110 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
             style={{
               position: 'absolute',
               inset: 0,
-              background: 'rgba(15, 23, 42, 0.88)',
+              background:
+                cutsceneStep === 0
+                  ? 'linear-gradient(180deg, rgba(15,23,42,0.96), rgba(56,189,248,0.45))'
+                  : 'rgba(15, 23, 42, 0.92)',
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
               justifyContent: 'center',
               padding: '1.25rem',
               gap: '0.65rem',
+              transition: 'background 400ms ease',
             }}
           >
-            <h3 style={{ margin: 0, fontSize: '1.5rem', color: '#fde047' }}>
-              VICTORY!
-            </h3>
-            <p style={{ margin: 0, fontSize: '0.9rem', color: '#67e8f9', fontWeight: 'bold' }}>
-              EQUESTRIA SAVED — ALL 6 MANE PONIES UNITED!
-            </p>
+            {cutsceneStep === 0 && (
+              <>
+                <h3 style={{ margin: 0, fontSize: '1.35rem', color: '#67e8f9' }}>
+                  ✨ THE CRYSTAL HEART SHINES! ✨
+                </h3>
+                <p style={{ margin: 0, fontSize: '0.9rem', color: '#f8fafc' }}>
+                  King Sombra shatters into shadows as light sweeps across the Crystal Empire...
+                </p>
+              </>
+            )}
 
-            <div style={{ display: 'flex', gap: '6px', justifyContent: 'center', margin: '6px 0' }}>
-              {[rdFront, fluttershyFront, applejackFront, pinkieFront, twilightFront, rarityFront].map((imgSrc, i) => (
-                <img
-                  key={i}
-                  src={imgSrc}
-                  alt="Mane 6"
-                  style={{ width: '40px', height: '40px', borderRadius: '4px', border: '1px solid #fbbf24' }}
-                />
-              ))}
-            </div>
+            {cutsceneStep === 1 && (
+              <>
+                <h3 style={{ margin: 0, fontSize: '1.4rem', color: '#f472b6' }}>
+                  🌈 MANE 6 REUNITED! 🌈
+                </h3>
+                <div style={{ display: 'flex', gap: '6px', justifyContent: 'center', margin: '6px 0' }}>
+                  {[rdFront, fluttershyFront, applejackFront, pinkieFront, twilightFront, rarityFront].map((imgSrc, i) => (
+                    <img
+                      key={i}
+                      src={imgSrc}
+                      alt="Mane 6"
+                      style={{
+                        width: '42px',
+                        height: '42px',
+                        borderRadius: '6px',
+                        border: '2px solid #fde047',
+                        boxShadow: '0 0 10px rgba(253,224,71,0.55)',
+                      }}
+                    />
+                  ))}
+                </div>
+                <p style={{ margin: 0, fontSize: '0.88rem', color: '#cbd5e1' }}>
+                  &ldquo;Couldn&rsquo;t have cleared those skies without you!&rdquo;
+                </p>
+              </>
+            )}
 
-            <p style={{ margin: 0, fontSize: '0.88rem', color: '#f8fafc' }}>
-              Reached <strong>{finalStats.zoneName}</strong> •{' '}
-              <strong>{finalStats.distance}m</strong> • Score:{' '}
-              <strong>{finalStats.score} pts</strong>
-            </p>
-            <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', justifyContent: 'center', marginTop: '4px' }}>
-              <button
-                type="button"
-                className="mg-btn"
-                style={{ width: 'auto' }}
-                onClick={startGame}
-              >
-                ↻ Fly Again
-              </button>
+            {cutsceneStep >= 2 && (
+              <>
+                <h3 style={{ margin: 0, fontSize: '1.5rem', color: '#fde047' }}>
+                  VICTORY!
+                </h3>
+                <p style={{ margin: 0, fontSize: '0.88rem', color: '#67e8f9', fontWeight: 'bold' }}>
+                  EQUESTRIA SAVED — ALL 6 MANE PONIES UNITED!
+                </p>
+                <div style={{ display: 'flex', gap: '6px', justifyContent: 'center', margin: '6px 0' }}>
+                  {[rdFront, fluttershyFront, applejackFront, pinkieFront, twilightFront, rarityFront].map((imgSrc, i) => (
+                    <img
+                      key={i}
+                      src={imgSrc}
+                      alt="Mane 6"
+                      style={{ width: '40px', height: '40px', borderRadius: '4px', border: '1px solid #fbbf24' }}
+                    />
+                  ))}
+                </div>
+                <p style={{ margin: 0, fontSize: '0.88rem', color: '#f8fafc' }}>
+                  Reached <strong>{finalStats.zoneName}</strong> •{' '}
+                  <strong>{finalStats.distance}m</strong> • Score:{' '}
+                  <strong>{finalStats.score} pts</strong>
+                </p>
+                <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', justifyContent: 'center', marginTop: '4px' }}>
+                  <button
+                    type="button"
+                    className="mg-btn"
+                    style={{ width: 'auto' }}
+                    onClick={startGame}
+                  >
+                    ↻ Fly Again
+                  </button>
+                  <button
+                    type="button"
+                    className="mg-btn mg-btn-secondary"
+                    onClick={onBack}
+                  >
+                    ← Arcade
+                  </button>
+                </div>
+              </>
+            )}
+
+            {cutsceneStep < 2 && (
               <button
                 type="button"
                 className="mg-btn mg-btn-secondary"
-                onClick={onBack}
+                style={{ marginTop: '0.5rem', padding: '0.35rem 0.8rem', fontSize: '0.78rem' }}
+                onClick={() => setCutsceneStep(2)}
               >
-                ← Arcade
+                Skip Cutscene →
               </button>
-            </div>
+            )}
           </div>
         )}
 
