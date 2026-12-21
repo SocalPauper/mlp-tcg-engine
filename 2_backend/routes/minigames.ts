@@ -50,6 +50,45 @@ router.get('/status', authenticateToken, async (req: AuthenticatedRequest, res: 
   }
 });
 
+// GET /api/minigames/leaderboard
+router.get('/leaderboard', async (_req, res: Response) => {
+  try {
+    const { rows } = await pool.query(
+      `WITH best_per_player AS (
+         SELECT
+           r.game_id,
+           r.user_id,
+           MAX(r.score)::int AS score,
+           MIN(r.played_at) AS first_at
+         FROM game.minigame_rewards r
+         GROUP BY r.game_id, r.user_id
+       ),
+       ranked AS (
+         SELECT
+           b.game_id AS "gameId",
+           b.score,
+           COALESCE(u.username, 'Player') AS username,
+           b.first_at AS "playedAt",
+           ROW_NUMBER() OVER (
+             PARTITION BY b.game_id
+             ORDER BY b.score DESC, b.first_at ASC
+           ) AS rank
+         FROM best_per_player b
+         LEFT JOIN auth.users u ON u.id = b.user_id
+       )
+       SELECT "gameId", score, username, "playedAt", rank::int
+       FROM ranked
+       WHERE rank <= 5
+       ORDER BY "gameId", rank ASC`
+    );
+
+    return res.json({ leaders: rows });
+  } catch (err) {
+    console.error('[MINIGAMES LEADERBOARD ERROR]', err);
+    return res.status(500).json({ message: 'Failed to load arcade leaderboard.' });
+  }
+});
+
 // POST /api/minigames/claim
 router.post('/claim', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -87,14 +126,15 @@ router.post('/claim', authenticateToken, async (req: AuthenticatedRequest, res: 
     const dailyEarned = await getDailyEarned(userId);
     const remaining = Math.max(0, DAILY_CAP - dailyEarned);
 
-    const safeScore = Math.max(0, Math.min(maxForGame, Math.floor(Number(score) || 0)));
+    const rawScore = Math.max(0, Math.floor(Number(score) || 0));
+    const safeScore = Math.min(maxForGame, rawScore);
     const pointsAwarded = Math.min(safeScore, remaining);
 
-    // Log the play even if daily cap is reached
+    // Log rawScore for the arcade leaderboard, points_awarded stays capped
     await pool.query(
       `INSERT INTO game.minigame_rewards (user_id, game_id, score, points_awarded, meta)
        VALUES ($1, $2, $3, $4, $5)`,
-      [userId, gameId, safeScore, pointsAwarded, JSON.stringify(meta || {})]
+      [userId, gameId, rawScore, pointsAwarded, JSON.stringify(meta || {})]
     );
 
     let newBalance: number | undefined;

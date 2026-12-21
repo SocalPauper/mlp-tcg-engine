@@ -89,7 +89,27 @@
 .mg-lb-list {
   display: flex;
   flex-direction: column;
-  gap: 0.22rem;
+  gap: 0.45rem;
+  max-height: 220px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.mg-lb-game-block {
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding-top: 0.3rem;
+}
+
+.mg-lb-game-block:first-child {
+  border-top: none;
+  padding-top: 0;
+}
+
+.mg-lb-game-title {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: #fde047;
+  margin-bottom: 0.15rem;
 }
 
 .mg-lb-row {
@@ -105,6 +125,17 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.mg-lb-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #cbd5e1;
+}
+
+.mg-lb-empty {
+  color: #64748b;
 }
 
 .mg-lb-score {

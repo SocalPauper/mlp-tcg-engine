@@ -267,13 +267,28 @@ export const MiniGamesHub: React.FC = () => {
           <div className="mg-lb-title">🏆 High Scores</div>
           <div className="mg-lb-list">
             {MINI_GAMES.map((g) => {
-              const entry = leaders.find((l) => l.gameId === g.id);
+              const topFive = leaders
+                .filter((l) => l.gameId === g.id)
+                .sort((a, b) => b.score - a.score)
+                .slice(0, 5);
+
               return (
-                <div key={g.id} className="mg-lb-row">
-                  <span className="mg-lb-game">{g.title}</span>
-                  <strong className="mg-lb-score">
-                    {entry ? `${entry.score} (${entry.username})` : '—'}
-                  </strong>
+                <div key={g.id} className="mg-lb-game-block">
+                  <div className="mg-lb-game-title">{g.title}</div>
+                  {topFive.length === 0 ? (
+                    <div className="mg-lb-row">
+                      <span className="mg-lb-empty">—</span>
+                    </div>
+                  ) : (
+                    topFive.map((entry, idx) => (
+                      <div key={`${g.id}-${entry.username}-${idx}`} className="mg-lb-row">
+                        <span className="mg-lb-name">
+                          #{idx + 1} {entry.username}
+                        </span>
+                        <strong className="mg-lb-score">{entry.score}</strong>
+                      </div>
+                    ))
+                  )}
                 </div>
               );
             })}

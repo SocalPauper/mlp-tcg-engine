@@ -1628,10 +1628,15 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
       } else if (pointerTargetRef.current) {
         const dxp = pointerTargetRef.current.x - playerXRef.current;
         const dyp = pointerTargetRef.current.y - playerYRef.current;
-        const followRate = reduceMotion ? 1 : Math.min(1, dt * 16);
-        playerXRef.current += dxp * followRate;
-        playerYRef.current += dyp * followRate;
-        moveX = Math.max(-1, Math.min(1, dxp / 24));
+        const distToTarget = Math.hypot(dxp, dyp);
+
+        if (distToTarget > 1.5) {
+          const maxSpd = focusingRef.current ? PLAYER_FOCUS_SPEED : PLAYER_SPEED;
+          const step = Math.min(distToTarget, maxSpd * dt);
+          playerXRef.current += (dxp / distToTarget) * step;
+          playerYRef.current += (dyp / distToTarget) * step;
+          moveX = Math.max(-1, Math.min(1, dxp / 24));
+        }
       }
 
       playerXRef.current = Math.max(PLAYER_MIN_X, Math.min(PLAYER_MAX_X, playerXRef.current));
