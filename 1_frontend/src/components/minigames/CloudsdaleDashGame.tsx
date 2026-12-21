@@ -650,7 +650,7 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
 
   const startGame = useCallback(() => {
     gameAudio.unlock();
-    gameAudio.setMusicMood('sky');
+    gameAudio.setMusicMood('cloudsdale');
 
     playerLaneRef.current = 1;
     playerXRef.current = LANE_CENTERS[1];
@@ -1376,15 +1376,13 @@ export const CloudsdaleDashGame: React.FC<MiniGameProps> = ({
       const dist = distanceRef.current;
       const currentZone = getZoneForDistance(dist);
 
-      // Dynamic 8-bit soundtrack mood switching
-      if (boss.active) {
+// Dynamic soundtrack switching: Rainboom (Star) > Boss > Unique Stage Theme
+      if (boosting) {
+        gameAudio.setMusicMood('rainboom');
+      } else if (boss.active) {
         gameAudio.setMusicMood('boss');
-      } else if (currentZone.stageNum >= 5) {
-        gameAudio.setMusicMood('finale');
-      } else if (currentZone.stageNum >= 3) {
-        gameAudio.setMusicMood('mystic');
       } else {
-        gameAudio.setMusicMood('sky');
+        gameAudio.setMusicMood(currentZone.id);
       }
 
       if (!boss.active && stageTransitionTimerRef.current <= 0) {

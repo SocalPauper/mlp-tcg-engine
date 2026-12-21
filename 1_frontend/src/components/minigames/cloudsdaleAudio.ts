@@ -1,226 +1,294 @@
 // 4-Channel Procedural 16-bit Web Audio Engine
-// Dynamic 8-bar (128-step) tracks inspired by Mega Man X (Storm Eagle),
-// classic SNES action-platformers, and upbeat heroic motifs.
+// Unique thematic track for every single stage + dedicated Boss & Rainboom (Star) themes.
 // Zero external audio files, 100% copyright-free.
 
-type MusicMood = 'sky' | 'mystic' | 'finale' | 'boss' | 'none';
+export type MusicMood =
+  | 'cloudsdale'
+  | 'sweet_apple_acres'
+  | 'ponyville'
+  | 'everfree_forest'
+  | 'canterlot'
+  | 'crystal_empire'
+  | 'rainboom'
+  | 'boss'
+  | 'none';
 
 const NOTE: Record<string, number> = {
   C2: 65.41, D2: 73.42, E2: 82.41, F2: 87.31, G2: 98.0, A2: 110.0, B2: 123.47,
   C3: 130.81, D3: 146.83, E3: 164.81, F3: 174.61, G3: 196.0, A3: 220.0, B3: 246.94,
   C4: 261.63, D4: 293.66, E4: 329.63, F4: 349.23, G4: 392.0, A4: 440.0, B4: 493.88,
   C5: 523.25, D5: 587.33, E5: 659.25, F5: 698.46, G5: 783.99, A5: 880.0, B5: 987.77,
-  C6: 1046.5, D6: 1174.66, E6: 1318.51,
-  Bb2: 116.54, Bb3: 233.08, Bb4: 466.16,
+  C6: 1046.5, D6: 1174.66, E6: 1318.51, F6: 1396.91, G6: 1567.98,
+  Bb2: 116.54, Bb3: 233.08, Bb4: 466.16, Bb5: 932.33,
   Eb3: 155.56, Eb4: 311.13, Eb5: 622.25,
-  Ab3: 207.65, Ab4: 415.3,
+  Ab2: 103.83, Ab3: 207.65, Ab4: 415.3, Ab5: 830.61,
   Fs2: 92.5, Fs3: 185.0, Fs4: 369.99, Fs5: 739.99,
   Gs2: 103.83, Gs3: 207.65, Gs4: 415.3, Gs5: 830.61,
-  Cs4: 277.18, Cs5: 554.37,
+  Cs3: 138.59, Cs4: 277.18, Cs5: 554.37, Cs6: 1108.73,
 };
 
 interface TrackDef {
   tempoMs: number;
   leadType: OscillatorType;
   leadCutoff: number;
+  arpGain: number;
   lead: (string | null)[];
   arp: (string | null)[];
   bass: (string | null)[];
-  // K = kick, S = snare, H = hi-hat, B = kick+hat, X = snare+hat, C = crash+kick
   drums: (string | null)[];
 }
 
-// 128 steps = 8 full bars (A section + B section) for real arcade song structure
 const TRACKS: Record<Exclude<MusicMood, 'none'>, TrackDef> = {
-  // Stages 1–2: Storm Eagle–inspired soaring sky-rock anthem (E Minor -> G Major lift)
-  sky: {
+  // Stage 1: Cloudsdale — Soaring, breezy sky-rock theme (E Minor / G Major)
+  cloudsdale: {
     tempoMs: 108,
     leadType: 'sawtooth',
     leadCutoff: 2400,
+    arpGain: 0.011,
     lead: [
-      // Bar 1–4 (A Section: Heroic gallop)
       'E5', null, 'B4', 'E5', 'Fs5', null, 'G5', null, 'Fs5', 'E5', 'D5', null, 'B4', null, null, null,
       'C5', null, 'G4', 'C5', 'D5', null, 'E5', null, 'D5', 'C5', 'B4', null, 'A4', null, null, null,
-      'E5', null, 'B4', 'E5', 'G5', null, 'A5', null, 'B5', 'A5', 'G5', 'Fs5', 'E5', null, null, null,
-      'D5', null, 'Fs5', 'A5', 'G5', 'Fs5', 'E5', 'D5', 'E5', null, 'B4', null, null, null, null, null,
-      // Bar 5–8 (B Section: High-altitude soar + turnaround)
       'G5', null, 'B5', 'G5', 'Fs5', null, 'A5', 'Fs5', 'E5', null, 'G5', 'E5', 'D5', null, 'B4', null,
-      'C5', null, 'E5', 'G5', 'A5', null, 'G5', 'E5', 'Fs5', null, 'D5', 'A4', 'Fs5', null, null, null,
-      'G5', null, 'B5', 'D6', 'C6', 'B5', 'A5', 'G5', 'Fs5', null, 'A5', 'C6', 'B5', 'A5', 'G5', 'Fs5',
-      'E5', null, 'Fs5', 'G5', 'A5', null, 'B5', 'A5', 'G5', 'Fs5', 'E5', 'B4', 'E5', null, null, null,
+      'C5', null, 'E5', 'G5', 'A5', null, 'B5', 'A5', 'G5', 'Fs5', 'E5', 'B4', 'E5', null, null, null,
     ],
     arp: [
       'E4', 'G4', 'B4', 'E5', 'E4', 'G4', 'B4', 'E5', 'D4', 'Fs4', 'A4', 'D5', 'D4', 'Fs4', 'A4', 'D5',
       'C4', 'E4', 'G4', 'C5', 'C4', 'E4', 'G4', 'C5', 'A3', 'C4', 'E4', 'A4', 'A3', 'C4', 'E4', 'A4',
-      'E4', 'G4', 'B4', 'E5', 'E4', 'G4', 'B4', 'E5', 'G3', 'B3', 'D4', 'G4', 'G3', 'B3', 'D4', 'G4',
-      'D4', 'Fs4', 'A4', 'D5', 'D4', 'Fs4', 'A4', 'D5', 'E4', 'G4', 'B4', 'E5', 'B4', 'G4', 'E4', null,
-      // B Section shimmer
       'G3', 'B3', 'D4', 'G4', 'D4', 'Fs4', 'A4', 'D5', 'E4', 'G4', 'B4', 'E5', 'D4', 'Fs4', 'A4', 'D5',
-      'C4', 'E4', 'G4', 'C5', 'A3', 'C4', 'E4', 'A4', 'D4', 'Fs4', 'A4', 'D5', 'D4', 'Fs4', 'A4', 'D5',
-      'G3', 'B3', 'D4', 'G4', 'C4', 'E4', 'G4', 'C5', 'D4', 'Fs4', 'A4', 'D5', 'B3', 'Fs4', 'B4', 'D5',
-      'E4', 'G4', 'B4', 'E5', 'A3', 'C4', 'E4', 'A4', 'E4', 'G4', 'B4', 'E5', 'B4', 'G4', 'E4', null,
+      'C4', 'E4', 'G4', 'C5', 'A3', 'C4', 'E4', 'A4', 'E4', 'G4', 'B4', 'E5', 'B4', 'G4', 'E4', null,
     ],
     bass: [
       'E2', 'E2', 'E3', 'E2', null, 'E2', 'G2', 'A2', 'D2', 'D2', 'D3', 'D2', null, 'D2', 'Fs2', 'G2',
       'C2', 'C2', 'C3', 'C2', null, 'C2', 'E2', 'G2', 'A2', 'A2', 'A3', 'A2', null, 'A2', 'B2', 'D3',
-      'E2', 'E2', 'E3', 'E2', null, 'E2', 'G2', 'A2', 'G2', 'G2', 'G3', 'G2', null, 'G2', 'B2', 'C3',
-      'D2', 'D2', 'D3', 'D2', null, 'D2', 'A2', 'Fs2', 'E2', null, 'B2', 'E2', 'E2', null, 'D2', 'C2',
-      // B Section gallop
       'G2', 'G2', 'G3', 'G2', 'Fs2', 'Fs2', 'D3', 'Fs2', 'E2', 'E2', 'E3', 'E2', 'D2', 'D2', 'A2', 'D2',
-      'C2', 'C2', 'C3', 'C2', 'A2', 'A2', 'E3', 'A2', 'D2', 'D2', 'D3', 'D2', 'Fs2', 'Fs2', 'A2', 'D3',
-      'G2', 'G2', 'G3', 'G2', 'C2', 'C2', 'C3', 'C2', 'D2', 'D2', 'D3', 'D2', 'B2', 'B2', 'Fs3', 'B2',
-      'E2', 'E2', 'E3', 'E2', 'A2', 'A2', 'E3', 'A2', 'E2', null, 'B2', 'G2', 'E2', null, null, null,
+      'C2', 'C2', 'C3', 'C2', 'A2', 'A2', 'E3', 'A2', 'E2', null, 'B2', 'G2', 'E2', null, null, null,
     ],
     drums: [
       'C', 'H', 'B', 'H', 'X', 'H', 'K', 'H', 'B', 'H', 'B', 'H', 'X', 'H', 'K', 'S',
       'B', 'H', 'B', 'H', 'X', 'H', 'K', 'H', 'B', 'H', 'B', 'H', 'X', 'H', 'S', 'S',
-      'C', 'H', 'B', 'H', 'X', 'H', 'K', 'H', 'B', 'H', 'B', 'H', 'X', 'H', 'K', 'H',
-      'B', 'H', 'K', 'H', 'X', 'H', 'K', 'S', 'B', 'K', 'X', 'S', 'K', 'H', 'S', 'S',
       'C', 'H', 'B', 'H', 'X', 'H', 'B', 'H', 'B', 'H', 'K', 'H', 'X', 'H', 'K', 'S',
-      'B', 'H', 'B', 'H', 'X', 'H', 'B', 'H', 'B', 'H', 'S', 'S', 'X', 'H', 'K', 'S',
-      'C', 'H', 'B', 'H', 'X', 'H', 'B', 'H', 'B', 'H', 'B', 'H', 'X', 'H', 'S', 'S',
       'B', 'K', 'B', 'K', 'X', 'S', 'X', 'S', 'C', null, 'S', 'S', 'K', null, 'X', null,
     ],
   },
 
-  // Stages 3–4: Driving action-synth pulse (A Minor -> chromatic tension)
-  mystic: {
-    tempoMs: 106,
-    leadType: 'sawtooth',
-    leadCutoff: 2100,
+  // Stage 2: Sweet Apple Acres — Upbeat country-arcade barn dance bounce (G Major)
+  sweet_apple_acres: {
+    tempoMs: 118,
+    leadType: 'square',
+    leadCutoff: 2000,
+    arpGain: 0.009,
     lead: [
-      'A4', null, 'C5', 'E5', 'A5', null, 'G5', 'E5', 'F5', null, 'E5', 'D5', 'C5', 'B4', 'A4', null,
-      'D5', null, 'F5', 'A5', 'G5', null, 'F5', 'E5', 'E5', null, 'Gs5', 'E5', 'B4', null, null, null,
-      'A4', null, 'C5', 'E5', 'A5', 'G5', 'F5', 'E5', 'G5', null, 'F5', 'E5', 'D5', 'C5', 'B4', null,
-      'C5', null, 'E5', 'G5', 'F5', 'E5', 'D5', 'C5', 'B4', null, 'Gs4', 'B4', 'E5', null, null, null,
-      // B Section: Urgent climb
-      'E5', null, 'F5', 'E5', 'D5', null, 'E5', 'D5', 'C5', null, 'D5', 'C5', 'B4', null, 'A4', null,
-      'F5', null, 'G5', 'F5', 'E5', null, 'F5', 'E5', 'D5', null, 'E5', 'Fs5', 'Gs5', null, null, null,
-      'A5', null, 'G5', 'F5', 'E5', null, 'D5', 'C5', 'D5', null, 'F5', 'A5', 'Gs5', null, 'E5', null,
-      'A5', 'G5', 'F5', 'E5', 'D5', 'C5', 'B4', 'Gs4', 'A4', null, 'E5', 'C5', 'A4', null, null, null,
+      'G5', 'D5', 'B4', 'D5', 'G5', null, 'A5', 'G5', 'E5', 'C5', 'G4', 'C5', 'E5', null, 'D5', null,
+      'D5', 'Fs5', 'A5', 'G5', 'Fs5', null, 'E5', 'D5', 'G5', null, 'B5', 'A5', 'G5', null, null, null,
+      'C5', 'E5', 'G5', 'E5', 'C5', null, 'D5', 'E5', 'G4', 'B4', 'D5', 'B4', 'G4', null, 'A4', 'B4',
+      'A4', 'D5', 'Fs5', 'A5', 'G5', 'Fs5', 'E5', 'D5', 'G5', null, 'D5', 'B4', 'G4', null, null, null,
     ],
     arp: [
-      'A3', 'C4', 'E4', 'A4', 'E4', 'C4', 'A3', 'E4', 'F3', 'A3', 'C4', 'F4', 'C4', 'A3', 'F3', 'C4',
-      'D4', 'F4', 'A4', 'D5', 'A4', 'F4', 'D4', 'A4', 'E4', 'Gs4', 'B4', 'E5', 'B4', 'Gs4', 'E4', 'B4',
-      'A3', 'C4', 'E4', 'A4', 'E4', 'C4', 'A3', 'E4', 'G3', 'B3', 'D4', 'G4', 'D4', 'B3', 'G3', 'D4',
-      'C4', 'E4', 'G4', 'C5', 'G4', 'E4', 'C4', 'G4', 'E4', 'Gs4', 'B4', 'E5', 'B4', 'Gs4', 'E4', null,
-      'A3', 'C4', 'E4', 'A4', 'E4', 'C4', 'A3', 'E4', 'F3', 'A3', 'C4', 'F4', 'C4', 'A3', 'F3', 'C4',
-      'D4', 'F4', 'A4', 'D5', 'E4', 'Gs4', 'B4', 'E5', 'F3', 'A3', 'C4', 'F4', 'E4', 'Gs4', 'B4', 'E5',
-      'A3', 'C4', 'E4', 'A4', 'G3', 'B3', 'D4', 'G4', 'D4', 'F4', 'A4', 'D5', 'E4', 'Gs4', 'B4', 'E5',
-      'A3', 'C4', 'E4', 'A4', 'E4', 'Gs4', 'B4', 'E5', 'A3', 'C4', 'E4', 'A4', 'E4', 'C4', 'A3', null,
+      'G3', null, 'B3', 'D4', 'G3', null, 'B3', 'D4', 'C4', null, 'E4', 'G4', 'C4', null, 'E4', 'G4',
+      'D4', null, 'Fs4', 'A4', 'D4', null, 'Fs4', 'A4', 'G3', null, 'B3', 'D4', 'G3', null, 'B3', 'D4',
+      'C4', null, 'E4', 'G4', 'C4', null, 'E4', 'G4', 'G3', null, 'B3', 'D4', 'G3', null, 'B3', 'D4',
+      'D4', null, 'Fs4', 'A4', 'D4', null, 'Fs4', 'A4', 'G3', null, 'D4', 'B3', 'G3', null, null, null,
     ],
     bass: [
-      'A2', 'A2', 'A3', 'A2', null, 'A2', 'G2', 'A2', 'F2', 'F2', 'F3', 'F2', null, 'F2', 'E2', 'F2',
-      'D2', 'D2', 'D3', 'D2', null, 'D2', 'F2', 'D2', 'E2', 'E2', 'E3', 'E2', null, 'E2', 'Gs2', 'B2',
-      'A2', 'A2', 'A3', 'A2', null, 'A2', 'G2', 'A2', 'G2', 'G2', 'G3', 'G2', null, 'G2', 'D3', 'G2',
-      'C2', 'C2', 'C3', 'C2', null, 'C2', 'G2', 'C2', 'E2', 'E2', 'E3', 'E2', 'Gs2', null, 'B2', 'E2',
-      'A2', 'A2', 'E3', 'A2', 'A2', 'A2', 'G2', 'A2', 'F2', 'F2', 'C3', 'F2', 'F2', 'F2', 'E2', 'F2',
-      'D2', 'D2', 'A2', 'D2', 'E2', 'E2', 'B2', 'E2', 'F2', 'F2', 'C3', 'F2', 'E2', 'E2', 'Gs2', 'B2',
-      'A2', 'A2', 'A3', 'A2', 'G2', 'G2', 'G3', 'G2', 'D2', 'D2', 'D3', 'D2', 'E2', 'E2', 'Gs2', 'B2',
-      'A2', 'A2', 'G2', 'F2', 'E2', 'E2', 'B2', 'E2', 'A2', null, 'E2', 'C2', 'A2', null, null, null,
+      'G2', null, 'D3', null, 'G2', null, 'D3', null, 'C3', null, 'G2', null, 'C3', null, 'G2', null,
+      'D3', null, 'A2', null, 'D3', null, 'A2', null, 'G2', null, 'D3', 'B2', 'G2', null, 'A2', 'B2',
+      'C3', null, 'G2', null, 'C3', null, 'G2', null, 'G2', null, 'D3', null, 'G2', null, 'B2', null,
+      'D3', null, 'A2', null, 'D3', null, 'Fs2', 'A2', 'G2', null, 'D2', 'B2', 'G2', null, null, null,
+    ],
+    drums: [
+      'K', 'H', 'S', 'H', 'K', 'H', 'S', 'H', 'K', 'H', 'S', 'H', 'K', 'H', 'S', 'S',
+      'K', 'H', 'S', 'H', 'K', 'H', 'S', 'H', 'K', 'H', 'S', 'H', 'K', 'K', 'S', 'H',
+      'K', 'H', 'S', 'H', 'K', 'H', 'S', 'H', 'K', 'H', 'S', 'H', 'K', 'H', 'S', 'S',
+      'K', 'H', 'S', 'H', 'K', 'S', 'K', 'S', 'C', null, 'S', 'H', 'K', null, null, null,
+    ],
+  },
+
+  // Stage 3: Ponyville — Cheerful, bouncy pop-platformer groove (F Major)
+  ponyville: {
+    tempoMs: 112,
+    leadType: 'square',
+    leadCutoff: 2600,
+    arpGain: 0.012,
+    lead: [
+      'F5', null, 'A5', 'C6', 'Bb5', 'A5', 'G5', null, 'C5', null, 'E5', 'G5', 'A5', 'G5', 'F5', null,
+      'D5', null, 'F5', 'Bb5', 'A5', 'G5', 'F5', 'E5', 'G5', null, 'C5', 'E5', 'G5', null, null, null,
+      'A5', 'G5', 'F5', 'A5', 'C6', null, 'Bb5', 'A5', 'G5', 'F5', 'E5', 'G5', 'Bb5', null, 'A5', 'G5',
+      'F5', 'G5', 'A5', 'Bb5', 'C6', 'Bb5', 'A5', 'G5', 'F5', null, 'C5', 'A4', 'F4', null, null, null,
+    ],
+    arp: [
+      'F4', 'A4', 'C5', 'F4', 'F4', 'A4', 'C5', 'F4', 'C4', 'E4', 'G4', 'C4', 'C4', 'E4', 'G4', 'C4',
+      'Bb3', 'D4', 'F4', 'Bb3', 'Bb3', 'D4', 'F4', 'Bb3', 'C4', 'E4', 'G4', 'C4', 'C4', 'E4', 'G4', 'C4',
+      'F4', 'A4', 'C5', 'F4', 'F4', 'A4', 'C5', 'F4', 'C4', 'E4', 'G4', 'C4', 'C4', 'E4', 'G4', 'C4',
+      'Bb3', 'D4', 'F4', 'Bb3', 'C4', 'E4', 'G4', 'C4', 'F4', 'A4', 'C5', 'A4', 'F4', null, null, null,
+    ],
+    bass: [
+      'F2', 'F2', 'F3', null, 'F2', 'C3', 'F2', null, 'C2', 'C2', 'C3', null, 'C2', 'G2', 'C2', null,
+      'Bb2', 'Bb2', 'F3', null, 'Bb2', 'F2', 'Bb2', null, 'C2', 'C2', 'G2', 'C2', 'E2', 'G2', 'C3', null,
+      'F2', 'F2', 'C3', 'F2', 'F2', 'F3', 'C3', 'F2', 'C2', 'C2', 'G2', 'C2', 'C2', 'C3', 'G2', 'C2',
+      'Bb2', 'Bb2', 'F2', 'Bb2', 'C2', 'C2', 'G2', 'C2', 'F2', null, 'C2', 'A2', 'F2', null, null, null,
+    ],
+    drums: [
+      'K', 'H', 'H', 'H', 'S', 'H', 'K', 'H', 'K', 'H', 'H', 'H', 'S', 'H', 'K', 'H',
+      'K', 'H', 'H', 'H', 'S', 'H', 'K', 'H', 'K', 'H', 'S', 'S', 'K', 'H', 'S', 'S',
+      'K', 'H', 'H', 'H', 'S', 'H', 'K', 'H', 'K', 'H', 'H', 'H', 'S', 'H', 'K', 'H',
+      'K', 'K', 'S', 'H', 'K', 'K', 'S', 'S', 'C', null, 'S', 'H', 'K', null, null, null,
+    ],
+  },
+
+  // Stage 4: Everfree Forest — Spooky stalking harmonic-minor pulse (D Minor)
+  everfree_forest: {
+    tempoMs: 122,
+    leadType: 'sawtooth',
+    leadCutoff: 1450,
+    arpGain: 0.013,
+    lead: [
+      'D5', null, 'F5', 'E5', 'D5', null, 'Cs5', 'D5', 'Bb4', null, 'A4', 'G4', 'A4', null, null, null,
+      'D5', null, 'F5', 'G5', 'Ab4', null, 'G4', 'F4', 'E4', null, 'G4', 'Bb4', 'A4', null, null, null,
+      'F5', null, 'E5', 'D5', 'Cs5', null, 'E5', 'A5', 'G5', null, 'F5', 'E5', 'D5', null, null, null,
+      'Bb4', null, 'A4', 'G4', 'F4', 'E4', 'D4', 'Cs4', 'D4', null, 'A4', 'F4', 'D4', null, null, null,
+    ],
+    arp: [
+      'D4', 'F4', 'A4', 'F4', 'D4', 'F4', 'A4', 'F4', 'Bb3', 'D4', 'F4', 'D4', 'A3', 'Cs4', 'E4', 'Cs4',
+      'D4', 'F4', 'A4', 'F4', 'Ab3', 'C4', 'Eb4', 'C4', 'G3', 'Bb3', 'D4', 'Bb3', 'A3', 'Cs4', 'E4', 'Cs4',
+      'D4', 'F4', 'A4', 'F4', 'A3', 'Cs4', 'E4', 'Cs4', 'G3', 'Bb3', 'D4', 'Bb3', 'D4', 'F4', 'A4', 'F4',
+      'Bb3', 'D4', 'F4', 'D4', 'A3', 'Cs4', 'E4', 'Cs4', 'D4', 'F4', 'A4', 'F4', 'D4', null, null, null,
+    ],
+    bass: [
+      'D2', null, 'D2', null, 'D2', 'F2', 'E2', null, 'Bb2', null, 'Bb2', null, 'A2', null, 'Cs3', null,
+      'D2', null, 'D2', null, 'Ab2', null, 'G2', null, 'G2', null, 'G2', null, 'A2', null, 'A2', 'G2',
+      'D2', null, 'D2', null, 'A2', null, 'A2', null, 'G2', null, 'G2', null, 'D2', null, 'F2', null,
+      'Bb2', null, 'Bb2', null, 'A2', null, 'A2', 'Cs3', 'D2', null, 'A2', 'F2', 'D2', null, null, null,
+    ],
+    drums: [
+      'K', null, 'H', null, 'S', null, 'H', 'K', 'K', null, 'H', null, 'S', null, 'H', null,
+      'K', null, 'H', null, 'S', null, 'H', 'K', 'K', null, 'H', 'S', 'S', 'H', 'K', null,
+      'K', null, 'H', null, 'S', null, 'H', 'K', 'K', null, 'H', null, 'S', null, 'H', null,
+      'K', 'K', 'S', null, 'K', 'K', 'S', 'S', 'C', null, 'S', null, 'K', null, null, null,
+    ],
+  },
+
+  // Stage 5: Canterlot — Regal brassy fanfare anthem (C Minor)
+  canterlot: {
+    tempoMs: 104,
+    leadType: 'sawtooth',
+    leadCutoff: 2300,
+    arpGain: 0.012,
+    lead: [
+      'C5', 'C5', null, 'G5', 'Eb5', null, 'D5', 'C5', 'Ab4', null, 'C5', 'Eb5', 'G5', null, 'F5', 'Eb5',
+      'D5', 'D5', null, 'G5', 'F5', 'Eb5', 'D5', 'C5', 'B4', null, 'D5', 'F5', 'G5', null, null, null,
+      'C5', 'C5', null, 'Eb5', 'G5', null, 'C6', 'Bb5', 'Ab5', null, 'G5', 'F5', 'Eb5', 'D5', 'C5', null,
+      'F5', 'Eb5', 'D5', 'C5', 'B4', 'C5', 'D5', 'G5', 'C6', null, 'G5', 'Eb5', 'C5', null, null, null,
+    ],
+    arp: [
+      'C4', 'Eb4', 'G4', 'C5', 'C4', 'Eb4', 'G4', 'C5', 'Ab3', 'C4', 'Eb4', 'Ab4', 'Ab3', 'C4', 'Eb4', 'Ab4',
+      'G3', 'B3', 'D4', 'G4', 'G3', 'B3', 'D4', 'G4', 'G3', 'B3', 'D4', 'G4', 'G3', 'B3', 'D4', 'G4',
+      'C4', 'Eb4', 'G4', 'C5', 'C4', 'Eb4', 'G4', 'C5', 'Ab3', 'C4', 'Eb4', 'Ab4', 'F3', 'Ab3', 'C4', 'F4',
+      'G3', 'B3', 'D4', 'G4', 'G3', 'B3', 'D4', 'G4', 'C4', 'Eb4', 'G4', 'C5', 'G4', 'Eb4', 'C4', null,
+    ],
+    bass: [
+      'C3', 'C2', 'C3', 'C2', 'C3', 'C2', 'C3', 'Bb2', 'Ab2', 'Ab2', 'Eb3', 'Ab2', 'Ab2', 'Eb2', 'Ab2', 'Bb2',
+      'G2', 'G2', 'D3', 'G2', 'G2', 'D2', 'G2', 'F2', 'G2', 'G2', 'D3', 'G2', 'G2', 'G2', 'B2', 'D3',
+      'C3', 'C2', 'C3', 'C2', 'C3', 'C2', 'C3', 'Bb2', 'Ab2', 'Ab2', 'Eb3', 'Ab2', 'F2', 'F2', 'C3', 'F2',
+      'G2', 'G2', 'D3', 'G2', 'G2', 'G2', 'B2', 'D3', 'C3', null, 'G2', 'Eb2', 'C2', null, null, null,
     ],
     drums: [
       'C', 'H', 'B', 'H', 'X', 'H', 'K', 'H', 'B', 'H', 'B', 'H', 'X', 'H', 'K', 'S',
-      'B', 'H', 'B', 'H', 'X', 'H', 'K', 'H', 'B', 'K', 'S', 'S', 'X', 'H', 'K', 'S',
+      'B', 'H', 'B', 'H', 'X', 'H', 'K', 'H', 'B', 'K', 'S', 'S', 'X', 'H', 'S', 'S',
       'C', 'H', 'B', 'H', 'X', 'H', 'K', 'H', 'B', 'H', 'B', 'H', 'X', 'H', 'K', 'H',
-      'B', 'H', 'K', 'H', 'X', 'H', 'K', 'S', 'B', 'K', 'X', 'S', 'B', 'H', 'S', 'S',
-      'C', 'H', 'B', 'H', 'X', 'H', 'B', 'H', 'B', 'H', 'B', 'H', 'X', 'H', 'K', 'S',
-      'B', 'H', 'B', 'H', 'X', 'H', 'B', 'H', 'B', 'H', 'S', 'S', 'X', 'H', 'S', 'S',
-      'C', 'H', 'B', 'H', 'X', 'H', 'B', 'H', 'B', 'H', 'B', 'H', 'X', 'H', 'S', 'S',
       'B', 'K', 'B', 'K', 'X', 'S', 'X', 'S', 'C', null, 'S', 'S', 'K', null, 'X', null,
     ],
   },
 
-  // Stages 5–6: High-energy Crystal Empire anthem (D Minor)
-  finale: {
+  // Stage 6: Crystal Empire — Shimmering high-speed crystal finale (F# Minor / A Major)
+  crystal_empire: {
     tempoMs: 98,
     leadType: 'sawtooth',
-    leadCutoff: 2550,
+    leadCutoff: 2800,
+    arpGain: 0.014,
     lead: [
-      'D5', null, 'F5', 'A5', 'D6', null, 'C6', 'A5', 'Bb4', null, 'D5', 'F5', 'A5', null, 'G5', 'F5',
-      'G5', null, 'Bb4', 'D5', 'G5', null, 'F5', 'E5', 'A5', null, 'E5', 'Cs5', 'A4', null, null, null,
-      'D5', null, 'F5', 'A5', 'D6', 'C6', 'Bb4', 'A5', 'C5', null, 'E5', 'G5', 'C6', null, 'Bb4', 'A5',
-      'Bb4', 'A5', 'G5', 'F5', 'E5', 'F5', 'G5', 'A5', 'D6', null, 'A5', 'F5', 'D5', null, null, null,
-      // B Section: Soaring finale push
-      'A5', null, 'D6', 'A5', 'G5', null, 'C6', 'G5', 'F5', null, 'Bb4', 'F5', 'E5', null, 'A5', 'G5',
-      'F5', null, 'A5', 'C6', 'Bb4', null, 'D5', 'F5', 'G5', null, 'Bb4', 'D5', 'A5', null, null, null,
-      'D6', 'C6', 'Bb4', 'A5', 'G5', 'F5', 'E5', 'D5', 'F5', null, 'A5', 'D6', 'C6', null, 'A5', 'G5',
-      'A5', null, 'G5', 'F5', 'E5', 'F5', 'G5', 'A5', 'D6', null, 'A5', 'F5', 'D5', null, null, null,
+      'Fs5', null, 'A5', 'Cs6', 'Fs6' in NOTE ? 'Fs6' : 'E6', null, 'Cs6', 'A5', 'D5', null, 'Fs5', 'A5', 'D6', null, 'Cs6', 'B5',
+      'A5', null, 'Cs6', 'E6', 'D6', null, 'Cs6', 'B5', 'Cs6', null, 'A5', 'Fs5', 'Cs5', null, null, null,
+      'Fs5', null, 'A5', 'Cs6', 'B5', 'A5', 'Gs5', 'Fs5', 'E5', null, 'Gs5', 'B5', 'E6', null, 'Cs6', 'B5',
+      'D5', 'E5', 'Fs5', 'A5', 'Gs5', 'Fs5', 'E5', 'Cs5', 'Fs5', null, 'Cs5', 'A4', 'Fs4', null, null, null,
     ],
     arp: [
-      'D4', 'F4', 'A4', 'D5', 'D4', 'F4', 'A4', 'D5', 'Bb3', 'D4', 'F4', 'Bb4', 'Bb3', 'D4', 'F4', 'Bb4',
-      'G3', 'Bb3', 'D4', 'G4', 'G3', 'Bb3', 'D4', 'G4', 'A3', 'Cs4', 'E4', 'A4', 'A3', 'E4', 'A4', 'E4',
-      'D4', 'F4', 'A4', 'D5', 'D4', 'F4', 'A4', 'D5', 'C4', 'E4', 'G4', 'C5', 'C4', 'E4', 'G4', 'C5',
-      'Bb3', 'D4', 'F4', 'Bb4', 'A3', 'Cs4', 'E4', 'A4', 'D4', 'F4', 'A4', 'D5', 'A4', 'F4', 'D4', null,
-      'D4', 'F4', 'A4', 'D5', 'C4', 'E4', 'G4', 'C5', 'Bb3', 'D4', 'F4', 'Bb4', 'A3', 'Cs4', 'E4', 'A4',
-      'F3', 'A3', 'C4', 'F4', 'Bb3', 'D4', 'F4', 'Bb4', 'G3', 'Bb3', 'D4', 'G4', 'A3', 'Cs4', 'E4', 'A4',
-      'D4', 'F4', 'A4', 'D5', 'Bb3', 'D4', 'F4', 'Bb4', 'C4', 'E4', 'G4', 'C5', 'A3', 'Cs4', 'E4', 'A4',
-      'D4', 'F4', 'A4', 'D5', 'A3', 'Cs4', 'E4', 'A4', 'D4', 'F4', 'A4', 'D5', 'A4', 'F4', 'D4', null,
+      'Fs4', 'A4', 'Cs5', 'Fs4', 'Fs4', 'A4', 'Cs5', 'Fs4', 'D4', 'Fs4', 'A4', 'D4', 'D4', 'Fs4', 'A4', 'D4',
+      'A3', 'Cs4', 'E4', 'A3', 'A3', 'Cs4', 'E4', 'A3', 'Cs4', 'E4', 'Gs4', 'Cs4', 'Cs4', 'E4', 'Gs4', 'Cs4',
+      'Fs4', 'A4', 'Cs5', 'Fs4', 'Fs4', 'A4', 'Cs5', 'Fs4', 'E4', 'Gs4', 'B4', 'E4', 'E4', 'Gs4', 'B4', 'E4',
+      'D4', 'Fs4', 'A4', 'D4', 'Cs4', 'E4', 'Gs4', 'Cs4', 'Fs4', 'A4', 'Cs5', 'A4', 'Fs4', null, null, null,
     ],
     bass: [
-      'D3', 'D2', 'D3', 'D2', 'D3', 'D2', 'D3', 'C3', 'Bb2', 'Bb2', 'F3', 'Bb2', 'Bb2', 'F2', 'Bb2', 'C3',
-      'G2', 'G2', 'D3', 'G2', 'G2', 'D2', 'G2', 'F2', 'A2', 'A2', 'E3', 'A2', 'A2', 'A2', 'E2', 'G2',
-      'D3', 'D2', 'D3', 'D2', 'D3', 'D2', 'D3', 'C3', 'C3', 'C2', 'G2', 'C3', 'C3', 'C2', 'G2', 'Bb2',
-      'Bb2', 'Bb2', 'F2', 'Bb2', 'A2', 'A2', 'E2', 'A2', 'D3', null, 'A2', 'F2', 'D2', null, null, null,
-      'D3', 'D2', 'D3', 'D2', 'C3', 'C2', 'C3', 'C2', 'Bb2', 'Bb2', 'F3', 'Bb2', 'A2', 'A2', 'E3', 'A2',
-      'F2', 'F2', 'C3', 'F2', 'Bb2', 'Bb2', 'F3', 'Bb2', 'G2', 'G2', 'D3', 'G2', 'A2', 'A2', 'E3', 'A2',
-      'D3', 'D2', 'D3', 'D2', 'Bb2', 'Bb2', 'F3', 'Bb2', 'C3', 'C2', 'G2', 'C3', 'A2', 'A2', 'E3', 'A2',
-      'Bb2', 'Bb2', 'F2', 'Bb2', 'A2', 'A2', 'E2', 'A2', 'D3', null, 'A2', 'F2', 'D2', null, null, null,
+      'Fs2', 'Fs2', 'Cs3', 'Fs2', 'Fs2', 'Fs2', 'Cs3', 'Fs2', 'D2', 'D2', 'A2', 'D2', 'D2', 'D2', 'A2', 'D2',
+      'A2', 'A2', 'E3', 'A2', 'A2', 'A2', 'E3', 'A2', 'Cs3', 'Cs3', 'Gs2', 'Cs3', 'Cs3', 'Cs3', 'Gs2', 'E2',
+      'Fs2', 'Fs2', 'Cs3', 'Fs2', 'Fs2', 'Fs2', 'Cs3', 'Fs2', 'E2', 'E2', 'B2', 'E2', 'E2', 'E2', 'B2', 'E2',
+      'D2', 'D2', 'A2', 'D2', 'Cs3', 'Cs3', 'Gs2', 'Cs3', 'Fs2', null, 'Cs2', 'A2', 'Fs2', null, null, null,
     ],
     drums: [
-      'C', 'H', 'K', 'H', 'X', 'H', 'K', 'H', 'B', 'H', 'K', 'H', 'X', 'H', 'K', 'S',
-      'B', 'H', 'K', 'H', 'X', 'H', 'K', 'H', 'B', 'K', 'S', 'S', 'X', 'H', 'K', 'H',
-      'C', 'H', 'K', 'H', 'X', 'H', 'K', 'H', 'B', 'H', 'K', 'H', 'X', 'H', 'K', 'S',
-      'B', 'K', 'B', 'K', 'X', 'S', 'X', 'S', 'C', null, 'S', 'S', 'K', null, 'X', null,
       'C', 'H', 'B', 'H', 'X', 'H', 'B', 'H', 'B', 'H', 'B', 'H', 'X', 'H', 'K', 'S',
-      'B', 'H', 'B', 'H', 'X', 'H', 'B', 'H', 'B', 'H', 'S', 'S', 'X', 'H', 'S', 'S',
-      'C', 'H', 'B', 'H', 'X', 'H', 'B', 'H', 'B', 'H', 'B', 'H', 'X', 'H', 'S', 'S',
+      'B', 'H', 'B', 'H', 'X', 'H', 'B', 'H', 'B', 'K', 'S', 'S', 'X', 'H', 'S', 'S',
+      'C', 'H', 'B', 'H', 'X', 'H', 'B', 'H', 'B', 'H', 'B', 'H', 'X', 'H', 'K', 'S',
       'B', 'K', 'B', 'K', 'X', 'S', 'X', 'S', 'C', null, 'S', 'S', 'K', null, 'X', null,
     ],
   },
 
-  // Relentless Boss Battle (E Minor: fast double-kick + chromatic tension)
+  // SONIC RAINBOOM: Super Mario Starman–inspired frantic invincible theme!
+  rainboom: {
+    tempoMs: 76,
+    leadType: 'square',
+    leadCutoff: 3400,
+    arpGain: 0.015,
+    lead: [
+      'C6', 'C6', 'C6', null, 'C6', null, 'G5', 'C6', 'C6', 'C6', null, 'C6', null, 'G5', 'C6', null,
+      'B5', 'B5', 'B5', null, 'B5', null, 'F5', 'B5', 'B5', 'B5', null, 'B5', null, 'F5', 'B5', null,
+      'C6', 'C6', 'C6', null, 'D6', null, 'E6', 'F6', 'G6', null, 'E6', 'C6', 'G5', 'E5', 'C5', null,
+      'D6', 'D6', 'D6', null, 'E6', null, 'F6', 'D6', 'G5', 'A5', 'B5', 'C6', 'D6', 'E6', 'F6', 'G6',
+    ],
+    arp: [
+      'C5', 'E5', 'G5', 'C6', 'C5', 'E5', 'G5', 'C6', 'C5', 'E5', 'G5', 'C6', 'C5', 'E5', 'G5', 'C6',
+      'D5', 'F5', 'G5', 'B5', 'D5', 'F5', 'G5', 'B5', 'D5', 'F5', 'G5', 'B5', 'D5', 'F5', 'G5', 'B5',
+      'C5', 'E5', 'G5', 'C6', 'D5', 'F5', 'A5', 'D6', 'E5', 'G5', 'C6', 'E6', 'C5', 'E5', 'G5', 'C6',
+      'D5', 'F5', 'A5', 'D6', 'D5', 'F5', 'A5', 'D6', 'G4', 'B4', 'D5', 'G5', 'B4', 'D5', 'G5', 'B5',
+    ],
+    bass: [
+      'C3', 'C4', 'C3', 'C4', 'C3', 'C4', 'G3', 'C4', 'C3', 'C4', 'C3', 'C4', 'G3', 'C4', 'C3', 'C4',
+      'B2', 'B3', 'B2', 'B3', 'B2', 'B3', 'F3', 'B3', 'B2', 'B3', 'B2', 'B3', 'G3', 'B3', 'B2', 'B3',
+      'C3', 'C4', 'C3', 'C4', 'D3', 'D4', 'D3', 'D4', 'E3', 'E4', 'E3', 'E4', 'C3', 'C4', 'G3', 'C4',
+      'D3', 'D4', 'D3', 'D4', 'D3', 'D4', 'D3', 'D4', 'G2', 'G3', 'A2', 'A3', 'B2', 'B3', 'G2', 'G3',
+    ],
+    drums: [
+      'C', 'H', 'B', 'H', 'X', 'H', 'B', 'H', 'B', 'H', 'B', 'H', 'X', 'H', 'B', 'S',
+      'B', 'H', 'B', 'H', 'X', 'H', 'B', 'H', 'B', 'H', 'B', 'H', 'X', 'S', 'B', 'S',
+      'C', 'H', 'B', 'H', 'X', 'H', 'B', 'H', 'B', 'H', 'B', 'H', 'X', 'H', 'B', 'S',
+      'B', 'K', 'B', 'K', 'X', 'S', 'X', 'S', 'B', 'K', 'X', 'S', 'C', 'K', 'S', 'S',
+    ],
+  },
+
+  // Boss Battle: Relentless double-kick E Minor battle theme
   boss: {
     tempoMs: 92,
     leadType: 'sawtooth',
     leadCutoff: 2700,
+    arpGain: 0.012,
     lead: [
       'E5', 'E5', null, 'F5', 'E5', null, 'D5', 'C5', 'B4', 'C5', 'D5', 'E5', 'Fs5', null, 'E5', null,
       'G5', 'G5', null, 'A5', 'G5', null, 'Fs5', 'E5', 'D5', null, 'E5', 'Fs5', 'G5', null, null, null,
-      'E5', 'E5', null, 'G5', 'E5', null, 'B5', 'A5', 'G5', null, 'Fs5', 'E5', 'D5', 'C5', 'B4', null,
-      'C5', 'B4', 'A4', 'B4', 'C5', 'D5', 'E5', 'Fs5', 'G5', null, 'Fs5', 'E5', 'E5', null, null, null,
-      // B Section: Boss rage phase
       'B5', null, 'G5', 'E5', 'B5', null, 'A5', 'G5', 'Fs5', null, 'D5', 'B4', 'Fs5', null, 'E5', 'D5',
-      'C5', null, 'E5', 'G5', 'B5', null, 'A5', 'G5', 'Fs5', 'G5', 'A5', 'B5', 'B5', null, null, null,
-      'E5', 'Fs5', 'G5', 'A5', 'B5', 'A5', 'G5', 'Fs5', 'E5', 'F5', 'E5', 'D5', 'C5', 'B4', 'A4', null,
-      'B4', 'C5', 'D5', 'E5', 'Fs5', 'G5', 'A5', 'B5', 'E5', null, 'B4', 'E5', 'E5', null, null, null,
+      'C5', 'B4', 'A4', 'B4', 'C5', 'D5', 'E5', 'Fs5', 'G5', null, 'Fs5', 'E5', 'E5', null, null, null,
     ],
     arp: [
       'E4', 'G4', 'B4', 'E5', 'E4', 'G4', 'B4', 'E5', 'D4', 'Fs4', 'A4', 'D5', 'D4', 'Fs4', 'A4', 'D5',
       'C4', 'E4', 'G4', 'C5', 'C4', 'E4', 'G4', 'C5', 'B3', 'D4', 'Fs4', 'B4', 'B3', 'Fs4', 'B4', 'Fs4',
-      'E4', 'G4', 'B4', 'E5', 'E4', 'G4', 'B4', 'E5', 'C4', 'E4', 'G4', 'C5', 'D4', 'Fs4', 'A4', 'D5',
-      'C4', 'E4', 'G4', 'C5', 'B3', 'D4', 'Fs4', 'B4', 'E4', 'G4', 'B4', 'E5', 'B4', 'G4', 'E4', null,
       'E4', 'G4', 'B4', 'E5', 'E4', 'G4', 'B4', 'E5', 'B3', 'D4', 'Fs4', 'B4', 'B3', 'D4', 'Fs4', 'B4',
-      'C4', 'E4', 'G4', 'C5', 'C4', 'E4', 'G4', 'C5', 'B3', 'D4', 'Fs4', 'B4', 'B3', 'D4', 'Fs4', 'B4',
-      'E4', 'G4', 'B4', 'E5', 'D4', 'Fs4', 'A4', 'D5', 'C4', 'E4', 'G4', 'C5', 'A3', 'C4', 'E4', 'A4',
-      'B3', 'D4', 'Fs4', 'B4', 'B3', 'D4', 'Fs4', 'B4', 'E4', 'G4', 'B4', 'E5', 'B4', 'G4', 'E4', null,
+      'C4', 'E4', 'G4', 'C5', 'B3', 'D4', 'Fs4', 'B4', 'E4', 'G4', 'B4', 'E5', 'B4', 'G4', 'E4', null,
     ],
     bass: [
       'E2', 'E2', 'E3', 'E2', 'E2', 'E2', 'E3', 'D2', 'D2', 'D2', 'D3', 'D2', 'D2', 'D2', 'D3', 'C2',
       'C2', 'C2', 'C3', 'C2', 'C2', 'C2', 'C3', 'B2', 'B2', 'B2', 'B3', 'B2', 'B2', 'B2', 'E2', 'Fs2',
-      'E2', 'E2', 'E3', 'E2', 'E2', 'E2', 'E3', 'E2', 'C2', 'C2', 'C3', 'C2', 'D2', 'D2', 'D3', 'D2',
-      'C2', 'C2', 'C3', 'C2', 'B2', 'B2', 'B3', 'B2', 'E2', 'E2', 'B2', 'E2', 'E2', null, null, null,
       'E2', 'E2', 'E3', 'E2', 'E2', 'E2', 'E3', 'E2', 'B2', 'B2', 'B3', 'B2', 'B2', 'B2', 'B3', 'B2',
-      'C2', 'C2', 'C3', 'C2', 'C2', 'C2', 'C3', 'C2', 'B2', 'B2', 'Fs3', 'B2', 'B2', 'B2', 'Fs2', 'A2',
-      'E2', 'E2', 'E3', 'E2', 'D2', 'D2', 'D3', 'D2', 'C2', 'C2', 'C3', 'C2', 'A2', 'A2', 'E3', 'A2',
-      'B2', 'B2', 'Fs3', 'B2', 'B2', 'B2', 'Fs2', 'A2', 'E2', 'E2', 'B2', 'E2', 'E2', null, null, null,
+      'C2', 'C2', 'C3', 'C2', 'B2', 'B2', 'B3', 'B2', 'E2', 'E2', 'B2', 'E2', 'E2', null, null, null,
     ],
     drums: [
       'C', 'K', 'B', 'H', 'X', 'H', 'B', 'K', 'B', 'H', 'K', 'H', 'X', 'H', 'K', 'S',
-      'B', 'K', 'B', 'H', 'X', 'H', 'B', 'K', 'B', 'K', 'S', 'S', 'X', 'S', 'X', 'S',
-      'C', 'K', 'B', 'H', 'X', 'H', 'B', 'K', 'B', 'H', 'K', 'H', 'X', 'H', 'K', 'S',
-      'B', 'K', 'B', 'K', 'X', 'S', 'X', 'S', 'C', 'K', 'X', 'X', 'B', null, 'X', null,
-      'C', 'K', 'B', 'H', 'X', 'H', 'B', 'K', 'B', 'K', 'B', 'H', 'X', 'H', 'K', 'S',
       'B', 'K', 'B', 'H', 'X', 'H', 'B', 'K', 'B', 'K', 'S', 'S', 'X', 'S', 'X', 'S',
       'C', 'K', 'B', 'H', 'X', 'H', 'B', 'K', 'B', 'K', 'B', 'H', 'X', 'H', 'K', 'S',
       'B', 'K', 'B', 'K', 'X', 'S', 'X', 'S', 'C', 'K', 'X', 'X', 'B', null, 'X', null,
@@ -307,26 +375,22 @@ class CloudsdaleAudioEngine {
       const idx = this.step % track.lead.length;
       const sec = track.tempoMs / 1000;
 
-      // 1. Lead melody with subtle vibrato & punchy filter
       const leadNote = track.lead[idx];
       if (leadNote && NOTE[leadNote]) {
         const sustain = track.lead[(idx + 1) % track.lead.length] === null ? sec * 1.9 : sec * 1.1;
         this.playLeadTone(NOTE[leadNote], track.leadType, sustain, 0.036, track.leadCutoff);
       }
 
-      // 2. Subtle SNES harmony shimmer (kept low so it never muddies the lead)
       const arpNote = track.arp[idx];
       if (arpNote && NOTE[arpNote]) {
-        this.playFilteredTone(NOTE[arpNote], 'square', sec * 0.65, 0.011, 1150);
+        this.playFilteredTone(NOTE[arpNote], 'square', sec * 0.65, track.arpGain, 1200);
       }
 
-      // 3. Driving syncopated bassline
       const bassNote = track.bass[idx];
       if (bassNote && NOTE[bassNote]) {
         this.playFilteredTone(NOTE[bassNote], 'triangle', sec * 0.92, 0.078, 820);
       }
 
-      // 4. Drum kit (Kick / Snare / Hi-hat / Crash)
       const drum = track.drums[idx];
       if (drum) {
         if (drum === 'K' || drum === 'B' || drum === 'C') this.playKick();
@@ -357,7 +421,6 @@ class CloudsdaleAudioEngine {
     osc.type = type;
     osc.frequency.setValueAtTime(freq, now);
 
-    // Subtle pitch vibrato on sustained notes
     lfo.type = 'sine';
     lfo.frequency.setValueAtTime(6.5, now);
     lfoGain.gain.setValueAtTime(freq * 0.006, now);
