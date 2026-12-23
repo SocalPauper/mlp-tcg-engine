@@ -137,22 +137,20 @@ function resolveImportedCardId(rawId: string, cardMap: Map<string, Card>): Card 
 
   const shining = cleaned.startsWith('※') || cleaned.endsWith('-S');
   const coreId = cleaned.replace(/^※+/, '').replace(/-S$/i, '');
+  const baseNoDN = coreId.replace(/-?[DN]$/i, '');
   const candidates: string[] = [];
 
   if (shining) {
-    candidates.push(`${coreId}-S`);
-    if (/-ER\d+[DN]$/i.test(coreId)) {
-      candidates.push(`${coreId.replace(/[DN]$/i, '')}-S`);
-    }
-    candidates.push(coreId);
-    if (/-ER\d+[DN]$/i.test(coreId)) {
-      candidates.push(coreId.replace(/[DN]$/i, ''));
-    }
+    candidates.push(`${coreId}-S`, `${baseNoDN}-S`, coreId, baseNoDN);
   } else {
-    candidates.push(coreId);
-    if (/-ER\d+[DN]$/i.test(coreId)) {
-      candidates.push(coreId.replace(/[DN]$/i, ''));
-    }
+    candidates.push(
+      coreId,
+      baseNoDN,
+      `${baseNoDN}-D`,
+      `${baseNoDN}-N`,
+      `${baseNoDN}D`,
+      `${baseNoDN}N`
+    );
   }
 
   for (const candidate of candidates) {
@@ -647,13 +645,32 @@ export default function DeckBuilder({
     return total;
   }, [maneCard, groupedStories, groupedScenes, groupedMain, ownedCounts]);
 
+  const wishlistTextList = useMemo(() => {
+    const lines: string[] = [];
+    if (maneCard && isCardLocked(maneCard)) {
+      lines.push(`1x ${formatDisplayCardId(maneCard.id)} ${maneCard.name} (Wish List)`);
+    }
+    for (const g of [...groupedStories, ...groupedScenes, ...groupedMain]) {
+      if (g.isWishlist) {
+        lines.push(`${g.count}x ${formatDisplayCardId(g.card.id)} ${g.card.name} (Wish List)`);
+      }
+    }
+    return lines.join('\n');
+  }, [maneCard, groupedStories, groupedScenes, groupedMain, ownedCounts]);
+
+  function handleCopyWishList() {
+    if (!wishlistTextList) return;
+    navigator.clipboard?.writeText(wishlistTextList);
+    alert('Wish List copied to clipboard! Use it to track which cards you need to pull or unlock.');
+  }
+
   const deckValidation = useMemo(() => {
     const issues: string[] = [];
     if (!maneCard) issues.push('Missing Main Character (0/1)');
     if (safeSceneIds.length !== 15) issues.push(`Scenes ${safeSceneIds.length}/15`);
     if (safeStoryIds.length !== 4) issues.push(`Story ${safeStoryIds.length}/4`);
     if (safeMainIds.length !== 50) issues.push(`Main Deck ${safeMainIds.length}/50`);
-    if (wishlistCount > 0) issues.push(`${wishlistCount} uncollected Wishlist card(s)`);
+    if (wishlistCount > 0) issues.push(`${wishlistCount} uncollected (Wish List) card(s)`);
 
     return {
       isValid: issues.length === 0,
@@ -765,8 +782,14 @@ export default function DeckBuilder({
           if (locked) importedWishlistCards += 1;
         }
       } else if (bucket === 'SCENE') {
-        const limit = isEverydayCard(found) ? qty : Math.min(4, qty);
-        for (let i = 0; i < limit && nextScenes.length < 15; i++) {
+        const currentCount = nextScenes.filter((id) =>
+          isEverydayCard(found)
+            ? id.toUpperCase() === found.id.toUpperCase()
+            : canonicalCardId(id) === canonicalCardId(found.id)
+        ).length;
+        const maxAllowed = isEverydayCard(found) ? 15 : 4;
+        const canAdd = Math.max(0, Math.min(qty, maxAllowed - currentCount));
+        for (let i = 0; i < canAdd && nextScenes.length < 15; i++) {
           nextScenes.push(found.id);
           if (locked) importedWishlistCards += 1;
         }
@@ -789,7 +812,7 @@ export default function DeckBuilder({
     const notes: string[] = ['Deck imported!'];
     if (importedWishlistCards > 0) {
       notes.push(
-        `${importedWishlistCards} locked card(s) added as Wishlist (🔒) — saved as a Draft until unlocked.`
+        `${importedWishlistCards} locked card(s) added as (Wish List) 🔒 — saved as a Draft until unlocked.`
       );
     }
     if (missingIds.length > 0) {
@@ -861,7 +884,7 @@ export default function DeckBuilder({
 
         if (savingAsDraft) {
           alert(
-            `Saved as a 📝 Draft Deck (${deckValidation.issues.join(' • ')}). Complete all 70 cards and unlock any Wishlist cards to mark it Valid!`
+            `Saved as a 📝 Draft Deck (${deckValidation.issues.join(' • ')}). Complete all 70 cards and unlock any (Wish List) cards to mark it Valid!`
           );
         } else {
           alert('✅ Valid Deck saved!');
@@ -1180,7 +1203,7 @@ export default function DeckBuilder({
                         <span>1</span>
                       </div>
                       <span className="diamond-copies-label">
-                        {isCardLocked(maneCard) ? '🔒 ' : ''}Main Character
+                        {isCardLocked(maneCard) ? '🔒 (Wish List) ' : ''}Main Character
                       </span>
                     </div>
                   </div>
@@ -1212,7 +1235,8 @@ export default function DeckBuilder({
                         <span>{count}</span>
                       </div>
                       <span className="diamond-copies-label">
-                        {isWishlist ? '🔒 ' : ''}{card.name}
+                        {isWishlist ? '🔒 (Wish List) ' : ''}
+                        {card.name}
                       </span>
                     </div>
                   </div>
@@ -1244,7 +1268,8 @@ export default function DeckBuilder({
                         <span>{count}</span>
                       </div>
                       <span className="diamond-copies-label">
-                        {isWishlist ? '🔒 ' : ''}{card.name}
+                        {isWishlist ? '🔒 (Wish List) ' : ''}
+                        {card.name}
                       </span>
                     </div>
                   </div>
@@ -1276,7 +1301,8 @@ export default function DeckBuilder({
                         <span>{count}</span>
                       </div>
                       <span className="diamond-copies-label">
-                        {isWishlist ? '🔒 ' : ''}{card.name}
+                        {isWishlist ? '🔒 (Wish List) ' : ''}
+                        {card.name}
                       </span>
                     </div>
                   </div>
@@ -1309,6 +1335,7 @@ export default function DeckBuilder({
                   ))}
                   {locked && <span className="lock-icon">🔒</span>}
                   <div className="story-stack-label">
+                    {locked ? '(Wish List) ' : ''}
                     {group.title} ({group.cards.length} Stages)
                   </div>
                 </div>
@@ -1332,7 +1359,7 @@ export default function DeckBuilder({
                   }}
                   title={
                     locked
-                      ? `${card.name} (Locked — clicking adds as Wishlist Draft card)`
+                      ? `${card.name} (Wish List — clicking adds to Draft deck so you can track it)`
                       : everyday
                       ? `${card.name} (${formatDisplayCardId(card.id)} — Everyday: ∞ copies up to 15)`
                       : `${card.name} (${formatDisplayCardId(card.id)})`
@@ -1366,17 +1393,32 @@ export default function DeckBuilder({
         {wishlistCount > 0 && (
           <div
             style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '8px',
+              flexWrap: 'wrap',
               fontSize: '12px',
               fontWeight: 800,
               color: '#fda4af',
               marginBottom: '10px',
-              padding: '6px 10px',
+              padding: '8px 10px',
               borderRadius: '10px',
               background: 'rgba(244, 63, 94, 0.14)',
               border: '1px solid rgba(253, 164, 175, 0.4)',
             }}
           >
-            🔒 {wishlistCount} Wishlist card(s) — saved as a Draft until unlocked!
+            <span>
+              🔒 {wishlistCount} (Wish List) card(s) — saved as Draft until unlocked!
+            </span>
+            <button
+              type="button"
+              className="action-btn import-btn"
+              style={{ flex: '0 0 auto', padding: '4px 10px', fontSize: '11px' }}
+              onClick={handleCopyWishList}
+            >
+              📋 Copy Wish List
+            </button>
           </div>
         )}
 
@@ -1420,6 +1462,7 @@ export default function DeckBuilder({
                   <span>
                     {isCardLocked(maneCard) ? '🔒 ' : ''}1x {maneCard.name} (
                     {formatDisplayCardId(maneCard.id)})
+                    {isCardLocked(maneCard) ? ' (Wish List)' : ''}
                   </span>
                   {!isViewOnly && <span className="remove-tag">✕</span>}
                 </div>
@@ -1450,6 +1493,7 @@ export default function DeckBuilder({
                     <span>
                       {isWishlist ? '🔒 ' : ''}
                       {count}x {card.name} ({formatDisplayCardId(card.id)})
+                      {isWishlist ? ' (Wish List)' : ''}
                     </span>
                     {!isViewOnly && <span className="remove-tag">−</span>}
                   </div>
@@ -1489,6 +1533,7 @@ export default function DeckBuilder({
                     <span>
                       {isWishlist ? '🔒 ' : ''}
                       {count}x {card.name} ({formatDisplayCardId(card.id)})
+                      {isWishlist ? ' (Wish List)' : ''}
                     </span>
                     {!isViewOnly && <span className="remove-tag">−</span>}
                   </div>
@@ -1520,6 +1565,7 @@ export default function DeckBuilder({
                     <span>
                       {isWishlist ? '🔒 ' : ''}
                       {count}x {card.name} ({formatDisplayCardId(card.id)})
+                      {isWishlist ? ' (Wish List)' : ''}
                     </span>
                     {!isViewOnly && <span className="remove-tag">−</span>}
                   </div>
@@ -1688,7 +1734,10 @@ export default function DeckBuilder({
             </div>
             <div className="inspector-data-panel">
               <div className="inspector-header">
-                <h2>{inspectedCard.name}</h2>
+                <h2>
+                  {inspectedCard.name}
+                  {isCardLocked(inspectedCard) ? ' (Wish List)' : ''}
+                </h2>
                 <span className="cost-badge">Cost {inspectedCard.cost ?? 0}</span>
               </div>
               <p>
@@ -1734,7 +1783,7 @@ export default function DeckBuilder({
             <p style={{ fontSize: '12.5px', color: 'var(--ui-text-muted)', marginTop: 0 }}>
               Supports PonyRec format, Shining variants (<code>※BP04-RR06</code> /{' '}
               <code>BP04-RR06-S</code>), and Scene Day/Night suffixes. Unowned cards are saved as a
-              📝 Draft with 🔒 Wishlist tags.
+              📝 Draft with 🔒 (Wish List) tags.
             </p>
             <textarea
               className="input-bubble"
