@@ -1,9 +1,17 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { MiniGameProps } from './types';
 import { arcadeAudio } from './arcadeAudio';
+import { spikeBubblePopMusic } from './SpikeBubblePopGameMusic';
 
 import spikeLauncherSprite from './assets/spikebubble/spike-launcher.webp';
 import bubbleCannonSprite from './assets/spikebubble/bubble-cannon.webp';
+import twilightMarkSprite from './assets/spikebubble/twilight-sparkle.webp';
+import applejackMarkSprite from './assets/spikebubble/apple-jack.webp';
+import derpyMarkSprite from './assets/spikebubble/derpy.webp';
+import fluttershyMarkSprite from './assets/spikebubble/fluttershy.webp';
+import pinkieMarkSprite from './assets/spikebubble/pinkie.webp';
+import rainbowMarkSprite from './assets/spikebubble/rainbow-dash.webp';
+import rarityMarkSprite from './assets/spikebubble/rarity.webp';
 
 type BubbleColor =
   | 'twilight'
@@ -57,11 +65,27 @@ interface StageTheme {
   accent: string;
 }
 
-type AssetKey = 'spike' | 'cannon';
+type AssetKey =
+  | 'spike'
+  | 'cannon'
+  | 'mark_twilight'
+  | 'mark_applejack'
+  | 'mark_rainbow'
+  | 'mark_pinkie'
+  | 'mark_fluttershy'
+  | 'mark_rarity'
+  | 'mark_derpy';
 
 const ASSET_PATHS: Record<AssetKey, string> = {
   spike: spikeLauncherSprite,
   cannon: bubbleCannonSprite,
+  mark_twilight: twilightMarkSprite,
+  mark_applejack: applejackMarkSprite,
+  mark_rainbow: rainbowMarkSprite,
+  mark_pinkie: pinkieMarkSprite,
+  mark_fluttershy: fluttershyMarkSprite,
+  mark_rarity: rarityMarkSprite,
+  mark_derpy: derpyMarkSprite,
 };
 
 const CANVAS_W = 360;
@@ -156,114 +180,6 @@ const COLOR_META: Record<
   fluttershy: { fill: '#eab308', shade: '#713f12', rim: '#fef9c3', glyph: '#f472b6' },
   rarity: { fill: '#cbd5e1', shade: '#475569', rim: '#ffffff', glyph: '#0284c7' },
 };
-
-/** Bouncy Puzzle Bobble-inspired Web Audio synth (isolated from arcadeAudio's harsher loop). */
-class BubbleSynth {
-  private ctx: AudioContext | null = null;
-  private timer: number | null = null;
-  private step = 0;
-  private playing = false;
-
-  private ensureCtx(): AudioContext | null {
-    if (arcadeAudio.isMuted()) return null;
-    if (!this.ctx && typeof window !== 'undefined') {
-      const AC =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (AC) this.ctx = new AC();
-    }
-    if (this.ctx && this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
-    }
-    return this.ctx;
-  }
-
-  private tone(
-    freq: number,
-    duration: number,
-    type: OscillatorType,
-    gainPeak: number,
-    delay = 0
-  ) {
-    const ctx = this.ensureCtx();
-    if (!ctx) return;
-    const now = ctx.currentTime + delay;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, now);
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(gainPeak, now + 0.012);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + duration + 0.02);
-  }
-
-  startLoop() {
-    if (this.playing) return;
-    this.playing = true;
-    this.step = 0;
-
-    // Catchy C-major / F-major / G7 arcade bounce motif
-    const lead = [
-      523.25, 0, 659.25, 783.99, 1046.5, 0, 783.99, 659.25,
-      698.46, 0, 880.0, 1046.5, 880.0, 0, 698.46, 587.33,
-      783.99, 0, 987.77, 1174.66, 987.77, 783.99, 659.25, 587.33,
-      523.25, 659.25, 783.99, 0, 523.25, 0, 0, 0,
-    ];
-    const bass = [
-      130.81, 0, 196.0, 0, 130.81, 0, 196.0, 0,
-      174.61, 0, 220.0, 0, 174.61, 0, 220.0, 0,
-      196.0, 0, 246.94, 0, 196.0, 0, 146.83, 0,
-      130.81, 0, 196.0, 0, 130.81, 0, 0, 0,
-    ];
-
-    const tick = () => {
-      if (!this.playing) return;
-      if (!arcadeAudio.isMuted()) {
-        const i = this.step % lead.length;
-        if (lead[i] > 0) this.tone(lead[i], 0.14, 'triangle', 0.045);
-        if (bass[i] > 0) this.tone(bass[i], 0.16, 'sine', 0.05);
-        this.step++;
-      }
-      this.timer = window.setTimeout(tick, 175);
-    };
-    tick();
-  }
-
-  stopLoop() {
-    this.playing = false;
-    if (this.timer !== null) {
-      window.clearTimeout(this.timer);
-      this.timer = null;
-    }
-  }
-
-  playPop(combo = 1) {
-    const base = 440 + Math.min(combo, 6) * 65;
-    this.tone(base, 0.09, 'sine', 0.08);
-    this.tone(base * 1.25, 0.11, 'triangle', 0.05, 0.045);
-  }
-
-  playBounce() {
-    this.tone(310, 0.06, 'sine', 0.05);
-  }
-
-  playStageFanfare() {
-    const notes = [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5];
-    const times = [0, 0.09, 0.18, 0.28, 0.42, 0.54];
-    notes.forEach((n, idx) => {
-      this.tone(n, idx === notes.length - 1 ? 0.35 : 0.13, 'triangle', 0.08, times[idx]);
-    });
-  }
-
-  playCreditLost() {
-    this.tone(330, 0.16, 'sawtooth', 0.04, 0);
-    this.tone(246.94, 0.26, 'sawtooth', 0.04, 0.15);
-  }
-}
 
 function rowCols(row: number): number {
   return row % 2 === 0 ? COLS : COLS - 1;
@@ -376,7 +292,6 @@ function drawSprite(
   return true;
 }
 
-/** Crisp, high-contrast Cutie Mark medallions with no overlapping clutter. */
 function drawCutieMarkBadge(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -517,6 +432,7 @@ function drawBubble(
   x: number,
   y: number,
   bubble: BubbleCell,
+  sprites: Partial<Record<AssetKey, HTMLImageElement>>,
   radius = R,
   alpha = 1
 ) {
@@ -560,7 +476,27 @@ function drawBubble(
   ctx.lineWidth = 1.6;
   ctx.stroke();
 
-  drawCutieMarkBadge(ctx, x, y, radius, bubble);
+  if (bubble.special === 'wild' || bubble.special === 'bomb') {
+    drawCutieMarkBadge(ctx, x, y, radius, bubble);
+  } else {
+    const markKey: AssetKey =
+      bubble.special === 'freeze'
+        ? 'mark_derpy'
+        : (`mark_${bubble.color}` as AssetKey);
+    const markImg = sprites[markKey];
+
+    if (markImg && markImg.complete && markImg.naturalWidth > 0) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(x, y, radius - 2.5, 0, Math.PI * 2);
+      ctx.clip();
+      const size = radius * 1.55;
+      ctx.drawImage(markImg, x - size / 2, y - size / 2, size, size);
+      ctx.restore();
+    } else {
+      drawCutieMarkBadge(ctx, x, y, radius, bubble);
+    }
+  }
 
   ctx.fillStyle = 'rgba(255, 255, 255, 0.34)';
   ctx.beginPath();
@@ -587,7 +523,6 @@ function drawSpikeLauncher(
 ) {
   const rot = angle + Math.PI / 2;
 
-  // Spike on the LEFT facing right toward the bubble cannon
   const spikeDrawn = drawSprite(
     ctx,
     sprites.spike,
@@ -606,7 +541,6 @@ function drawSpikeLauncher(
     ctx.restore();
   }
 
-  // Rotating bubble cannon at center
   const cannonDrawn = drawSprite(
     ctx,
     sprites.cannon,
@@ -625,10 +559,8 @@ function drawSpikeLauncher(
     ctx.restore();
   }
 
-  // Loaded current bubble
-  drawBubble(ctx, LAUNCHER_X, LAUNCHER_Y, current, R);
+  drawBubble(ctx, LAUNCHER_X, LAUNCHER_Y, current, sprites, R);
 
-  // Next bubble queue on the RIGHT
   ctx.save();
   ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
   ctx.strokeStyle = 'rgba(251, 191, 36, 0.55)';
@@ -642,7 +574,7 @@ function drawSpikeLauncher(
   ctx.textAlign = 'center';
   ctx.fillText('NEXT', LAUNCHER_X + 72, LAUNCHER_Y + 21);
   ctx.restore();
-  drawBubble(ctx, LAUNCHER_X + 72, LAUNCHER_Y + 1, next, 13);
+  drawBubble(ctx, LAUNCHER_X + 72, LAUNCHER_Y + 1, next, sprites, 13);
 }
 
 function computeAimTrajectory(
@@ -706,7 +638,6 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
   const rafRef = useRef<number | null>(null);
   const lastTimeRef = useRef<number>(0);
   const assetsRef = useRef<Partial<Record<AssetKey, HTMLImageElement>>>({});
-  const synthRef = useRef<BubbleSynth | null>(null);
 
   const gridRef = useRef<Array<Array<BubbleCell | null>>>(buildStageGrid(1));
   const currentRef = useRef<BubbleCell>({ color: 'twilight' });
@@ -737,10 +668,6 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
     frozen: 0,
     guideOn: true,
   });
-
-  if (!synthRef.current) {
-    synthRef.current = new BubbleSynth();
-  }
 
   useEffect(() => {
     (Object.keys(ASSET_PATHS) as AssetKey[]).forEach((key) => {
@@ -790,13 +717,13 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
     completedRef.current = false;
     syncHud();
     setPhase('playing');
-    synthRef.current?.startLoop();
+    spikeBubblePopMusic.setDanger(false);
+    spikeBubblePopMusic.startLoop();
   }, [syncHud]);
 
   const insertQuarterContinue = useCallback(() => {
     if (creditsRef.current <= 0) return;
     creditsRef.current -= 1;
-    // Restore the aim guide on continue just like a fresh credit
     showGuideRef.current = true;
     dropOffsetPxRef.current = 0;
     shotsUntilDropRef.current = Math.max(5, 8 - Math.floor(stageRef.current / 2));
@@ -809,12 +736,14 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
     addFloat(CANVAS_W / 2, CANVAS_H / 2, 'CONTINUE! AIM GUIDE ON', '#fde047');
     syncHud();
     setPhase('playing');
-    synthRef.current?.startLoop();
+    spikeBubblePopMusic.setDanger(false);
+    spikeBubblePopMusic.startLoop();
   }, [syncHud]);
 
   useEffect(() => {
     return () => {
-      synthRef.current?.stopLoop();
+      spikeBubblePopMusic.setDanger(false);
+      spikeBubblePopMusic.stopLoop();
     };
   }, []);
 
@@ -823,14 +752,16 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
     const nextMuted = arcadeAudio.toggleMute();
     setMuted(nextMuted);
     if (!nextMuted && phase === 'playing') {
-      synthRef.current?.startLoop();
+      spikeBubblePopMusic.startLoop();
+    } else if (nextMuted) {
+      spikeBubblePopMusic.stopLoop();
     }
   }, [phase]);
 
   const swapBubbles = useCallback(() => {
     if (phase !== 'playing' || shotRef.current) return;
     arcadeAudio.unlock();
-    synthRef.current?.playBounce();
+    spikeBubblePopMusic.playBounce();
     const tmp = currentRef.current;
     currentRef.current = nextRef.current;
     nextRef.current = tmp;
@@ -839,7 +770,7 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
   const fireShot = useCallback(() => {
     if (phase !== 'playing' || shotRef.current) return;
     arcadeAudio.unlock();
-    synthRef.current?.playBounce();
+    spikeBubblePopMusic.playBounce();
     const ang = aimAngleRef.current;
     recoilRef.current = 9;
     shotRef.current = {
@@ -854,8 +785,9 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
   }, [phase]);
 
   const handleBoardOverflow = useCallback(() => {
-    synthRef.current?.stopLoop();
-    synthRef.current?.playCreditLost();
+    spikeBubblePopMusic.setDanger(false);
+    spikeBubblePopMusic.stopLoop();
+    spikeBubblePopMusic.playCreditLost();
     if (creditsRef.current > 0) {
       syncHud();
       setPhase('continue');
@@ -963,7 +895,6 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
       const bonus = 100 * stageRef.current;
       scoreRef.current += bonus;
       stageRef.current += 1;
-      // After beating Stage 1, turn off the aim guide until a continue is used
       showGuideRef.current = false;
       dropOffsetPxRef.current = 0;
       shotsUntilDropRef.current = Math.max(5, 8 - Math.floor(stageRef.current / 2));
@@ -971,7 +902,8 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
       gridRef.current = newGrid;
       currentRef.current = { color: pickRandomColor(stageRef.current, newGrid) };
       nextRef.current = { color: pickRandomColor(stageRef.current, newGrid) };
-      synthRef.current?.playStageFanfare();
+      spikeBubblePopMusic.setDanger(false);
+      spikeBubblePopMusic.playStageFanfare();
       const theme = STAGE_THEMES[(stageRef.current - 1) % STAGE_THEMES.length];
       addFloat(
         CANVAS_W / 2,
@@ -1011,7 +943,7 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
       const landedPos = gridToXY(bestR, bestC, dropOffsetPxRef.current);
 
       if (shot.bubble.special === 'bomb') {
-        synthRef.current?.playPop(4);
+        spikeBubblePopMusic.playPop(4);
         let cleared = 0;
         for (let r = 0; r < MAX_ROWS; r++) {
           for (let c = 0; c < rowCols(r); c++) {
@@ -1038,7 +970,7 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
         dropOrphans(grid);
       } else if (shot.bubble.special === 'freeze') {
         freezeShotsRef.current = 3;
-        synthRef.current?.playPop(2);
+        spikeBubblePopMusic.playPop(2);
         addFloat(landedPos.x, landedPos.y, 'CEILING FROZEN!', '#7dd3fc');
       } else if (shot.bubble.special === 'wild') {
         const neighbors = getNeighbors(bestR, bestC);
@@ -1050,7 +982,7 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
           if (cl.length > bestCluster.length) bestCluster = cl;
         }
         if (bestCluster.length >= 2) {
-          synthRef.current?.playPop(bestCluster.length);
+          spikeBubblePopMusic.playPop(bestCluster.length);
           for (const [cr, cc] of bestCluster) {
             const pos = gridToXY(cr, cc, dropOffsetPxRef.current);
             fallingRef.current.push({
@@ -1075,7 +1007,7 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
         grid[bestR][bestC] = { color: shot.bubble.color };
         const cluster = findCluster(grid, bestR, bestC, shot.bubble.color);
         if (cluster.length >= 3) {
-          synthRef.current?.playPop(cluster.length);
+          spikeBubblePopMusic.playPop(cluster.length);
           for (const [cr, cc] of cluster) {
             const pos = gridToXY(cr, cc, dropOffsetPxRef.current);
             fallingRef.current.push({
@@ -1179,11 +1111,11 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
           if (shot.x <= GRID_LEFT + R) {
             shot.x = GRID_LEFT + R;
             shot.vx = -shot.vx;
-            synthRef.current?.playBounce();
+            spikeBubblePopMusic.playBounce();
           } else if (shot.x >= CANVAS_W - GRID_LEFT - R) {
             shot.x = CANVAS_W - GRID_LEFT - R;
             shot.vx = -shot.vx;
-            synthRef.current?.playBounce();
+            spikeBubblePopMusic.playBounce();
           }
 
           let hit = shot.y <= GRID_TOP_BASE + R + dropOffsetPxRef.current;
@@ -1221,6 +1153,19 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
         .map((f) => ({ ...f, y: f.y - 42 * dt, life: f.life - dt }))
         .filter((f) => f.life > 0);
 
+      let nearDanger = false;
+      for (let r = 0; r < MAX_ROWS && !nearDanger; r++) {
+        for (let c = 0; c < rowCols(r); c++) {
+          if (!gridRef.current[r][c]) continue;
+          const pos = gridToXY(r, c, dropOffsetPxRef.current);
+          if (pos.y + R >= DANGER_Y - ROW_H * 1.35) {
+            nearDanger = true;
+            break;
+          }
+        }
+      }
+      spikeBubblePopMusic.setDanger(phase === 'playing' && nearDanger);
+
       const theme = STAGE_THEMES[(stageRef.current - 1) % STAGE_THEMES.length];
 
       const bg = ctx.createLinearGradient(0, 0, 0, CANVAS_H);
@@ -1244,8 +1189,11 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
       ctx.stroke();
 
       ctx.save();
-      ctx.strokeStyle = 'rgba(248, 113, 113, 0.55)';
-      ctx.lineWidth = 2;
+      const dangerPulse = nearDanger ? 0.5 + 0.45 * Math.sin(now * 0.014) : 0.55;
+      ctx.strokeStyle = nearDanger
+        ? `rgba(248, 113, 113, ${dangerPulse.toFixed(2)})`
+        : 'rgba(248, 113, 113, 0.55)';
+      ctx.lineWidth = nearDanger ? 2.6 : 2;
       ctx.setLineDash([7, 7]);
       ctx.beginPath();
       ctx.moveTo(GRID_LEFT, DANGER_Y);
@@ -1283,18 +1231,25 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
           const cell = gridRef.current[r][c];
           if (!cell) continue;
           const pos = gridToXY(r, c, dropOffsetPxRef.current);
-          drawBubble(ctx, pos.x, pos.y, cell, R);
+          drawBubble(ctx, pos.x, pos.y, cell, assetsRef.current, R);
         }
       }
 
       if (shotRef.current) {
-        drawBubble(ctx, shotRef.current.x, shotRef.current.y, shotRef.current.bubble, R);
+        drawBubble(
+          ctx,
+          shotRef.current.x,
+          shotRef.current.y,
+          shotRef.current.bubble,
+          assetsRef.current,
+          R
+        );
       }
 
       for (const b of fallingRef.current) {
         const alpha = Math.max(0, Math.min(1, b.life / (b.isPop ? 0.4 : 1.0)));
         const rad = b.isPop ? R * (0.4 + alpha * 0.6) : R;
-        drawBubble(ctx, b.x, b.y, b.bubble, rad, alpha);
+        drawBubble(ctx, b.x, b.y, b.bubble, assetsRef.current, rad, alpha);
       }
 
       drawSpikeLauncher(
