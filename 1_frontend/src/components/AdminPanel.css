@@ -583,3 +583,89 @@
     font-size: 16px;
   }
 }
+
+/* Ticket Manager KPI Strip & Bulk Toolbar */
+.ticket-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 10px;
+}
+
+.ticket-kpi-card {
+  background: rgba(0, 0, 0, 0.32);
+  border: 1.5px solid var(--ui-border);
+  border-radius: 12px;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ticket-kpi-card span {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--ui-text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.ticket-kpi-card strong {
+  font-size: 20px;
+  font-weight: 900;
+  color: var(--ui-highlight);
+}
+
+.ticket-kpi-card.kpi-open strong { color: #fb7185; }
+.ticket-kpi-card.kpi-crit strong { color: #f97316; }
+.ticket-kpi-card.kpi-prog strong { color: #fbbf24; }
+.ticket-kpi-card.kpi-done strong { color: #34d399; }
+
+.ticket-bulk-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ui-accent) 22%, var(--ui-surface-bg));
+  border: 1.5px solid var(--ui-highlight);
+}
+
+.ticket-bulk-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #fff;
+}
+
+.ticket-checkbox {
+  width: 17px !important;
+  height: 17px !important;
+  accent-color: var(--ui-highlight);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ticket-card-selected {
+  box-shadow: 0 0 0 2px var(--ui-highlight), 0 8px 20px rgba(0, 0, 0, 0.35);
+}
+
+.ticket-summary-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+@media (max-width: 768px) {
+  .ticket-kpi-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ticket-bulk-bar {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

@@ -45,7 +45,29 @@ interface WeeklyDeal {
   artist?: string | null;
 }
 
-const CARD_BACK_URL = 'https://pub-7c3c4a1adbf240ddbb5c65941361f846.r2.dev/cards/CardBack.webp';
+type ShopShelf = 'ALL' | 'WEEKLY' | 'GENERAL' | 'SET' | 'CHARACTER' | 'HIGH_VALUE' | 'TRADE_IN';
+
+const R2_CARDS_BASE = 'https://pub-7c3c4a1adbf240ddbb5c65941361f846.r2.dev/cards';
+const CARD_BACK_URL = `${R2_CARDS_BASE}/CardBack.webp`;
+
+// Option A: Use existing R2 hero card art behind the crimped foil pack wrapper
+const PACK_ART_URLS: Record<string, string> = {
+  STANDARD: `${R2_CARDS_BASE}/BP01-CR01.webp`,
+  BUNDLE: `${R2_CARDS_BASE}/BP04-CR01.webp`,
+  SET_BP01: `${R2_CARDS_BASE}/BP01-RR01.webp`,
+  SET_BP02: `${R2_CARDS_BASE}/BP02-RR01.webp`,
+  SET_BP03: `${R2_CARDS_BASE}/BP03-RR01.webp`,
+  SET_BP04: `${R2_CARDS_BASE}/BP04-RR01.webp`,
+  CHAR_TWILIGHT: `${R2_CARDS_BASE}/SD01-RR01.webp`,
+  CHAR_RAINBOW: `${R2_CARDS_BASE}/SD01-RR02.webp`,
+  CHAR_APPLEJACK: `${R2_CARDS_BASE}/SD01-RR03.webp`,
+  CHAR_RARITY: `${R2_CARDS_BASE}/SD01-RR04.webp`,
+  CHAR_FLUTTERSHY: `${R2_CARDS_BASE}/SD01-RR05.webp`,
+  CHAR_PINKIE: `${R2_CARDS_BASE}/SD01-RR06.webp`,
+  SHINING: `${R2_CARDS_BASE}/BP01-CR01-S.webp`,
+  ROYAL_VAULT: `${R2_CARDS_BASE}/BP02-CR01-S.webp`,
+  PRISMATIC_ALL_FOIL: `${R2_CARDS_BASE}/BP04-CR01-S.webp`,
+};
 
 export default function ShopView() {
   const { user, updateUserPoints } = useAuth();
@@ -62,6 +84,7 @@ export default function ShopView() {
   const [loading, setLoading] = useState(true);
   const [purchasing, setPurchasing] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [activeShelf, setActiveShelf] = useState<ShopShelf>('ALL');
 
   const [customBgUrl, setCustomBgUrl] = useState<string>('');
   const [bgOpacity, setBgOpacity] = useState<number>(1);
@@ -153,7 +176,7 @@ export default function ShopView() {
 
   const handleBuyPack = async (tierKey: string, cost: number, tierName: string) => {
     if (points < cost) {
-      setMessage('Not enough Pony Points! Play public matches or sell back extra copies to earn points.');
+      setMessage('Not enough Pony Points! Play matches, hit the arcade, or trade in extras at the counter.');
       return;
     }
     setPurchasing(true);
@@ -233,7 +256,7 @@ export default function ShopView() {
     }
 
     if (points < deal.price) {
-      setMessage('Not enough Pony Points for this weekly deal.');
+      setMessage('Not enough Pony Points for this display case single.');
       return;
     }
 
@@ -262,15 +285,13 @@ export default function ShopView() {
         [deal.card_id]: resolvedQty,
       }));
       invalidatePreviewCollectionCache();
-      setMessage(
-        `Added 1 copy of ${deal.name} (${resolvedQty}/${resolvedMax} owned)!`
-      );
+      setMessage(`Added 1 copy of ${deal.name} (${resolvedQty}/${resolvedMax} owned)!`);
       await fetchShopData();
     } catch (err: any) {
       console.error('Failed to buy deal', err);
       const serverError = err?.response?.data?.error || err?.response?.data?.message;
-      setMessage(serverError || 'Failed to purchase deal. Please try again.');
-  } finally {
+      setMessage(serverError || 'Failed to purchase single. Please try again.');
+    } finally {
       setPurchasing(false);
     }
   };
@@ -314,7 +335,7 @@ export default function ShopView() {
   if (loading) {
     return (
       <div className="shop-viewport">
-        <div className="shop-loading">Opening the Canterlot Pony Point Shop...</div>
+        <div className="shop-loading">Unlocking the Canterlot Card Shop...</div>
       </div>
     );
   }
@@ -333,6 +354,12 @@ export default function ShopView() {
     const k = key.toLowerCase();
     if (k === 'shining') return 'tier-harmony';
     if (k === 'bundle') return 'tier-royal';
+    if (k === 'royal_vault') return 'tier-royal-vault';
+    if (k === 'prismatic_all_foil') return 'tier-prismatic';
+    if (k.startsWith('set_bp01')) return 'tier-set-bp01';
+    if (k.startsWith('set_bp02')) return 'tier-set-bp02';
+    if (k.startsWith('set_bp03')) return 'tier-set-bp03';
+    if (k.startsWith('set_bp04')) return 'tier-set-bp04';
     if (k === 'char_twilight') return 'tier-char-twilight';
     if (k === 'char_rainbow') return 'tier-char-rainbow';
     if (k === 'char_applejack') return 'tier-char-applejack';
@@ -342,12 +369,106 @@ export default function ShopView() {
     return 'tier-sparkle';
   };
 
-  const generalTiers = Object.entries(tiers).filter(
-    ([, tier]) => tier?.category !== 'CHARACTER'
-  );
-  const characterTiers = Object.entries(tiers).filter(
-    ([, tier]) => tier?.category === 'CHARACTER'
-  );
+  const generalTiers = Object.entries(tiers).filter(([, t]) => t?.category === 'GENERAL');
+  const setTiers = Object.entries(tiers).filter(([, t]) => t?.category === 'SET');
+  const characterTiers = Object.entries(tiers).filter(([, t]) => t?.category === 'CHARACTER');
+  const highValueTiers = Object.entries(tiers).filter(([, t]) => t?.category === 'HIGH_VALUE');
+
+  const renderPackShelf = (
+    title: string,
+    tag: string,
+    desc: string,
+    entries: Array<[string, any]>,
+    shelfVariant: 'wood' | 'velvet' | 'gold' = 'wood'
+  ) => {
+    if (entries.length === 0) return null;
+    return (
+      <section className={`shop-shelf-panel shelf-${shelfVariant}`}>
+        <div className="shop-section-header">
+          <h3>{title}</h3>
+          <span className="week-tag">{tag}</span>
+        </div>
+        <p className="shop-section-desc">{desc}</p>
+
+        <div className="packs-showcase-grid">
+          {entries.map(([key, tier]) => {
+            const artUrl = PACK_ART_URLS[key] || '';
+            const affordable = points >= tier.cost;
+            return (
+              <div key={key} className="pack-showcase-column">
+                <div
+                  className={`shiny-foil-pack ${getPackVisualClass(key)}`}
+                  onClick={() => !purchasing && handleBuyPack(key, tier.cost, tier.name)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) =>
+                    e.key === 'Enter' && !purchasing && handleBuyPack(key, tier.cost, tier.name)
+                  }
+                >
+                  {artUrl && (
+                    <img
+                      src={artUrl}
+                      alt=""
+                      className="foil-pack-art-bg"
+                      loading="lazy"
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none';
+                      }}
+                    />
+                  )}
+                  <div className="foil-pack-scrim" aria-hidden="true" />
+                  <div className="foil-pack-crimp" />
+                  <div className="foil-pack-center">
+                    <div className="foil-pack-logo">EQUESTRIA CLASH</div>
+                    <div className="foil-pack-tier-title">{tier.name}</div>
+                    <div className="foil-pack-count-badge">{tier.badge}</div>
+                    <div className="foil-pack-cost-pill">{tier.cost} PP</div>
+                  </div>
+                  <div className="foil-pack-crimp bottom" />
+                </div>
+
+                <div className="pack-shelf-ledge" aria-hidden="true" />
+
+                <div className="pack-distribution-box">
+                  <div className="pack-dist-header">
+                    <h4>{tier.name}</h4>
+                    <span className="pack-dist-cost">{tier.cost} PP</span>
+                  </div>
+                  <p className="pack-dist-desc">{tier.description}</p>
+
+                  {tier.rates && (
+                    <div className="pack-odds-pills">
+                      {Object.entries(tier.rates).map(([rar, prob]) => (
+                        <span
+                          key={rar}
+                          className={`odds-pill odds-${rar.toLowerCase()}`}
+                        >
+                          {rar === 'SHINING' ? '※ Shining' : rar}: {formatRate(Number(prob))}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    className={`shop-buy-btn ${!affordable ? 'insufficient' : ''}`}
+                    disabled={purchasing}
+                    onClick={() => handleBuyPack(key, tier.cost, tier.name)}
+                  >
+                    {purchasing
+                      ? 'Pulling Pack...'
+                      : affordable
+                      ? `Buy Pack • ${tier.cost} PP`
+                      : `Need ${tier.cost - points} More PP`}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+    );
+  };
 
   return (
     <div
@@ -359,7 +480,7 @@ export default function ShopView() {
           style={{
             position: 'fixed',
             inset: 0,
-            background: '#150624',
+            background: '#12081c',
             opacity: 1 - bgOpacity,
             zIndex: 1,
             pointerEvents: 'none',
@@ -374,282 +495,251 @@ export default function ShopView() {
           onClose={() => setPreviewCard(null)}
         />
 
-        <div className="shop-header">
-          <div>
-            <h2>The Pony Point Shop</h2>
+        {/* Storefront Marquee Header */}
+        <header className="shop-header">
+          <div className="shop-brand-block">
+            <div className="shop-open-sign">● OPEN • LGS COUNTER</div>
+            <h2>Canterlot Card Shop</h2>
             <span className="shop-subtitle">
-              All C, U, SPR &amp; ER cards are free! Spend Pony Points on SR, GR, CR, RR &amp; Shining (※) chase packs
+              All C, U, SPR &amp; ER cards are free! Pull official Kayou chase hits: SR, RR, CR, GR &amp; Shining (※)
             </span>
           </div>
 
           <div className="shop-header-actions">
-            <span
-              className="week-tag"
+            <div
+              className="pity-tracker-pill"
               title="Guaranteed CR, GR, or Shining (※) every 10th Standard chase slot"
             >
-              CR+ Pity: {pityCounter}/10
-            </span>
+              <span>CR+ Pity</span>
+              <strong>{pityCounter}/10</strong>
+              <div className="pity-bar-track">
+                <div
+                  className="pity-bar-fill"
+                  style={{ width: `${Math.min(100, (pityCounter / 10) * 100)}%` }}
+                />
+              </div>
+            </div>
 
             <button
               type="button"
               className="trade-in-btn"
               disabled={purchasing || tradeInSummary.extraCardsCount <= 0}
               onClick={handleTradeInExtras}
-              title="Convert any cards with more than 4 copies in your collection into Pony Points"
             >
               {tradeInSummary.extraCardsCount > 0
-                ? `Sell Back ${tradeInSummary.extraCardsCount} Extra(s) (+${tradeInSummary.totalPointsValue} Pts)`
-                : '4x Playset Protection Active'}
+                ? `Trade In ${tradeInSummary.extraCardsCount} Extra(s) (+${tradeInSummary.totalPointsValue} PP)`
+                : '4x Playset Protected'}
             </button>
 
             <div className="shop-points-badge">
-              Pony Points: <strong>{points}</strong>
+              <span>Balance</span>
+              <strong>{points.toLocaleString()} PP</strong>
             </div>
           </div>
-        </div>
+        </header>
+
+        {/* TCG Counter Shelf Tabs */}
+        <nav className="shop-shelf-tabs" aria-label="Shop shelves">
+          <button
+            type="button"
+            className={`shop-shelf-tab ${activeShelf === 'ALL' ? 'active' : ''}`}
+            onClick={() => setActiveShelf('ALL')}
+          >
+            All Shelves
+          </button>
+          <button
+            type="button"
+            className={`shop-shelf-tab ${activeShelf === 'WEEKLY' ? 'active' : ''}`}
+            onClick={() => setActiveShelf('WEEKLY')}
+          >
+            Display Case ({deals.length})
+          </button>
+          <button
+            type="button"
+            className={`shop-shelf-tab ${activeShelf === 'GENERAL' ? 'active' : ''}`}
+            onClick={() => setActiveShelf('GENERAL')}
+          >
+            Core Packs
+          </button>
+          <button
+            type="button"
+            className={`shop-shelf-tab ${activeShelf === 'SET' ? 'active' : ''}`}
+            onClick={() => setActiveShelf('SET')}
+          >
+            Set Packs (BP01–04)
+          </button>
+          <button
+            type="button"
+            className={`shop-shelf-tab ${activeShelf === 'CHARACTER' ? 'active' : ''}`}
+            onClick={() => setActiveShelf('CHARACTER')}
+          >
+            Mane 6 Packs
+          </button>
+          <button
+            type="button"
+            className={`shop-shelf-tab ${activeShelf === 'HIGH_VALUE' ? 'active' : ''}`}
+            onClick={() => setActiveShelf('HIGH_VALUE')}
+          >
+            High-Value Vault
+          </button>
+          <button
+            type="button"
+            className={`shop-shelf-tab ${activeShelf === 'TRADE_IN' ? 'active' : ''}`}
+            onClick={() => setActiveShelf('TRADE_IN')}
+          >
+            Trade-In Desk
+          </button>
+        </nav>
 
         {message && <div className="shop-message-banner">{message}</div>}
 
-        <div className="shop-section">
-          <div className="shop-section-header">
-            <h3>Cards of the Week</h3>
-            {weekId && <span className="week-tag">Auto-Rotating • {weekId}</span>}
-          </div>
-          <p className="shop-section-desc">
-            Spotlighted single cards available up to a full playset (4x standard / 1x Main Character). Click any card to inspect its ability &amp; artist credit!
-          </p>
-
-          <div className="weekly-easels-grid">
-            {deals.map((deal) => {
-              const maxCopies = getMaxCopiesForCard(deal.card_type);
-              const owned = Math.min(
-                maxCopies,
-                getOwnedCount({
-                  id: deal.card_id,
-                  card_type: deal.card_type,
-                  rarity: deal.rarity,
-                })
-              );
-              const isMaxed = owned >= maxCopies;
-              const dealCardObj: PreviewableCard = {
-                id: deal.card_id,
-                name: deal.name,
-                card_type: deal.card_type,
-                element: deal.element,
-                rarity: deal.rarity,
-                cost: deal.cost,
-                power: deal.power,
-                effect_text: deal.effect_text,
-                image_url: deal.image_url,
-                artist: deal.artist,
-              };
-
-              return (
-                <div key={deal.id} className="easel-stage">
-                  <div className="easel-spotlight-beam" aria-hidden="true" />
-                  <span className="easel-rarity-pill">
-                    {formatRarityBadge(deal.rarity, deal.card_id)}
-                  </span>
-
-                  <div className="mini-easel-assembly">
-                    <div className="easel-top-finial" />
-                    <div
-                      className={`easel-card-canvas ${getOfficialFoilClass({
-                        id: deal.card_id,
-                        rarity: deal.rarity,
-                      })}`}
-                      onClick={() => setPreviewCard(dealCardObj)}
-                    >
-                      <img src={deal.image_url || CARD_BACK_URL} alt={deal.name} />
-                    </div>
-                    <div className="easel-ledge" />
-                    <div className="easel-legs" aria-hidden="true">
-                      <span className="easel-leg left" />
-                      <span className="easel-leg right" />
-                    </div>
-                  </div>
-
-                  <div className="easel-info-plaque">
-                    <h4>{deal.name}</h4>
-                    <div className="easel-card-meta">
-                      {formatDisplayCardType(deal.card_type)} • {deal.element || 'Unaligned'}
-                    </div>
-                    <div
-                      style={{
-                        fontSize: '0.72rem',
-                        color: '#d8b4fe',
-                        marginBottom: '6px',
-                        fontWeight: 700,
-                      }}
-                    >
-                      🎨 {resolveCardArtist(dealCardObj)}
-                    </div>
-                    <div
-                      style={{
-                        fontSize: '0.82rem',
-                        fontWeight: 900,
-                        color: isMaxed ? '#6ee7b7' : '#fde047',
-                        marginBottom: '10px',
-                      }}
-                    >
-                      Copies Owned: {owned} / {maxCopies}
-                    </div>
-                    <button
-                      type="button"
-                      className="shop-buy-btn deal-btn"
-                      disabled={purchasing || isMaxed}
-                      onClick={() => handleBuyDeal(deal)}
-                    >
-                      {isMaxed
-                        ? `Max Playset (${owned}/${maxCopies})`
-                        : `Buy Copy (${deal.price} Pts)`}
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="shop-section">
-          <div className="shop-section-header">
-            <h3>Shiny Foil Booster Packs (SR, GR, CR, RR &amp; Shining ※)</h3>
-          </div>
-          <p className="shop-section-desc">
-            Excess copies beyond a <strong>4-card playset</strong> automatically convert into Pony Points dust!
-          </p>
-
-          <div className="packs-showcase-grid">
-            {generalTiers.map(([key, tier]) => (
-              <div key={key} className="pack-showcase-column">
-                <div
-                  className={`shiny-foil-pack ${getPackVisualClass(key)}`}
-                  onClick={() => !purchasing && handleBuyPack(key, tier.cost, tier.name)}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) =>
-                    e.key === 'Enter' && !purchasing && handleBuyPack(key, tier.cost, tier.name)
-                  }
-                >
-                  <div className="foil-pack-crimp" />
-                  <div className="foil-pack-center">
-                    <div className="foil-pack-logo">EQUESTRIA CLASH</div>
-                    <div className="foil-pack-tier-title">{tier.name}</div>
-                    <div className="foil-pack-count-badge">{tier.badge}</div>
-                    <div className="foil-pack-cost-pill">{tier.cost} Pts</div>
-                  </div>
-                  <div className="foil-pack-crimp bottom" />
-                </div>
-
-                <div className="pack-distribution-box">
-                  <div className="pack-dist-header">
-                    <h4>{tier.name}</h4>
-                    <span className="pack-dist-cost">{tier.cost} Pts</span>
-                  </div>
-                  <p className="pack-dist-desc">{tier.description}</p>
-
-                  {tier.rates && (
-                    <div className="pack-odds-pills">
-                      {Object.entries(tier.rates).map(([rar, prob]) => (
-                        <span key={rar} className="odds-pill">
-                          {rar}: {formatRate(Number(prob))}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-
-                  <button
-                    type="button"
-                    className="shop-buy-btn"
-                    disabled={purchasing}
-                    onClick={() => handleBuyPack(key, tier.cost, tier.name)}
-                  >
-                    {purchasing ? 'Summoning Pack...' : `Buy ${tier.name} (${tier.cost} Pts)`}
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {characterTiers.length > 0 && (
-          <div className="shop-section">
+        {/* Glass Display Case — Cards of the Week */}
+        {(activeShelf === 'ALL' || activeShelf === 'WEEKLY') && (
+          <section className="shop-section glass-display-case">
             <div className="shop-section-header">
-              <h3>Mane 6 Character-Specific Packs (3 Cards)</h3>
-              <span className="week-tag">Targeted Character Pools • 125 Pts</span>
+              <h3>Glass Display Case — Weekly Singles</h3>
+              {weekId && <span className="week-tag">Rotating • {weekId}</span>}
             </div>
             <p className="shop-section-desc">
-              Each pack contains 3 chase cards featuring or referencing that specific Mane Character. Excess copies beyond a 4-card playset automatically convert into Pony Points dust!
+              Hand-picked chase singles up to a full playset (4x standard / 1x Main Character). Tap any card to inspect abilities &amp; artist credit.
             </p>
 
-            <div className="packs-showcase-grid">
-              {characterTiers.map(([key, tier]) => (
-                <div key={key} className="pack-showcase-column">
-                  <div
-                    className={`shiny-foil-pack ${getPackVisualClass(key)}`}
-                    onClick={() => !purchasing && handleBuyPack(key, tier.cost, tier.name)}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) =>
-                      e.key === 'Enter' && !purchasing && handleBuyPack(key, tier.cost, tier.name)
-                    }
-                  >
-                    <div className="foil-pack-crimp" />
-                    <div className="foil-pack-center">
-                      <div className="foil-pack-logo">EQUESTRIA CLASH</div>
-                      <div className="foil-pack-tier-title">{tier.name}</div>
-                      <div className="foil-pack-count-badge">{tier.badge}</div>
-                      <div className="foil-pack-cost-pill">{tier.cost} Pts</div>
-                    </div>
-                    <div className="foil-pack-crimp bottom" />
-                  </div>
+            <div className="weekly-easels-grid">
+              {deals.map((deal) => {
+                const maxCopies = getMaxCopiesForCard(deal.card_type);
+                const owned = Math.min(
+                  maxCopies,
+                  getOwnedCount({
+                    id: deal.card_id,
+                    card_type: deal.card_type,
+                    rarity: deal.rarity,
+                  })
+                );
+                const isMaxed = owned >= maxCopies;
+                const dealCardObj: PreviewableCard = {
+                  id: deal.card_id,
+                  name: deal.name,
+                  card_type: deal.card_type,
+                  element: deal.element,
+                  rarity: deal.rarity,
+                  cost: deal.cost,
+                  power: deal.power,
+                  effect_text: deal.effect_text,
+                  image_url: deal.image_url,
+                  artist: deal.artist,
+                };
 
-                  <div className="pack-distribution-box">
-                    <div className="pack-dist-header">
-                      <h4>{tier.name}</h4>
-                      <span className="pack-dist-cost">{tier.cost} Pts</span>
-                    </div>
-                    <p className="pack-dist-desc">{tier.description}</p>
+                return (
+                  <div key={deal.id} className="easel-stage">
+                    <div className="easel-spotlight-beam" aria-hidden="true" />
+                    <span className="easel-rarity-pill">
+                      {formatRarityBadge(deal.rarity, deal.card_id)}
+                    </span>
 
-                    {tier.rates && (
-                      <div className="pack-odds-pills">
-                        {Object.entries(tier.rates).map(([rar, prob]) => (
-                          <span key={rar} className="odds-pill">
-                            {rar}: {formatRate(Number(prob))}
-                          </span>
-                        ))}
+                    <div className="mini-easel-assembly">
+                      <div className="easel-top-finial" />
+                      <div
+                        className={`easel-card-canvas ${getOfficialFoilClass({
+                          id: deal.card_id,
+                          rarity: deal.rarity,
+                        })}`}
+                        onClick={() => setPreviewCard(dealCardObj)}
+                      >
+                        <img src={deal.image_url || CARD_BACK_URL} alt={deal.name} />
                       </div>
-                    )}
+                      <div className="easel-ledge" />
+                      <div className="easel-legs" aria-hidden="true">
+                        <span className="easel-leg left" />
+                        <span className="easel-leg right" />
+                      </div>
+                    </div>
 
-                    <button
-                      type="button"
-                      className="shop-buy-btn"
-                      disabled={purchasing}
-                      onClick={() => handleBuyPack(key, tier.cost, tier.name)}
-                    >
-                      {purchasing ? 'Summoning Pack...' : `Buy ${tier.name} (${tier.cost} Pts)`}
-                    </button>
+                    <div className="easel-info-plaque">
+                      <h4>{deal.name}</h4>
+                      <div className="easel-card-meta">
+                        {formatDisplayCardType(deal.card_type)} • {deal.element || 'Unaligned'}
+                      </div>
+                      <div className="easel-artist-line">
+                        🎨 {resolveCardArtist(dealCardObj)}
+                      </div>
+                      <div
+                        className={`easel-owned-line ${isMaxed ? 'maxed' : ''}`}
+                      >
+                        Owned: {owned} / {maxCopies}
+                      </div>
+                      <button
+                        type="button"
+                        className="shop-buy-btn deal-btn"
+                        disabled={purchasing || isMaxed}
+                        onClick={() => handleBuyDeal(deal)}
+                      >
+                        {isMaxed
+                          ? `Max Playset (${owned}/${maxCopies})`
+                          : `Buy Single • ${deal.price} PP`}
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
-          </div>
+          </section>
         )}
 
-        <div className="shop-section">
-          <div className="shop-section-header">
-            <h3>Sell Back Extra Copies (Beyond 4x Playset)</h3>
-            <span className="week-tag">
-              {tradeInSummary.extraCardsCount > 0
-                ? `${tradeInSummary.extraCardsCount} Extra(s) Ready`
-                : '0 Extras Found'}
-            </span>
-          </div>
-          <p className="shop-section-desc">
-            Convert any duplicate cards beyond a full <strong>4-card playset</strong> (or 1x for Main Characters) back into Pony Points:{' '}
-            <strong>SR: 15 • UR: 35 • CR: 50 • GR / Shining (※): 80</strong>
-          </p>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
+        {/* Core Packs Shelf */}
+        {(activeShelf === 'ALL' || activeShelf === 'GENERAL') &&
+          renderPackShelf(
+            'Core Booster Shelf',
+            'Best Value',
+            'Standard 3-card chase boosters and discounted 5-pack boxes. Excess 5th+ copies auto-convert to Pony Points.',
+            generalTiers,
+            'wood'
+          )}
+
+        {/* Set-Specific Packs Shelf */}
+        {(activeShelf === 'ALL' || activeShelf === 'SET') &&
+          renderPackShelf(
+            'Set Booster Wall (BP01 – BP04)',
+            'Targeted Set Pools • 115 PP',
+            'Hunting a specific wave? Pull 3 chase cards strictly from the booster set on the wrapper.',
+            setTiers,
+            'wood'
+          )}
+
+        {/* Character-Specific Packs Shelf */}
+        {(activeShelf === 'ALL' || activeShelf === 'CHARACTER') &&
+          renderPackShelf(
+            'Mane 6 Character Shelf',
+            'Character Pools • 125 PP',
+            'Each pack contains 3 chase cards featuring or referencing that specific Mane Character.',
+            characterTiers,
+            'velvet'
+          )}
+
+        {/* High-Value Vault Shelf */}
+        {(activeShelf === 'ALL' || activeShelf === 'HIGH_VALUE') &&
+          renderPackShelf(
+            'High-Value Collector Vault',
+            'Guaranteed Premium Hits',
+            'High-roller foil packs focused strictly on Crystal Rares (CR), Gold Rares (GR), and Shining (※) alternate arts.',
+            highValueTiers,
+            'gold'
+          )}
+
+        {/* Trade-In Desk */}
+        {(activeShelf === 'ALL' || activeShelf === 'TRADE_IN') && (
+          <section className="shop-section trade-in-desk">
+            <div className="shop-section-header">
+              <h3>Trade-In Desk (Duplicate Buyback)</h3>
+              <span className="week-tag">
+                {tradeInSummary.extraCardsCount > 0
+                  ? `${tradeInSummary.extraCardsCount} Extra(s) Ready`
+                  : '0 Extras Found'}
+              </span>
+            </div>
+            <p className="shop-section-desc">
+              Sell back any extra copies beyond a full <strong>4-card playset</strong> (1x for Main Characters):{' '}
+              <strong>SR: 15 • RR: 25 • CR: 50 • GR / Shining (※): 80 PP</strong>
+            </p>
             <button
               type="button"
               className="trade-in-btn"
@@ -657,25 +747,13 @@ export default function ShopView() {
               onClick={handleTradeInExtras}
             >
               {tradeInSummary.extraCardsCount > 0
-                ? `Sell Back ${tradeInSummary.extraCardsCount} Extra Card(s) for +${tradeInSummary.totalPointsValue} Pts`
-                : 'No Extra Copies Beyond 4x Playset to Sell Back'}
+                ? `Trade In ${tradeInSummary.extraCardsCount} Extra Card(s) for +${tradeInSummary.totalPointsValue} PP`
+                : 'No Extra Copies Beyond 4x Playset'}
             </button>
-          </div>
-        </div>
+          </section>
+        )}
 
-        <div className="shop-section">
-          <div className="shop-section-header">
-            <h3>Event Sales &amp; Seasonal Bundles</h3>
-          </div>
-          <div className="event-sales-alcove">
-            <span className="event-coming-soon-badge">Coming Soon</span>
-            <h4>Grand Galloping Gala &amp; Seasonal Specials</h4>
-            <p>
-              Limited-time holiday booster boxes, themed playmats, and discounted Main Character collector bundles will appear here during Equestria Clash seasonal events!
-            </p>
-          </div>
-        </div>
-
+        {/* Pack Rip & Reveal Modal */}
         {pulledCards && (
           <div
             className="pack-reveal-backdrop"
@@ -690,7 +768,7 @@ export default function ShopView() {
               {packStage !== 'REVEALING' ? (
                 <div className="sealed-pack-stage">
                   <h3>{activePackTier?.name || 'Booster Pack'} Ready!</h3>
-                  <p>Click the booster pack or tear along the foil strip to rip it open!</p>
+                  <p>Tap the foil pack to tear it open on the counter.</p>
 
                   <div
                     className={`booster-foil-wrapper ${
@@ -721,9 +799,9 @@ export default function ShopView() {
                 </div>
               ) : (
                 <>
-                  <h3>Tap to Flip — Click Revealed Cards to Preview!</h3>
+                  <h3>Tap to Flip — Click Revealed Cards to Inspect</h3>
                   <p>
-                    Click a face-down card to flip it, or click an open card to inspect its rules text &amp; artist credit.
+                    Tap a face-down card to reveal it, or click an open card for rules text &amp; artist credit.
                     {autoDustBanner > 0 && (
                       <strong style={{ color: '#fde047', display: 'block', marginTop: '4px' }}>
                         Excess 5th+ copies converted into +{autoDustBanner} Pony Points!
@@ -752,14 +830,18 @@ export default function ShopView() {
                             </div>
 
                             <div className={`flip-card-face flip-card-front ${foilCls}`}>
-                              <span className={`pulled-rarity rarity-${card.rarity.toLowerCase()}`}>
+                              <span
+                                className={`pulled-rarity rarity-${String(
+                                  card.rarity || ''
+                                ).toLowerCase()}`}
+                              >
                                 {formatRarityBadge(card.rarity, card.id)}
                               </span>
                               <img src={card.image_url || CARD_BACK_URL} alt={card.name} />
                               <h5>{card.name}</h5>
                               <span>
                                 {card.convertedToDust
-                                  ? `+${card.convertedToDust} Dust`
+                                  ? `+${card.convertedToDust} PP Dust`
                                   : 'Click to Preview'}
                               </span>
                             </div>
@@ -786,7 +868,7 @@ export default function ShopView() {
                       style={{ width: 'auto', padding: '10px 26px' }}
                       onClick={closePackModal}
                     >
-                      {allRevealed ? 'Awesome, Collect!' : 'Collect & Close'}
+                      {allRevealed ? 'Collect & Close' : 'Collect & Close'}
                     </button>
                   </div>
                 </>

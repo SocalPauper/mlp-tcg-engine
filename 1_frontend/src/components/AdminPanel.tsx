@@ -304,6 +304,12 @@ export default function AdminPanel() {
   const [commentDrafts, setCommentDrafts] = useState<Record<number, string>>({});
   const [inspectedBug, setInspectedBug] = useState<BugReportItem | null>(null);
 
+  // Bulk Selection & Inline Ticket Edit States
+  const [selectedBugIds, setSelectedBugIds] = useState<number[]>([]);
+  const [editingBugId, setEditingBugId] = useState<number | null>(null);
+  const [editingBugSummary, setEditingBugSummary] = useState<string>('');
+  const [bulkBusy, setBulkBusy] = useState<boolean>(false);
+
   // Manual Bug Creation Form States
   const [showNewBugForm, setShowNewBugForm] = useState(false);
   const [newBugSummary, setNewBugSummary] = useState('');
@@ -719,7 +725,7 @@ export default function AdminPanel() {
 
   const handleUpdateBug = async (
     id: number,
-    updates: { status?: string; priority?: string; newComment?: string }
+    updates: { status?: string; priority?: string; newComment?: string; summary?: string }
   ) => {
     try {
       const res = await fetch(`${API_BASE_URL}/api/admin/bug-reports/${id}`, {
@@ -755,6 +761,84 @@ export default function AdminPanel() {
 
   const getBugClass = (bug: BugReportItem): TicketClassKey =>
     bugClassOverrides[bug.id] || inferTicketClass(bug);
+
+  const toggleSelectBug = (id: number) => {
+    setSelectedBugIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const toggleSelectAllVisible = () => {
+    const visibleIds = filteredBugs.map((b) => b.id);
+    const allSelected =
+      visibleIds.length > 0 && visibleIds.every((id) => selectedBugIds.includes(id));
+    setSelectedBugIds(allSelected ? [] : visibleIds);
+  };
+
+  const handleBulkStatusUpdate = async (nextStatus: 'OPEN' | 'IN_PROGRESS' | 'RESOLVED') => {
+    if (selectedBugIds.length === 0) return;
+    setBulkBusy(true);
+    try {
+      await Promise.all(
+        selectedBugIds.map((id) => handleUpdateBug(id, { status: nextStatus }))
+      );
+      setSelectedBugIds([]);
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleBulkPriorityUpdate = async (nextPriority: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL') => {
+    if (selectedBugIds.length === 0) return;
+    setBulkBusy(true);
+    try {
+      await Promise.all(
+        selectedBugIds.map((id) => handleUpdateBug(id, { priority: nextPriority }))
+      );
+      setSelectedBugIds([]);
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleBulkClassUpdate = (nextClass: TicketClassKey) => {
+    selectedBugIds.forEach((id) => handleSetBugClass(id, nextClass));
+    setSelectedBugIds([]);
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedBugIds.length === 0) return;
+    if (
+      !window.confirm(
+        `Permanently delete ${selectedBugIds.length} selected ticket(s)?`
+      )
+    ) {
+      return;
+    }
+    setBulkBusy(true);
+    try {
+      await Promise.all(
+        selectedBugIds.map((id) =>
+          fetch(`${API_BASE_URL}/api/admin/bug-reports/${id}`, {
+            method: 'DELETE',
+            headers: authHeaders(),
+          })
+        )
+      );
+      setBugReports((prev) => prev.filter((r) => !selectedBugIds.includes(r.id)));
+      setSelectedBugIds([]);
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleSaveBugSummary = async (bugId: number) => {
+    const trimmed = editingBugSummary.trim();
+    if (!trimmed) return;
+    await handleUpdateBug(bugId, { summary: trimmed });
+    setEditingBugId(null);
+    setEditingBugSummary('');
+  };
 
   const handleCreateManualBug = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -797,6 +881,7 @@ export default function AdminPanel() {
       const data = await res.json();
       if (data.success) {
         setBugReports((prev) => prev.filter((r) => r.id !== id));
+        setSelectedBugIds((prev) => prev.filter((item) => item !== id));
         if (inspectedBug?.id === id) setInspectedBug(null);
       }
     } catch (err) {
@@ -1719,6 +1804,101 @@ export default function AdminPanel() {
             </form>
           )}
 
+          {/* KPI Triage Strip */}
+          <div className="ticket-kpi-strip">
+            <div className="ticket-kpi-card kpi-open">
+              <span>Open</span>
+              <strong>{bugReports.filter((b) => b.status === 'OPEN').length}</strong>
+            </div>
+            <div className="ticket-kpi-card kpi-crit">
+              <span>Critical / High</span>
+              <strong>
+                {
+                  bugReports.filter(
+                    (b) =>
+                      b.status !== 'RESOLVED' &&
+                      (b.priority === 'CRITICAL' || b.priority === 'HIGH')
+                  ).length
+                }
+              </strong>
+            </div>
+            <div className="ticket-kpi-card kpi-prog">
+              <span>In Progress</span>
+              <strong>{bugReports.filter((b) => b.status === 'IN_PROGRESS').length}</strong>
+            </div>
+            <div className="ticket-kpi-card kpi-done">
+              <span>Resolved</span>
+              <strong>{bugReports.filter((b) => b.status === 'RESOLVED').length}</strong>
+            </div>
+          </div>
+
+          {/* Bulk Action Toolbar */}
+          {filteredBugs.length > 0 && (
+            <div className="ticket-bulk-bar">
+              <div className="ticket-bulk-left">
+                <input
+                  type="checkbox"
+                  className="ticket-checkbox"
+                  checked={
+                    filteredBugs.length > 0 &&
+                    filteredBugs.every((b) => selectedBugIds.includes(b.id))
+                  }
+                  onChange={toggleSelectAllVisible}
+                />
+                <span>
+                  {selectedBugIds.length > 0
+                    ? `${selectedBugIds.length} selected`
+                    : `Select all ${filteredBugs.length} visible`}
+                </span>
+              </div>
+
+              {selectedBugIds.length > 0 && (
+                <div className="mod-buttons">
+                  <button
+                    type="button"
+                    className="admin-action-btn save"
+                    disabled={bulkBusy}
+                    onClick={() => handleBulkStatusUpdate('RESOLVED')}
+                  >
+                    ✓ Resolve
+                  </button>
+                  <button
+                    type="button"
+                    className="admin-action-btn suspend"
+                    disabled={bulkBusy}
+                    onClick={() => handleBulkStatusUpdate('IN_PROGRESS')}
+                  >
+                    In Progress
+                  </button>
+                  <button
+                    type="button"
+                    className="admin-action-btn edit"
+                    disabled={bulkBusy}
+                    onClick={() => handleBulkPriorityUpdate('HIGH')}
+                  >
+                    Set High
+                  </button>
+                  <button
+                    type="button"
+                    className="admin-ghost-btn"
+                    disabled={bulkBusy}
+                    onClick={() => handleBulkClassUpdate('BUG')}
+                  >
+                    Tag Bug
+                  </button>
+                  <button
+                    type="button"
+                    className="admin-action-btn danger"
+                    disabled={bulkBusy}
+                    onClick={handleBulkDelete}
+                  >
+                    🗑️ Delete
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Classification Quick-Filter Pills */}
           <div className="admin-filter-row" style={{ flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
             {(['ALL', 'BUG', 'FEATURE', 'QOL', 'PROPOSAL'] as const).map((cls) => {
@@ -1850,16 +2030,23 @@ export default function AdminPanel() {
                 const classMeta = TICKET_CLASS_META[ticketClass];
                 const notes = Array.isArray(bug.admin_notes) ? bug.admin_notes : [];
                 const anomalies: string[] = bug.diagnostic_clues?.flaggedAnomalies || [];
+                const isSelected = selectedBugIds.includes(bug.id);
 
                 return (
                   <div
                     key={bug.id}
-                    className="admin-list-card"
+                    className={`admin-list-card ${isSelected ? 'ticket-card-selected' : ''}`}
                     style={{ borderColor: PRIORITY_COLORS[prio] || '#a855f7' }}
                   >
                     <div className="admin-list-card-row">
                       <div className="admin-list-card-body">
                         <div className="chat-msg-header">
+                          <input
+                            type="checkbox"
+                            className="ticket-checkbox"
+                            checked={isSelected}
+                            onChange={() => toggleSelectBug(bug.id)}
+                          />
                           <strong style={{ color: '#fde047', fontSize: '15px' }}>#{bug.id}</strong>
                           <span
                             className="bug-badge"
@@ -1885,13 +2072,70 @@ export default function AdminPanel() {
                             {bug.seat ? ` (Seat ${bug.seat})` : ''}
                           </span>
                         </div>
-                        <div className="admin-list-message">{bug.summary}</div>
+
+                        {editingBugId === bug.id ? (
+                          <div className="ticket-summary-edit">
+                            <textarea
+                              rows={2}
+                              value={editingBugSummary}
+                              onChange={(e) => setEditingBugSummary(e.target.value)}
+                            />
+                            <div className="mod-buttons">
+                              <button
+                                type="button"
+                                className="admin-action-btn save"
+                                onClick={() => handleSaveBugSummary(bug.id)}
+                              >
+                                💾 Save
+                              </button>
+                              <button
+                                type="button"
+                                className="admin-action-btn cancel"
+                                onClick={() => setEditingBugId(null)}
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="admin-list-message">{bug.summary}</div>
+                        )}
+
                         <div className="admin-list-meta">
                           Reported: {new Date(bug.created_at).toLocaleString()}
                         </div>
                       </div>
 
                       <div className="mod-buttons">
+                        <button
+                          type="button"
+                          className={
+                            bug.status === 'RESOLVED'
+                              ? 'admin-action-btn suspend'
+                              : 'admin-action-btn save'
+                          }
+                          style={{ padding: '5px 10px', fontSize: '11.5px' }}
+                          onClick={() =>
+                            handleUpdateBug(bug.id, {
+                              status: bug.status === 'RESOLVED' ? 'OPEN' : 'RESOLVED',
+                            })
+                          }
+                        >
+                          {bug.status === 'RESOLVED' ? '↺ Reopen' : '✓ Resolve'}
+                        </button>
+
+                        <button
+                          type="button"
+                          className="admin-ghost-btn"
+                          style={{ padding: '5px 9px', fontSize: '11.5px' }}
+                          onClick={() => {
+                            setEditingBugId(bug.id);
+                            setEditingBugSummary(bug.summary);
+                          }}
+                        >
+                          ✏️ Edit
+                        </button>
+
                         <select
                           aria-label="Ticket classification"
                           value={ticketClass}

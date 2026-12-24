@@ -3,6 +3,7 @@ import { pool } from '../../4_data/db.js';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { authenticateToken, AuthenticatedRequest } from '../middleware/authMiddleware.js';
+import { routeCache } from '../utils/ttlCache.js';
 
 const router = express.Router();
 
@@ -30,6 +31,12 @@ let statsCache: CachedStatsPayload | null = null;
 
 export function invalidateAdminStatsCache() {
   statsCache = null;
+}
+
+function invalidateUserCaches(userId: string | number) {
+  const id = String(userId);
+  routeCache.invalidate(`auth:me:${id}`);
+  routeCache.invalidatePrefix(`shop:status:${id}:`);
 }
 
 const requireAdmin = async (
@@ -695,6 +702,7 @@ router.post('/users/award-points', authenticateToken, requireAdmin, async (req: 
       )
       .catch(() => {});
 
+    invalidateUserCaches(userId);
     invalidateAdminStatsCache();
     return res.json({ success: true, user: rows[0] });
   } catch (err: any) {
@@ -730,6 +738,8 @@ router.post('/users/gift-card', authenticateToken, requireAdmin, async (req: Aut
     );
 
     await client.query('COMMIT');
+    invalidateUserCaches(userId);
+    invalidateAdminStatsCache();
     return res.json({ success: true, message: `Successfully gifted ${cardCheck.rows[0].name} (${cardId})!` });
   } catch (err: any) {
     await client.query('ROLLBACK');
@@ -771,6 +781,7 @@ router.post('/users/moderate', authenticateToken, requireAdmin, async (req: Auth
     if (rows.length === 0) {
       return res.status(404).json({ success: false, error: 'User not found' });
     }
+    invalidateUserCaches(userId);
     return res.json({ success: true, message: `User ${rows[0].username} status updated to ${action}` });
   } catch (err: any) {
     console.error('[ADMIN MODERATE ERROR]', err.message);

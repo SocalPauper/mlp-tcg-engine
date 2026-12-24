@@ -17,7 +17,7 @@ function invalidateShopUserCache(userId: string | number) {
   routeCache.invalidate(`auth:me:${String(userId)}`);
 }
 
-// Exclude free-pool cards (all non-Shining Scenes, Items, Events, C/U/R/SPR/ER, SD01, Tokens)
+// Exclude free-pool cards (all non-Shining Scenes, Items, Events, C/U/SPR/ER, SD01, Tokens)
 // and exclude Everyday scene cards from pack pulls.
 const PACK_ELIGIBLE_SQL = `
   LOWER(COALESCE(card_type, '')) <> 'token'
@@ -27,14 +27,14 @@ const PACK_ELIGIBLE_SQL = `
   )
   AND NOT (
     (
-      rarity IN ('C', 'U', 'R', 'SPR', 'ER')
+      rarity IN ('C', 'U', 'SPR', 'ER')
       OR id ILIKE 'SD01%'
       OR LOWER(COALESCE(element, '')) = 'everyday'
     )
     AND id NOT ILIKE '%-S'
   )
   AND LOWER(COALESCE(element, '')) <> 'everyday'
-  AND id !~* '-EV\d+'
+  AND id !~* '-EV\\d+'
   AND UPPER(id) NOT IN (
     'SD01-ER01', 'SD01-ER01-S',
     'SD01-ER02', 'SD01-ER02-S',
@@ -64,13 +64,16 @@ interface PackTierConfig {
   cost: number;
   packsCount: number;
   cardsPerPack: number;
-  category: 'GENERAL' | 'CHARACTER';
+  category: 'GENERAL' | 'SET' | 'CHARACTER' | 'HIGH_VALUE';
   characterFilter?: string;
+  setFilter?: string;
+  guaranteedTopSlot?: boolean;
   description: string;
   rates: Record<string, number>;
 }
 
-const CHARACTER_PACK_RATES = { SR: 0.65, UR: 0.22, CR: 0.08, SHINING: 0.03, GR: 0.02 };
+const STANDARD_RATES = { SR: 0.62, RR: 0.20, CR: 0.10, SHINING: 0.05, GR: 0.03 };
+const TARGETED_RATES = { SR: 0.60, RR: 0.20, CR: 0.11, SHINING: 0.05, GR: 0.04 };
 
 const PACK_TIERS: Record<string, PackTierConfig> = {
   STANDARD: {
@@ -81,19 +84,8 @@ const PACK_TIERS: Record<string, PackTierConfig> = {
     cardsPerPack: 3,
     category: 'GENERAL',
     description:
-      '3 high-rarity chase cards (SR, UR, CR, GR & Shining -S). Includes 10-pack CR+ pity guarantee!',
-    rates: { SR: 0.65, UR: 0.22, CR: 0.08, SHINING: 0.03, GR: 0.02 },
-  },
-  SHINING: {
-    name: 'Shining & UR+ Pack',
-    badge: '1 GUARANTEED UR+',
-    cost: 180,
-    packsCount: 1,
-    cardsPerPack: 1,
-    category: 'GENERAL',
-    description:
-      '1 guaranteed Ultra Rare, Crystal Rare, Gold Rare, or Shining (-S) foil alternate art!',
-    rates: { UR: 0.50, CR: 0.25, SHINING: 0.15, GR: 0.10 },
+      '3 chase cards (SR, RR, CR, GR & Shining ※). Includes 10-pack CR+ pity guarantee!',
+    rates: STANDARD_RATES,
   },
   BUNDLE: {
     name: '5-Pack Booster Box',
@@ -102,9 +94,54 @@ const PACK_TIERS: Record<string, PackTierConfig> = {
     packsCount: 5,
     cardsPerPack: 3,
     category: 'GENERAL',
+    guaranteedTopSlot: true,
     description:
-      '5 Standard Boosters (10% discount) with a guaranteed UR or higher chase hit in the box!',
-    rates: { SR: 0.60, UR: 0.24, CR: 0.09, SHINING: 0.04, GR: 0.03 },
+      '5 Standard Boosters (10% discount) with a guaranteed CR, GR, or Shining (※) hit!',
+    rates: { SR: 0.58, RR: 0.22, CR: 0.11, SHINING: 0.05, GR: 0.04 },
+  },
+  SET_BP01: {
+    name: 'BP01 Booster Pack',
+    badge: '3 BP01 CARDS',
+    cost: 115,
+    packsCount: 1,
+    cardsPerPack: 3,
+    category: 'SET',
+    setFilter: 'BP01-',
+    description: '3 chase cards strictly from the BP01 set (SR, RR, CR, GR & Shining ※).',
+    rates: TARGETED_RATES,
+  },
+  SET_BP02: {
+    name: 'BP02 Booster Pack',
+    badge: '3 BP02 CARDS',
+    cost: 115,
+    packsCount: 1,
+    cardsPerPack: 3,
+    category: 'SET',
+    setFilter: 'BP02-',
+    description: '3 chase cards strictly from the BP02 set (SR, RR, CR, GR & Shining ※).',
+    rates: TARGETED_RATES,
+  },
+  SET_BP03: {
+    name: 'BP03 Booster Pack',
+    badge: '3 BP03 CARDS',
+    cost: 115,
+    packsCount: 1,
+    cardsPerPack: 3,
+    category: 'SET',
+    setFilter: 'BP03-',
+    description: '3 chase cards strictly from the BP03 set (SR, RR, CR, GR & Shining ※).',
+    rates: TARGETED_RATES,
+  },
+  SET_BP04: {
+    name: 'BP04 Booster Pack',
+    badge: '3 BP04 CARDS',
+    cost: 115,
+    packsCount: 1,
+    cardsPerPack: 3,
+    category: 'SET',
+    setFilter: 'BP04-',
+    description: '3 chase cards strictly from the BP04 set (SR, RR, CR, GR & Shining ※).',
+    rates: TARGETED_RATES,
   },
   CHAR_TWILIGHT: {
     name: 'Twilight Sparkle Pack',
@@ -115,7 +152,7 @@ const PACK_TIERS: Record<string, PackTierConfig> = {
     category: 'CHARACTER',
     characterFilter: 'Twilight Sparkle',
     description: '3 chase cards featuring or referencing Twilight Sparkle!',
-    rates: CHARACTER_PACK_RATES,
+    rates: TARGETED_RATES,
   },
   CHAR_RAINBOW: {
     name: 'Rainbow Dash Pack',
@@ -126,7 +163,7 @@ const PACK_TIERS: Record<string, PackTierConfig> = {
     category: 'CHARACTER',
     characterFilter: 'Rainbow Dash',
     description: '3 chase cards featuring or referencing Rainbow Dash!',
-    rates: CHARACTER_PACK_RATES,
+    rates: TARGETED_RATES,
   },
   CHAR_APPLEJACK: {
     name: 'Applejack Pack',
@@ -137,7 +174,7 @@ const PACK_TIERS: Record<string, PackTierConfig> = {
     category: 'CHARACTER',
     characterFilter: 'Applejack',
     description: '3 chase cards featuring or referencing Applejack!',
-    rates: CHARACTER_PACK_RATES,
+    rates: TARGETED_RATES,
   },
   CHAR_RARITY: {
     name: 'Rarity Pack',
@@ -148,7 +185,7 @@ const PACK_TIERS: Record<string, PackTierConfig> = {
     category: 'CHARACTER',
     characterFilter: 'Rarity',
     description: '3 chase cards featuring or referencing Rarity!',
-    rates: CHARACTER_PACK_RATES,
+    rates: TARGETED_RATES,
   },
   CHAR_FLUTTERSHY: {
     name: 'Fluttershy Pack',
@@ -159,7 +196,7 @@ const PACK_TIERS: Record<string, PackTierConfig> = {
     category: 'CHARACTER',
     characterFilter: 'Fluttershy',
     description: '3 chase cards featuring or referencing Fluttershy!',
-    rates: CHARACTER_PACK_RATES,
+    rates: TARGETED_RATES,
   },
   CHAR_PINKIE: {
     name: 'Pinkie Pie Pack',
@@ -170,22 +207,54 @@ const PACK_TIERS: Record<string, PackTierConfig> = {
     category: 'CHARACTER',
     characterFilter: 'Pinkie Pie',
     description: '3 chase cards featuring or referencing Pinkie Pie!',
-    rates: CHARACTER_PACK_RATES,
+    rates: TARGETED_RATES,
+  },
+  SHINING: {
+    name: 'Shining & CR+ Pack',
+    badge: '1 CR / GR / ※',
+    cost: 180,
+    packsCount: 1,
+    cardsPerPack: 1,
+    category: 'HIGH_VALUE',
+    description:
+      '1 guaranteed Crystal Rare (CR), Gold Rare (GR), or Shining (※) foil alternate art!',
+    rates: { CR: 0.50, SHINING: 0.30, GR: 0.20 },
+  },
+  ROYAL_VAULT: {
+    name: 'Royal Vault Pack',
+    badge: '1 GUARANTEED CR+',
+    cost: 350,
+    packsCount: 1,
+    cardsPerPack: 3,
+    category: 'HIGH_VALUE',
+    guaranteedTopSlot: true,
+    description:
+      '3 premium chase cards with at least 1 guaranteed CR, GR, or Shining (※) hit!',
+    rates: { RR: 0.35, CR: 0.35, SHINING: 0.18, GR: 0.12 },
+  },
+  PRISMATIC_ALL_FOIL: {
+    name: 'Prismatic Foil Pack',
+    badge: '2 SHINING / GR',
+    cost: 500,
+    packsCount: 1,
+    cardsPerPack: 2,
+    category: 'HIGH_VALUE',
+    description:
+      '2 ultra-rare slots containing only Shining (※) alternate arts or Gold Rares (GR).',
+    rates: { SHINING: 0.65, GR: 0.35 },
   },
 };
 
 const TRADE_IN_VALUES: Record<string, number> = {
   C: 5,
   U: 10,
-  R: 12,
   SPR: 12,
+  ER: 12,
   SR: 15,
-  SSR: 25,
-  UR: 35,
+  RR: 25,
   CR: 50,
-  DR: 65,
-  SHINING: 80,
   GR: 80,
+  SHINING: 80,
 };
 
 function getCurrentWeekId() {
@@ -274,8 +343,54 @@ async function getUserOwnedQuantities(client: any, userId: string): Promise<Reco
   return ownedQuantities;
 }
 
-async function drawSingleChaseCard(client: any, bucket: string, characterFilter?: string) {
+async function drawSingleChaseCard(
+  client: any,
+  bucket: string,
+  characterFilter?: string,
+  setFilter?: string
+) {
   let cardRes;
+
+  if (setFilter) {
+    const setPattern = `${setFilter}%`;
+    if (bucket === 'SHINING') {
+      cardRes = await client.query(
+        `SELECT id, name, card_type, element, rarity, cost, power, effect_text, image_url
+         FROM game.cards
+         WHERE id ILIKE $1
+           AND id ILIKE '%-S'
+           AND LOWER(COALESCE(card_type, '')) <> 'token'
+         ORDER BY RANDOM() LIMIT 1`,
+        [setPattern]
+      );
+    } else {
+      cardRes = await client.query(
+        `SELECT id, name, card_type, element, rarity, cost, power, effect_text, image_url
+         FROM game.cards
+         WHERE id ILIKE $1
+           AND rarity = $2
+           AND id NOT ILIKE '%-S'
+           AND ${PACK_ELIGIBLE_SQL}
+         ORDER BY RANDOM() LIMIT 1`,
+        [setPattern, bucket]
+      );
+    }
+
+    if (!cardRes || cardRes.rows.length === 0) {
+      cardRes = await client.query(
+        `SELECT id, name, card_type, element, rarity, cost, power, effect_text, image_url
+         FROM game.cards
+         WHERE id ILIKE $1
+           AND (rarity IN ('SR', 'RR', 'CR', 'GR') OR id ILIKE '%-S')
+           AND ${PACK_ELIGIBLE_SQL}
+         ORDER BY RANDOM() LIMIT 1`,
+        [setPattern]
+      );
+    }
+    if (cardRes && cardRes.rows.length > 0) {
+      return cardRes.rows[0];
+    }
+  }
 
   if (characterFilter) {
     const pattern = `%${characterFilter}%`;
@@ -306,7 +421,7 @@ async function drawSingleChaseCard(client: any, bucket: string, characterFilter?
       cardRes = await client.query(
         `SELECT id, name, card_type, element, rarity, cost, power, effect_text, image_url
          FROM game.cards
-         WHERE (rarity IN ('SR', 'SSR', 'UR', 'GR', 'CR', 'DR', 'RR') OR id ILIKE '%-S')
+         WHERE (rarity IN ('SR', 'RR', 'CR', 'GR') OR id ILIKE '%-S')
            AND ${PACK_ELIGIBLE_SQL}
            AND (name ILIKE $1 OR traits ILIKE $1 OR effect_text ILIKE $1)
          ORDER BY RANDOM() LIMIT 1`,
@@ -318,7 +433,7 @@ async function drawSingleChaseCard(client: any, bucket: string, characterFilter?
       cardRes = await client.query(
         `SELECT id, name, card_type, element, rarity, cost, power, effect_text, image_url
          FROM game.cards
-         WHERE (rarity IN ('SR', 'SSR', 'UR', 'GR', 'CR', 'DR', 'RR') OR id ILIKE '%-S')
+         WHERE (rarity IN ('SR', 'RR', 'CR', 'GR') OR id ILIKE '%-S')
            AND ${PACK_ELIGIBLE_SQL}
          ORDER BY RANDOM() LIMIT 1`
       );
@@ -350,7 +465,7 @@ async function drawSingleChaseCard(client: any, bucket: string, characterFilter?
     cardRes = await client.query(
       `SELECT id, name, card_type, element, rarity, cost, power, effect_text, image_url
        FROM game.cards
-       WHERE (rarity IN ('SR', 'SSR', 'UR', 'GR', 'CR', 'DR', 'RR') OR id ILIKE '%-S')
+       WHERE (rarity IN ('SR', 'RR', 'CR', 'GR') OR id ILIKE '%-S')
          AND ${PACK_ELIGIBLE_SQL}
        ORDER BY RANDOM() LIMIT 1`
     );
@@ -387,7 +502,7 @@ router.get('/status', authenticateToken, async (req: AuthenticatedRequest, res) 
       [weekId]
     );
 
-if (dealsRes.rows.length < 4) {
+    if (dealsRes.rows.length < 4) {
       await client
         .query(
           `DO $$
@@ -405,7 +520,7 @@ if (dealsRes.rows.length < 4) {
 
       const slotSpecs = [
         { query: `rarity = 'SR' AND id NOT ILIKE '%-S' AND ${PACK_ELIGIBLE_SQL}`, price: 150 },
-        { query: `rarity = 'UR' AND id NOT ILIKE '%-S' AND ${PACK_ELIGIBLE_SQL}`, price: 300 },
+        { query: `rarity = 'RR' AND id NOT ILIKE '%-S' AND ${PACK_ELIGIBLE_SQL}`, price: 275 },
         { query: `(rarity = 'CR' OR id ILIKE '%-S') AND ${PACK_ELIGIBLE_SQL}`, price: 450 },
         { query: `rarity = 'GR' AND ${PACK_ELIGIBLE_SQL}`, price: 600 },
       ];
@@ -559,23 +674,25 @@ router.post('/buy-pack', authenticateToken, async (req: AuthenticatedRequest, re
           }
         }
       } else {
-        targetBucket = Math.random() < 0.85 ? 'SR' : 'UR';
+        targetBucket = Math.random() < 0.8 ? 'SR' : 'RR';
       }
 
       if (
-        tierKey === 'BUNDLE' &&
+        packConfig.guaranteedTopSlot &&
         i === totalCards - 1 &&
         !pulledCards.some(
-          (c) => ['UR', 'CR', 'GR', 'DR'].includes(c.rarity) || String(c.id).endsWith('-S')
+          (c) => ['CR', 'GR'].includes(c.rarity) || String(c.id).endsWith('-S')
         )
       ) {
-        targetBucket = 'UR';
+        const topRoll = Math.random();
+        targetBucket = topRoll < 0.55 ? 'CR' : topRoll < 0.85 ? 'SHINING' : 'GR';
       }
 
       const pulledCard = await drawSingleChaseCard(
         client,
         targetBucket,
-        packConfig.characterFilter
+        packConfig.characterFilter,
+        packConfig.setFilter
       );
       if (pulledCard) {
         const maxPlayset = getMaxPlaysetForCard(pulledCard.card_type);
@@ -656,7 +773,7 @@ router.post('/buy-deal', authenticateToken, async (req: AuthenticatedRequest, re
   try {
     await client.query('BEGIN');
 
-const dealRes = await client.query(
+    const dealRes = await client.query(
       `SELECT d.id AS deal_id, d.price, d.slot_index, c.id AS card_id, c.*
        FROM game.weekly_shop_deals d
        JOIN game.cards c ON d.card_id = c.id
