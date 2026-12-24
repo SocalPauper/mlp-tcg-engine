@@ -72,9 +72,22 @@ interface PackTierConfig {
   rates: Record<string, number>;
 }
 
-// Official Kayou ladder: SR < GR < CR < RR < Shining (※)
-const STANDARD_RATES = { SR: 0.55, GR: 0.22, CR: 0.13, RR: 0.07, SHINING: 0.03 };
-const TARGETED_RATES = { SR: 0.52, GR: 0.23, CR: 0.14, RR: 0.07, SHINING: 0.04 };
+// True Kayou hit-slot distribution (excluding free C/U/SPR/ER fillers)
+const STANDARD_RATES = {
+  SR: 0.50,
+  GR: 0.24,
+  CR: 0.14,
+  RR: 0.08,
+  SHINING: 0.04, // Parallel ※ alt-arts (SPR※ / GR※ / CR※ / RR※ / ER※)
+};
+
+const TARGETED_RATES = {
+  SR: 0.48,
+  GR: 0.24,
+  CR: 0.15,
+  RR: 0.08,
+  SHINING: 0.05,
+};
 
 const PACK_TIERS: Record<string, PackTierConfig> = {
   STANDARD: {
@@ -577,6 +590,10 @@ router.get('/status', authenticateToken, async (req: AuthenticatedRequest, res) 
          WHERE d.week_identifier = $1 ORDER BY d.slot_index ASC`,
         [weekId]
       );
+
+      if (dealsRes.rows.length === 0) {
+        console.warn(`[WEEKLY DEALS] Still 0 rows for week ${weekId} after auto-fill!`);
+      }
     }
 
     const tradeInSummary = await calculateTradeInSummary(client, userId);
