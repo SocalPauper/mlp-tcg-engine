@@ -47,26 +47,37 @@ interface WeeklyDeal {
 
 type ShopShelf = 'ALL' | 'WEEKLY' | 'GENERAL' | 'SET' | 'CHARACTER' | 'HIGH_VALUE' | 'TRADE_IN';
 
-const R2_CARDS_BASE = 'https://pub-7c3c4a1adbf240ddbb5c65941361f846.r2.dev/cards';
+const R2_BASE = 'https://pub-7c3c4a1adbf240ddbb5c65941361f846.r2.dev';
+const R2_CARDS_BASE = `${R2_BASE}/cards`;
 const CARD_BACK_URL = `${R2_CARDS_BASE}/CardBack.webp`;
 
-// Option A: Use existing R2 hero card art behind the crimped foil pack wrapper
 const PACK_ART_URLS: Record<string, string> = {
-  STANDARD: `${R2_CARDS_BASE}/BP01-CR01.webp`,
-  BUNDLE: `${R2_CARDS_BASE}/BP04-CR01.webp`,
-  SET_BP01: `${R2_CARDS_BASE}/BP01-RR01.webp`,
-  SET_BP02: `${R2_CARDS_BASE}/BP02-RR01.webp`,
-  SET_BP03: `${R2_CARDS_BASE}/BP03-RR01.webp`,
-  SET_BP04: `${R2_CARDS_BASE}/BP04-RR01.webp`,
+  // Core Boosters — distinct showcase art
+  STANDARD: `${R2_CARDS_BASE}/BP03-CR01.webp`,
+  BUNDLE: `${R2_CARDS_BASE}/BP04-GR01.webp`,
+  // Set Boosters — official pack wrappers (upload to equestria-clash-assets/packs/bp0X.webp)
+  SET_BP01: `${R2_BASE}/packs/bp01.webp`,
+  SET_BP02: `${R2_BASE}/packs/bp02.webp`,
+  SET_BP03: `${R2_BASE}/packs/bp03.webp`,
+  SET_BP04: `${R2_BASE}/packs/bp04.webp`,
+  // Character Boosters — kept as-is
   CHAR_TWILIGHT: `${R2_CARDS_BASE}/SD01-RR01.webp`,
   CHAR_RAINBOW: `${R2_CARDS_BASE}/SD01-RR02.webp`,
   CHAR_APPLEJACK: `${R2_CARDS_BASE}/SD01-RR03.webp`,
   CHAR_RARITY: `${R2_CARDS_BASE}/SD01-RR04.webp`,
   CHAR_FLUTTERSHY: `${R2_CARDS_BASE}/SD01-RR05.webp`,
   CHAR_PINKIE: `${R2_CARDS_BASE}/SD01-RR06.webp`,
-  SHINING: `${R2_CARDS_BASE}/BP01-CR01-S.webp`,
-  ROYAL_VAULT: `${R2_CARDS_BASE}/BP02-CR01-S.webp`,
-  PRISMATIC_ALL_FOIL: `${R2_CARDS_BASE}/BP04-CR01-S.webp`,
+  // High-Value Vault Boosters — distinct Shining / RR showcase arts
+  SHINING: `${R2_CARDS_BASE}/BP02-RR01-S.webp`,
+  ROYAL_VAULT: `${R2_CARDS_BASE}/BP03-CR01-S.webp`,
+  PRISMATIC_ALL_FOIL: `${R2_CARDS_BASE}/BP04-RR01-S.webp`,
+};
+
+const PACK_ART_FALLBACKS: Record<string, string> = {
+  SET_BP01: `${R2_CARDS_BASE}/BP01-CR01.webp`,
+  SET_BP02: `${R2_CARDS_BASE}/BP02-CR01.webp`,
+  SET_BP03: `${R2_CARDS_BASE}/BP03-CR01.webp`,
+  SET_BP04: `${R2_CARDS_BASE}/BP04-CR01.webp`,
 };
 
 export default function ShopView() {
@@ -412,7 +423,12 @@ export default function ShopView() {
                       className="foil-pack-art-bg"
                       loading="lazy"
                       onError={(e) => {
-                        e.currentTarget.style.display = 'none';
+                        const fallback = PACK_ART_FALLBACKS[key];
+                        if (fallback && e.currentTarget.src !== fallback) {
+                          e.currentTarget.src = fallback;
+                        } else {
+                          e.currentTarget.style.display = 'none';
+                        }
                       }}
                     />
                   )}
@@ -501,16 +517,16 @@ export default function ShopView() {
             <div className="shop-open-sign">● OPEN • LGS COUNTER</div>
             <h2>Canterlot Card Shop</h2>
             <span className="shop-subtitle">
-              All C, U, SPR &amp; ER cards are free! Pull official Kayou chase hits: SR, RR, CR, GR &amp; Shining (※)
+              All C, U, SPR &amp; ER cards are free! Pull official Kayou chase hits: SR, GR, CR, RR &amp; Shining (※)
             </span>
           </div>
 
           <div className="shop-header-actions">
             <div
               className="pity-tracker-pill"
-              title="Guaranteed CR, GR, or Shining (※) every 10th Standard chase slot"
+              title="Guaranteed RR or Shining (※) every 10th Standard chase slot"
             >
-              <span>CR+ Pity</span>
+              <span>RR+ Pity</span>
               <strong>{pityCounter}/10</strong>
               <div className="pity-bar-track">
                 <div
@@ -605,82 +621,88 @@ export default function ShopView() {
             </p>
 
             <div className="weekly-easels-grid">
-              {deals.map((deal) => {
-                const maxCopies = getMaxCopiesForCard(deal.card_type);
-                const owned = Math.min(
-                  maxCopies,
-                  getOwnedCount({
+              {deals.length === 0 ? (
+                <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '24px', color: 'var(--ui-text-muted)', fontWeight: 700 }}>
+                  Weekly singles are currently restocking. Refresh in a moment to view this week&apos;s display case!
+                </div>
+              ) : (
+                deals.map((deal) => {
+                  const maxCopies = getMaxCopiesForCard(deal.card_type);
+                  const owned = Math.min(
+                    maxCopies,
+                    getOwnedCount({
+                      id: deal.card_id,
+                      card_type: deal.card_type,
+                      rarity: deal.rarity,
+                    })
+                  );
+                  const isMaxed = owned >= maxCopies;
+                  const dealCardObj: PreviewableCard = {
                     id: deal.card_id,
+                    name: deal.name,
                     card_type: deal.card_type,
+                    element: deal.element,
                     rarity: deal.rarity,
-                  })
-                );
-                const isMaxed = owned >= maxCopies;
-                const dealCardObj: PreviewableCard = {
-                  id: deal.card_id,
-                  name: deal.name,
-                  card_type: deal.card_type,
-                  element: deal.element,
-                  rarity: deal.rarity,
-                  cost: deal.cost,
-                  power: deal.power,
-                  effect_text: deal.effect_text,
-                  image_url: deal.image_url,
-                  artist: deal.artist,
-                };
+                    cost: deal.cost,
+                    power: deal.power,
+                    effect_text: deal.effect_text,
+                    image_url: deal.image_url,
+                    artist: deal.artist,
+                  };
 
-                return (
-                  <div key={deal.id} className="easel-stage">
-                    <div className="easel-spotlight-beam" aria-hidden="true" />
-                    <span className="easel-rarity-pill">
-                      {formatRarityBadge(deal.rarity, deal.card_id)}
-                    </span>
+                  return (
+                    <div key={deal.id} className="easel-stage">
+                      <div className="easel-spotlight-beam" aria-hidden="true" />
+                      <span className="easel-rarity-pill">
+                        {formatRarityBadge(deal.rarity, deal.card_id)}
+                      </span>
 
-                    <div className="mini-easel-assembly">
-                      <div className="easel-top-finial" />
-                      <div
-                        className={`easel-card-canvas ${getOfficialFoilClass({
-                          id: deal.card_id,
-                          rarity: deal.rarity,
-                        })}`}
-                        onClick={() => setPreviewCard(dealCardObj)}
-                      >
-                        <img src={deal.image_url || CARD_BACK_URL} alt={deal.name} />
+                      <div className="mini-easel-assembly">
+                        <div className="easel-top-finial" />
+                        <div
+                          className={`easel-card-canvas ${getOfficialFoilClass({
+                            id: deal.card_id,
+                            rarity: deal.rarity,
+                          })}`}
+                          onClick={() => setPreviewCard(dealCardObj)}
+                        >
+                          <img src={deal.image_url || CARD_BACK_URL} alt={deal.name} />
+                        </div>
+                        <div className="easel-ledge" />
+                        <div className="easel-legs" aria-hidden="true">
+                          <span className="easel-leg left" />
+                          <span className="easel-leg right" />
+                        </div>
                       </div>
-                      <div className="easel-ledge" />
-                      <div className="easel-legs" aria-hidden="true">
-                        <span className="easel-leg left" />
-                        <span className="easel-leg right" />
+
+                      <div className="easel-info-plaque">
+                        <h4>{deal.name}</h4>
+                        <div className="easel-card-meta">
+                          {formatDisplayCardType(deal.card_type)} • {deal.element || 'Unaligned'}
+                        </div>
+                        <div className="easel-artist-line">
+                          🎨 {resolveCardArtist(dealCardObj)}
+                        </div>
+                        <div
+                          className={`easel-owned-line ${isMaxed ? 'maxed' : ''}`}
+                        >
+                          Owned: {owned} / {maxCopies}
+                        </div>
+                        <button
+                          type="button"
+                          className="shop-buy-btn deal-btn"
+                          disabled={purchasing || isMaxed}
+                          onClick={() => handleBuyDeal(deal)}
+                        >
+                          {isMaxed
+                            ? `Max Playset (${owned}/${maxCopies})`
+                            : `Buy Single • ${deal.price} PP`}
+                        </button>
                       </div>
                     </div>
-
-                    <div className="easel-info-plaque">
-                      <h4>{deal.name}</h4>
-                      <div className="easel-card-meta">
-                        {formatDisplayCardType(deal.card_type)} • {deal.element || 'Unaligned'}
-                      </div>
-                      <div className="easel-artist-line">
-                        🎨 {resolveCardArtist(dealCardObj)}
-                      </div>
-                      <div
-                        className={`easel-owned-line ${isMaxed ? 'maxed' : ''}`}
-                      >
-                        Owned: {owned} / {maxCopies}
-                      </div>
-                      <button
-                        type="button"
-                        className="shop-buy-btn deal-btn"
-                        disabled={purchasing || isMaxed}
-                        onClick={() => handleBuyDeal(deal)}
-                      >
-                        {isMaxed
-                          ? `Max Playset (${owned}/${maxCopies})`
-                          : `Buy Single • ${deal.price} PP`}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
+                  );
+                })
+              )}
             </div>
           </section>
         )}
@@ -720,7 +742,7 @@ export default function ShopView() {
           renderPackShelf(
             'High-Value Collector Vault',
             'Guaranteed Premium Hits',
-            'High-roller foil packs focused strictly on Crystal Rares (CR), Gold Rares (GR), and Shining (※) alternate arts.',
+            'High-roller foil packs focused strictly on Colorful Rares (CR), Ruby Rares (RR), and Shining (※) alternate arts.',
             highValueTiers,
             'gold'
           )}
@@ -738,7 +760,7 @@ export default function ShopView() {
             </div>
             <p className="shop-section-desc">
               Sell back any extra copies beyond a full <strong>4-card playset</strong> (1x for Main Characters):{' '}
-              <strong>SR: 15 • RR: 25 • CR: 50 • GR / Shining (※): 80 PP</strong>
+              <strong>SR: 15 • GR: 25 • CR: 40 • RR: 60 • Shining (※): 90 PP</strong>
             </p>
             <button
               type="button"
@@ -781,10 +803,32 @@ export default function ShopView() {
                       <span className="foil-tear-hint">TEAR HERE</span>
                     </div>
                     <div className="booster-tear-laser" />
-                    <div className="booster-foil-body">
-                      <div className="booster-emblem">EQUESTRIA CLASH</div>
-                      <div className="booster-sub-emblem">{activePackTier?.name}</div>
-                      <div className="booster-sparkle-ring">✦ ✧ ✦</div>
+                    <div className="booster-foil-body" style={{ position: 'relative', overflow: 'hidden' }}>
+                      {activePackTier?.key && PACK_ART_URLS[activePackTier.key] && (
+                        <img
+                          src={PACK_ART_URLS[activePackTier.key]}
+                          alt=""
+                          className="foil-pack-art-bg"
+                          onError={(e) => {
+                            const fallback = PACK_ART_FALLBACKS[activePackTier.key];
+                            if (fallback && e.currentTarget.src !== fallback) {
+                              e.currentTarget.src = fallback;
+                            } else {
+                              e.currentTarget.style.display = 'none';
+                            }
+                          }}
+                        />
+                      )}
+                      <div className="foil-pack-scrim" aria-hidden="true" />
+                      <div className="booster-emblem" style={{ position: 'relative', zIndex: 2 }}>
+                        EQUESTRIA CLASH
+                      </div>
+                      <div className="booster-sub-emblem" style={{ position: 'relative', zIndex: 2 }}>
+                        {activePackTier?.name}
+                      </div>
+                      <div className="booster-sparkle-ring" style={{ position: 'relative', zIndex: 2 }}>
+                        ✦ ✧ ✦
+                      </div>
                     </div>
                   </div>
 
@@ -868,7 +912,7 @@ export default function ShopView() {
                       style={{ width: 'auto', padding: '10px 26px' }}
                       onClick={closePackModal}
                     >
-                      {allRevealed ? 'Collect & Close' : 'Collect & Close'}
+                      Collect &amp; Close
                     </button>
                   </div>
                 </>

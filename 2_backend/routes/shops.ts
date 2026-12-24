@@ -72,8 +72,9 @@ interface PackTierConfig {
   rates: Record<string, number>;
 }
 
-const STANDARD_RATES = { SR: 0.62, RR: 0.20, CR: 0.10, SHINING: 0.05, GR: 0.03 };
-const TARGETED_RATES = { SR: 0.60, RR: 0.20, CR: 0.11, SHINING: 0.05, GR: 0.04 };
+// Official Kayou ladder: SR < GR < CR < RR < Shining (※)
+const STANDARD_RATES = { SR: 0.55, GR: 0.22, CR: 0.13, RR: 0.07, SHINING: 0.03 };
+const TARGETED_RATES = { SR: 0.52, GR: 0.23, CR: 0.14, RR: 0.07, SHINING: 0.04 };
 
 const PACK_TIERS: Record<string, PackTierConfig> = {
   STANDARD: {
@@ -84,7 +85,7 @@ const PACK_TIERS: Record<string, PackTierConfig> = {
     cardsPerPack: 3,
     category: 'GENERAL',
     description:
-      '3 chase cards (SR, RR, CR, GR & Shining ※). Includes 10-pack CR+ pity guarantee!',
+      '3 chase cards (SR, GR, CR, RR & Shining ※). Includes 10-pack RR/Shining pity guarantee!',
     rates: STANDARD_RATES,
   },
   BUNDLE: {
@@ -96,8 +97,8 @@ const PACK_TIERS: Record<string, PackTierConfig> = {
     category: 'GENERAL',
     guaranteedTopSlot: true,
     description:
-      '5 Standard Boosters (10% discount) with a guaranteed CR, GR, or Shining (※) hit!',
-    rates: { SR: 0.58, RR: 0.22, CR: 0.11, SHINING: 0.05, GR: 0.04 },
+      '5 Standard Boosters (10% discount) with a guaranteed CR, RR, or Shining (※) hit!',
+    rates: { SR: 0.50, GR: 0.24, CR: 0.14, RR: 0.08, SHINING: 0.04 },
   },
   SET_BP01: {
     name: 'BP01 Booster Pack',
@@ -107,7 +108,7 @@ const PACK_TIERS: Record<string, PackTierConfig> = {
     cardsPerPack: 3,
     category: 'SET',
     setFilter: 'BP01-',
-    description: '3 chase cards strictly from the BP01 set (SR, RR, CR, GR & Shining ※).',
+    description: '3 chase cards strictly from BP01 (SR, GR, CR, RR & Shining ※).',
     rates: TARGETED_RATES,
   },
   SET_BP02: {
@@ -118,7 +119,7 @@ const PACK_TIERS: Record<string, PackTierConfig> = {
     cardsPerPack: 3,
     category: 'SET',
     setFilter: 'BP02-',
-    description: '3 chase cards strictly from the BP02 set (SR, RR, CR, GR & Shining ※).',
+    description: '3 chase cards strictly from BP02 (SR, GR, CR, RR & Shining ※).',
     rates: TARGETED_RATES,
   },
   SET_BP03: {
@@ -129,7 +130,7 @@ const PACK_TIERS: Record<string, PackTierConfig> = {
     cardsPerPack: 3,
     category: 'SET',
     setFilter: 'BP03-',
-    description: '3 chase cards strictly from the BP03 set (SR, RR, CR, GR & Shining ※).',
+    description: '3 chase cards strictly from BP03 (SR, GR, CR, RR & Shining ※).',
     rates: TARGETED_RATES,
   },
   SET_BP04: {
@@ -140,7 +141,7 @@ const PACK_TIERS: Record<string, PackTierConfig> = {
     cardsPerPack: 3,
     category: 'SET',
     setFilter: 'BP04-',
-    description: '3 chase cards strictly from the BP04 set (SR, RR, CR, GR & Shining ※).',
+    description: '3 chase cards strictly from BP04 (SR, GR, CR, RR & Shining ※).',
     rates: TARGETED_RATES,
   },
   CHAR_TWILIGHT: {
@@ -210,38 +211,38 @@ const PACK_TIERS: Record<string, PackTierConfig> = {
     rates: TARGETED_RATES,
   },
   SHINING: {
-    name: 'Shining & CR+ Pack',
-    badge: '1 CR / GR / ※',
+    name: 'Shining & RR+ Pack',
+    badge: '1 CR / RR / ※',
     cost: 180,
     packsCount: 1,
     cardsPerPack: 1,
     category: 'HIGH_VALUE',
     description:
-      '1 guaranteed Crystal Rare (CR), Gold Rare (GR), or Shining (※) foil alternate art!',
-    rates: { CR: 0.50, SHINING: 0.30, GR: 0.20 },
+      '1 guaranteed Colorful Rare (CR), Ruby Rare (RR), or Shining (※) alternate art!',
+    rates: { CR: 0.45, RR: 0.35, SHINING: 0.20 },
   },
   ROYAL_VAULT: {
     name: 'Royal Vault Pack',
-    badge: '1 GUARANTEED CR+',
+    badge: '1 GUARANTEED RR / ※',
     cost: 350,
     packsCount: 1,
     cardsPerPack: 3,
     category: 'HIGH_VALUE',
     guaranteedTopSlot: true,
     description:
-      '3 premium chase cards with at least 1 guaranteed CR, GR, or Shining (※) hit!',
-    rates: { RR: 0.35, CR: 0.35, SHINING: 0.18, GR: 0.12 },
+      '3 premium chase cards with at least 1 guaranteed RR or Shining (※) hit!',
+    rates: { CR: 0.45, RR: 0.35, SHINING: 0.20 },
   },
   PRISMATIC_ALL_FOIL: {
     name: 'Prismatic Foil Pack',
-    badge: '2 SHINING / GR',
+    badge: '2 RR / SHINING ※',
     cost: 500,
     packsCount: 1,
     cardsPerPack: 2,
     category: 'HIGH_VALUE',
     description:
-      '2 ultra-rare slots containing only Shining (※) alternate arts or Gold Rares (GR).',
-    rates: { SHINING: 0.65, GR: 0.35 },
+      '2 ultra-rare slots containing only Ruby Rares (RR) or Shining (※) alternate arts.',
+    rates: { RR: 0.55, SHINING: 0.45 },
   },
 };
 
@@ -251,10 +252,10 @@ const TRADE_IN_VALUES: Record<string, number> = {
   SPR: 12,
   ER: 12,
   SR: 15,
-  RR: 25,
-  CR: 50,
-  GR: 80,
-  SHINING: 80,
+  GR: 25,
+  CR: 40,
+  RR: 60,
+  SHINING: 90,
 };
 
 function getCurrentWeekId() {
@@ -520,9 +521,9 @@ router.get('/status', authenticateToken, async (req: AuthenticatedRequest, res) 
 
       const slotSpecs = [
         { query: `rarity = 'SR' AND id NOT ILIKE '%-S' AND ${PACK_ELIGIBLE_SQL}`, price: 150 },
-        { query: `rarity = 'RR' AND id NOT ILIKE '%-S' AND ${PACK_ELIGIBLE_SQL}`, price: 275 },
-        { query: `(rarity = 'CR' OR id ILIKE '%-S') AND ${PACK_ELIGIBLE_SQL}`, price: 450 },
-        { query: `rarity = 'GR' AND ${PACK_ELIGIBLE_SQL}`, price: 600 },
+        { query: `rarity = 'GR' AND id NOT ILIKE '%-S' AND ${PACK_ELIGIBLE_SQL}`, price: 250 },
+        { query: `rarity = 'CR' AND id NOT ILIKE '%-S' AND ${PACK_ELIGIBLE_SQL}`, price: 400 },
+        { query: `(rarity = 'RR' OR id ILIKE '%-S') AND ${PACK_ELIGIBLE_SQL}`, price: 550 },
       ];
 
       const existingSlots = new Set<number>(
@@ -581,7 +582,7 @@ router.get('/status', authenticateToken, async (req: AuthenticatedRequest, res) 
     const tradeInSummary = await calculateTradeInSummary(client, userId);
     const ownedQuantities = await getUserOwnedQuantities(client, userId);
 
-    const payload = {
+const payload = {
       reward_points: rewardPoints,
       pityCounter,
       weekId,
@@ -592,7 +593,9 @@ router.get('/status', authenticateToken, async (req: AuthenticatedRequest, res) 
       ownedQuantities,
     };
 
-    routeCache.set(cacheKey, payload, SHOP_STATUS_TTL_MS);
+    if (dealsRes.rows.length > 0) {
+      routeCache.set(cacheKey, payload, SHOP_STATUS_TTL_MS);
+    }
     res.json(payload);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -784,6 +787,7 @@ router.post('/buy-deal', authenticateToken, async (req: AuthenticatedRequest, re
       await client.query('ROLLBACK');
       return res.status(404).json({ error: 'Deal not found' });
     }
+    
     const deal = dealRes.rows[0];
     const targetCardId = String(deal.card_id);
 
