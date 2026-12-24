@@ -56,10 +56,11 @@ const PACK_ART_URLS: Record<string, string> = {
   STANDARD: `${R2_CARDS_BASE}/BP03-CR01.webp`,
   BUNDLE: `${R2_CARDS_BASE}/BP04-GR01.webp`,
   // Set Boosters — official pack wrappers (upload to equestria-clash-assets/packs/bp0X.webp)
-  SET_BP01: `${R2_BASE}/packs/bp01.webp`,
-  SET_BP02: `${R2_BASE}/packs/bp02.webp`,
-  SET_BP03: `${R2_BASE}/packs/bp03.webp`,
-  SET_BP04: `${R2_BASE}/packs/bp04.webp`,
+// Set Boosters — official pack wrappers
+  SET_BP01: `${R2_CARDS_BASE}/bp01.webp`,
+  SET_BP02: `${R2_CARDS_BASE}/bp02.webp`,
+  SET_BP03: `${R2_CARDS_BASE}/bp03.webp`,
+  SET_BP04: `${R2_CARDS_BASE}/bp04.webp`,
   // Character Boosters — kept as-is
   CHAR_TWILIGHT: `${R2_CARDS_BASE}/SD01-RR01.webp`,
   CHAR_RAINBOW: `${R2_CARDS_BASE}/SD01-RR02.webp`,
