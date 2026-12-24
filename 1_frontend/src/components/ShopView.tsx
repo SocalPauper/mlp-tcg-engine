@@ -370,7 +370,7 @@ export default function ShopView() {
   };
 
   const generalTiers = Object.entries(tiers).filter(([, t]) => t?.category === 'GENERAL');
-  const setTiers = Object.entries(tiers).filter(([, t]) => t?.category === 'SET');
+  const setPackTiers = Object.entries(tiers).filter(([, t]) => t?.category === 'SET');
   const characterTiers = Object.entries(tiers).filter(([, t]) => t?.category === 'CHARACTER');
   const highValueTiers = Object.entries(tiers).filter(([, t]) => t?.category === 'HIGH_VALUE');
 
@@ -701,7 +701,7 @@ export default function ShopView() {
             'Set Booster Wall (BP01 – BP04)',
             'Targeted Set Pools • 115 PP',
             'Hunting a specific wave? Pull 3 chase cards strictly from the booster set on the wrapper.',
-            setTiers,
+            setPackTiers,
             'wood'
           )}
 
