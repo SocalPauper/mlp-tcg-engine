@@ -171,14 +171,56 @@ const COLOR_LIST: BubbleColor[] = [
 
 const COLOR_META: Record<
   BubbleColor,
-  { fill: string; shade: string; rim: string; glyph: string }
+  { core: string; mid: string; edge: string; rim: string; glyph: string; scrim: string }
 > = {
-  twilight: { fill: '#9333ea', shade: '#4c1d95', rim: '#f3e8ff', glyph: '#f472b6' },
-  applejack: { fill: '#dc2626', shade: '#7f1d1d', rim: '#fee2e2', glyph: '#fde047' },
-  rainbow: { fill: '#0284c7', shade: '#0c4a6e', rim: '#e0f2fe', glyph: '#fde047' },
-  pinkie: { fill: '#db2777', shade: '#831843', rim: '#fce7f3', glyph: '#67e8f9' },
-  fluttershy: { fill: '#eab308', shade: '#713f12', rim: '#fef9c3', glyph: '#f472b6' },
-  rarity: { fill: '#cbd5e1', shade: '#475569', rim: '#ffffff', glyph: '#0284c7' },
+  twilight: {
+    core: '#f5d0fe',
+    mid: '#9333ea',
+    edge: '#3b0764',
+    rim: 'rgba(245, 208, 254, 0.9)',
+    glyph: '#f472b6',
+    scrim: 'rgba(24, 9, 46, 0.26)',
+  },
+  applejack: {
+    core: '#fecaca',
+    mid: '#dc2626',
+    edge: '#6b0f1a',
+    rim: 'rgba(254, 202, 202, 0.9)',
+    glyph: '#fde047',
+    scrim: 'rgba(42, 9, 14, 0.26)',
+  },
+  rainbow: {
+    core: '#bae6fd',
+    mid: '#0284c7',
+    edge: '#082f49',
+    rim: 'rgba(186, 230, 253, 0.92)',
+    glyph: '#fde047',
+    scrim: 'rgba(8, 30, 56, 0.24)',
+  },
+  pinkie: {
+    core: '#fbcfe8',
+    mid: '#db2777',
+    edge: '#6b123f',
+    rim: 'rgba(251, 207, 232, 0.92)',
+    glyph: '#67e8f9',
+    scrim: 'rgba(35, 10, 28, 0.34)',
+  },
+  fluttershy: {
+    core: '#fef08a',
+    mid: '#eab308',
+    edge: '#653a08',
+    rim: 'rgba(254, 240, 138, 0.92)',
+    glyph: '#f472b6',
+    scrim: 'rgba(42, 28, 8, 0.38)',
+  },
+  rarity: {
+    core: '#f8fafc',
+    mid: '#64748b',
+    edge: '#1e293b',
+    rim: 'rgba(255, 255, 255, 0.95)',
+    glyph: '#38bdf8',
+    scrim: 'rgba(15, 23, 42, 0.44)',
+  },
 };
 
 function rowCols(row: number): number {
@@ -286,144 +328,62 @@ function drawSprite(
   ctx.save();
   ctx.translate(Math.round(x), Math.round(y));
   if (rotationRad !== 0) ctx.rotate(rotationRad);
-  ctx.imageSmoothingEnabled = false;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(img, Math.round(-w / 2), Math.round(-h / 2), Math.round(w), Math.round(h));
   ctx.restore();
   return true;
 }
 
-function drawCutieMarkBadge(
+function drawSpecialBadge(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
   radius: number,
-  bubble: BubbleCell
+  special: SpecialType
 ) {
   const s = radius / R;
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(s, s);
 
-  if (bubble.special === 'wild') {
+  if (special === 'wild') {
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
     for (let i = 0; i < 10; i++) {
       const a = (i * Math.PI) / 5 - Math.PI / 2;
-      const rad = i % 2 === 0 ? 12 : 5.2;
+      const rad = i % 2 === 0 ? 12.5 : 5.2;
       if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
       else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
     }
     ctx.closePath();
     ctx.fill();
-    ctx.restore();
-    return;
-  }
-
-  if (bubble.special === 'bomb') {
+  } else if (special === 'bomb') {
     ctx.fillStyle = '#fef08a';
     ctx.beginPath();
-    ctx.moveTo(0, -12);
+    ctx.moveTo(0, -12.5);
     ctx.lineTo(4.5, -3.5);
-    ctx.lineTo(12, 0);
+    ctx.lineTo(12.5, 0);
     ctx.lineTo(4.5, 3.5);
-    ctx.lineTo(0, 12);
+    ctx.lineTo(0, 12.5);
     ctx.lineTo(-4.5, 3.5);
-    ctx.lineTo(-12, 0);
+    ctx.lineTo(-12.5, 0);
     ctx.lineTo(-4.5, -3.5);
     ctx.closePath();
     ctx.fill();
-    ctx.restore();
-    return;
-  }
-
-  if (bubble.special === 'freeze') {
+  } else if (special === 'freeze') {
     ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 2.6;
+    ctx.lineWidth = 2.8;
     ctx.lineCap = 'round';
     for (let i = 0; i < 3; i++) {
       const a = (i * Math.PI) / 3;
       ctx.beginPath();
-      ctx.moveTo(Math.cos(a) * -10, Math.sin(a) * -10);
-      ctx.lineTo(Math.cos(a) * 10, Math.sin(a) * 10);
+      ctx.moveTo(Math.cos(a) * -10.5, Math.sin(a) * -10.5);
+      ctx.lineTo(Math.cos(a) * 10.5, Math.sin(a) * 10.5);
       ctx.stroke();
     }
-    ctx.restore();
-    return;
   }
 
-  const meta = COLOR_META[bubble.color];
-  ctx.fillStyle = meta.glyph;
-  ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
-  ctx.lineWidth = 1.4;
-
-  switch (bubble.color) {
-    case 'twilight': {
-      ctx.beginPath();
-      for (let i = 0; i < 8; i++) {
-        const a = (i * Math.PI) / 4 - Math.PI / 2;
-        const rad = i % 2 === 0 ? 11 : 4.5;
-        if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
-        else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
-      }
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      break;
-    }
-    case 'applejack': {
-      ctx.beginPath();
-      ctx.arc(0, 1, 8.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#4ade80';
-      ctx.fillRect(-1.5, -11, 3, 5);
-      break;
-    }
-    case 'rainbow': {
-      ctx.beginPath();
-      ctx.moveTo(3, -11);
-      ctx.lineTo(-6, 1.5);
-      ctx.lineTo(0, 1.5);
-      ctx.lineTo(-3, 11);
-      ctx.lineTo(7, -2);
-      ctx.lineTo(1, -2);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      break;
-    }
-    case 'pinkie': {
-      ctx.beginPath();
-      ctx.arc(-5, -2, 4.8, 0, Math.PI * 2);
-      ctx.arc(5, -2, 4.8, 0, Math.PI * 2);
-      ctx.arc(0, 5, 4.8, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      break;
-    }
-    case 'fluttershy': {
-      ctx.beginPath();
-      ctx.moveTo(0, -9);
-      ctx.lineTo(9.5, 0);
-      ctx.lineTo(0, 9);
-      ctx.lineTo(-9.5, 0);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      break;
-    }
-    case 'rarity': {
-      ctx.beginPath();
-      ctx.moveTo(0, -10.5);
-      ctx.lineTo(9, -2);
-      ctx.lineTo(0, 10.5);
-      ctx.lineTo(-9, -2);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      break;
-    }
-  }
   ctx.restore();
 }
 
@@ -440,76 +400,120 @@ function drawBubble(
   ctx.globalAlpha = alpha;
   const meta = COLOR_META[bubble.color];
 
-  const grad = ctx.createRadialGradient(
-    x - radius * 0.3,
-    y - radius * 0.32,
-    radius * 0.12,
+  // 1. Puzzle Bobble glass sphere base
+  const sphereGrad = ctx.createRadialGradient(
+    x - radius * 0.34,
+    y - radius * 0.36,
+    radius * 0.08,
     x,
     y,
     radius
   );
 
   if (bubble.special === 'wild') {
-    grad.addColorStop(0, '#f0abfc');
-    grad.addColorStop(0.55, '#7c3aed');
-    grad.addColorStop(1, '#1e1b4b');
+    sphereGrad.addColorStop(0, '#fdf4ff');
+    sphereGrad.addColorStop(0.45, '#a855f7');
+    sphereGrad.addColorStop(1, '#2e1065');
   } else if (bubble.special === 'bomb') {
-    grad.addColorStop(0, '#4ade80');
-    grad.addColorStop(0.55, '#15803d');
-    grad.addColorStop(1, '#052e16');
+    sphereGrad.addColorStop(0, '#dcfce7');
+    sphereGrad.addColorStop(0.48, '#16a34a');
+    sphereGrad.addColorStop(1, '#052e16');
   } else if (bubble.special === 'freeze') {
-    grad.addColorStop(0, '#bae6fd');
-    grad.addColorStop(0.55, '#0284c7');
-    grad.addColorStop(1, '#082f49');
+    sphereGrad.addColorStop(0, '#e0f2fe');
+    sphereGrad.addColorStop(0.48, '#0284c7');
+    sphereGrad.addColorStop(1, '#082f49');
   } else {
-    grad.addColorStop(0, meta.rim);
-    grad.addColorStop(0.42, meta.fill);
-    grad.addColorStop(1, meta.shade);
+    sphereGrad.addColorStop(0, meta.core);
+    sphereGrad.addColorStop(0.46, meta.mid);
+    sphereGrad.addColorStop(1, meta.edge);
   }
 
-  ctx.fillStyle = grad;
   ctx.beginPath();
-  ctx.arc(x, y, radius - 1, 0, Math.PI * 2);
+  ctx.arc(x, y, Math.max(2, radius - 0.8), 0, Math.PI * 2);
+  ctx.fillStyle = sphereGrad;
   ctx.fill();
 
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
-  ctx.lineWidth = 1.6;
-  ctx.stroke();
+  // Clip interior contents inside the bubble
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(x, y, Math.max(1.5, radius - 2.2), 0, Math.PI * 2);
+  ctx.clip();
 
-  if (bubble.special === 'wild' || bubble.special === 'bomb') {
-    drawCutieMarkBadge(ctx, x, y, radius, bubble);
+  if (bubble.special === 'wild' || bubble.special === 'bomb' || bubble.special === 'freeze') {
+    drawSpecialBadge(ctx, x, y, radius, bubble.special);
   } else {
-    const markKey: AssetKey =
-      bubble.special === 'freeze'
-        ? 'mark_derpy'
-        : (`mark_${bubble.color}` as AssetKey);
+    const markKey = `mark_${bubble.color}` as AssetKey;
     const markImg = sprites[markKey];
+
     if (markImg && markImg.complete && markImg.naturalWidth > 0) {
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(x, y, radius - 2.5, 0, Math.PI * 2);
-    ctx.clip();
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
-    ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
-    ctx.globalCompositeOperation = 'multiply';
-    const size = radius * 1.72;
-    ctx.drawImage(markImg, x - size / 2, y - size / 2, size, size);
-    ctx.restore();
+      // Subtle tint scrim so pastel marks stay readable while keeping the bubble's hue
+      ctx.fillStyle = meta.scrim;
+      ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+
+      // Draw Cutie Mark inside the sphere so it reads as suspended in glass
+      ctx.save();
+      ctx.globalAlpha = alpha * 0.88;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      const drawSize = radius * 1.24;
+      ctx.drawImage(markImg, x - drawSize / 2, y - drawSize / 2, drawSize, drawSize);
+      ctx.restore();
+
+      // Inner spherical vignette so the mark curves into the glass
+      const innerDepth = ctx.createRadialGradient(
+        x,
+        y,
+        radius * 0.35,
+        x,
+        y,
+        radius
+      );
+      innerDepth.addColorStop(0, 'rgba(255,255,255,0)');
+      innerDepth.addColorStop(0.75, 'rgba(15,23,42,0.12)');
+      innerDepth.addColorStop(1, 'rgba(2,6,23,0.48)');
+      ctx.fillStyle = innerDepth;
+      ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
     }
   }
 
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.34)';
+  // Classic Puzzle Bobble glossy crescent highlight (top-left)
+  const gloss = ctx.createLinearGradient(
+    x - radius * 0.65,
+    y - radius * 0.85,
+    x + radius * 0.1,
+    y + radius * 0.05
+  );
+  gloss.addColorStop(0, 'rgba(255, 255, 255, 0.72)');
+  gloss.addColorStop(0.55, 'rgba(255, 255, 255, 0.16)');
+  gloss.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = gloss;
   ctx.beginPath();
   ctx.ellipse(
-    x - radius * 0.34,
+    x - radius * 0.28,
     y - radius * 0.38,
-    radius * 0.22,
-    radius * 0.12,
+    radius * 0.44,
+    radius * 0.24,
     -0.55,
     0,
     Math.PI * 2
   );
   ctx.fill();
+
+  // Tiny secondary catchlight dot
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+  ctx.beginPath();
+  ctx.arc(x + radius * 0.38, y + radius * 0.38, Math.max(1, radius * 0.08), 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+
+  // Crisp glass rim
+  ctx.strokeStyle = bubble.special ? 'rgba(255, 255, 255, 0.85)' : meta.rim;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.arc(x, y, Math.max(2, radius - 1), 0, Math.PI * 2);
+  ctx.stroke();
+
   ctx.restore();
 }
 
@@ -523,6 +527,7 @@ function drawSpikeLauncher(
 ) {
   const rot = angle + Math.PI / 2;
 
+  // Spike on the left
   const spikeDrawn = drawSprite(
     ctx,
     sprites.spike,
@@ -541,26 +546,23 @@ function drawSpikeLauncher(
     ctx.restore();
   }
 
-  const cannonDrawn = drawSprite(
-    ctx,
-    sprites.cannon,
-    LAUNCHER_X - Math.cos(angle) * recoilPx,
-    LAUNCHER_Y - Math.sin(angle) * recoilPx,
-    70,
-    82,
-    rot
-  );
+  // Cannon mount seated cleanly behind the active bubble
+  const cannonX = LAUNCHER_X - Math.cos(angle) * recoilPx;
+  const cannonY = LAUNCHER_Y + 14 - Math.sin(angle) * recoilPx;
+  const cannonDrawn = drawSprite(ctx, sprites.cannon, cannonX, cannonY, 62, 74, rot);
   if (!cannonDrawn) {
     ctx.save();
-    ctx.translate(LAUNCHER_X, LAUNCHER_Y);
+    ctx.translate(cannonX, cannonY);
     ctx.rotate(rot);
     ctx.fillStyle = '#fde047';
-    ctx.fillRect(-8, -42, 16, 36);
+    ctx.fillRect(-7, -36, 14, 30);
     ctx.restore();
   }
 
+  // Active glass bubble
   drawBubble(ctx, LAUNCHER_X, LAUNCHER_Y, current, sprites, R);
 
+  // NEXT bubble pod
   ctx.save();
   ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
   ctx.strokeStyle = 'rgba(251, 191, 36, 0.55)';
@@ -673,6 +675,7 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
     (Object.keys(ASSET_PATHS) as AssetKey[]).forEach((key) => {
       const img = new Image();
       img.src = ASSET_PATHS[key];
+      img.decode?.().catch(() => {});
       img.onload = () => {
         assetsRef.current[key] = img;
       };
