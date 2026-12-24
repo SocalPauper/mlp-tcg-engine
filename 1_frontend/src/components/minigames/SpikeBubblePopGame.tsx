@@ -484,17 +484,17 @@ function drawBubble(
         ? 'mark_derpy'
         : (`mark_${bubble.color}` as AssetKey);
     const markImg = sprites[markKey];
-
     if (markImg && markImg.complete && markImg.naturalWidth > 0) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(x, y, radius - 2.5, 0, Math.PI * 2);
-      ctx.clip();
-      const size = radius * 1.55;
-      ctx.drawImage(markImg, x - size / 2, y - size / 2, size, size);
-      ctx.restore();
-    } else {
-      drawCutieMarkBadge(ctx, x, y, radius, bubble);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x, y, radius - 2.5, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+    ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+    ctx.globalCompositeOperation = 'multiply';
+    const size = radius * 1.72;
+    ctx.drawImage(markImg, x - size / 2, y - size / 2, size, size);
+    ctx.restore();
     }
   }
 

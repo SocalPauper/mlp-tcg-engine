@@ -1,52 +1,49 @@
 import { arcadeAudio } from './arcadeAudio';
 
 export interface BubbleSynthStep {
-  /** Lead melody frequency in Hz (0 = rest). */
   lead: number;
-  /** Secondary bell harmony frequency in Hz (0 = rest). */
   harmony: number;
-  /** Low marimba/kalimba bass frequency in Hz (0 = rest). */
   bass: number;
-  /** Soft pad chord frequencies in Hz. */
   pad?: number[];
-  /** Whether to trigger an airy hi-hat tick. */
   hat?: boolean;
-  /** Relative beat length. */
   beats: number;
 }
 
-// Peaceful, bell-layered Puzzle-Bobble-inspired motif in a warm major/maj7 feel
-export const BUBBLE_THEME_BARS: BubbleSynthStep[] = [
-  // Bar 1: Gmaj7 / airy bell intro
+// 12-bar A / B / C phrase structure so it doesn't loop a tiny 4-bar hook
+const BUBBLE_THEME_PHRASE: BubbleSynthStep[] = [
+  // A1 (Gmaj7)
   { lead: 783.99, harmony: 587.33, bass: 196.0, pad: [392.0, 493.88, 739.99], hat: true, beats: 1 },
-  { lead: 880.0, harmony: 0, bass: 0, beats: 0.5 },
-  { lead: 987.77, harmony: 659.25, bass: 293.66, hat: true, beats: 1 },
-  { lead: 783.99, harmony: 587.33, bass: 0, beats: 0.5 },
-  { lead: 659.25, harmony: 493.88, bass: 196.0, hat: true, beats: 1 },
+  { lead: 987.77, harmony: 0, bass: 0, beats: 0.75 },
+  { lead: 880.0, harmony: 659.25, bass: 293.66, hat: true, beats: 0.75 },
+  { lead: 783.99, harmony: 587.33, bass: 196.0, beats: 1.5 },
 
-  // Bar 2: Cmaj9 shimmer
-  { lead: 739.99, harmony: 587.33, bass: 164.81, pad: [329.63, 493.88, 659.25], hat: true, beats: 1 },
-  { lead: 659.25, harmony: 0, bass: 0, beats: 0.5 },
-  { lead: 587.33, harmony: 440.0, bass: 220.0, hat: true, beats: 1 },
-  { lead: 659.25, harmony: 0, bass: 0, beats: 0.5 },
-  { lead: 783.99, harmony: 587.33, bass: 146.83, hat: true, beats: 1 },
+  // A2 (Em9 -> D6)
+  { lead: 659.25, harmony: 493.88, bass: 164.81, pad: [329.63, 493.88, 739.99], hat: true, beats: 1 },
+  { lead: 739.99, harmony: 0, bass: 246.94, beats: 1 },
+  { lead: 587.33, harmony: 440.0, bass: 146.83, hat: true, beats: 1 },
+  { lead: 0, harmony: 0, bass: 0, beats: 1 },
 
-  // Bar 3: Playful turnaround
-  { lead: 880.0, harmony: 659.25, bass: 196.0, pad: [392.0, 587.33, 783.99], hat: true, beats: 1 },
-  { lead: 1046.5, harmony: 0, bass: 0, beats: 0.5 },
-  { lead: 987.77, harmony: 739.99, bass: 246.94, hat: true, beats: 1 },
-  { lead: 880.0, harmony: 0, bass: 0, beats: 0.5 },
-  { lead: 739.99, harmony: 587.33, bass: 164.81, hat: true, beats: 1 },
+  // B1 (Cmaj7 lift)
+  { lead: 1046.5, harmony: 659.25, bass: 261.63, pad: [261.63, 392.0, 659.25], hat: true, beats: 1 },
+  { lead: 987.77, harmony: 0, bass: 0, beats: 0.5 },
+  { lead: 880.0, harmony: 587.33, bass: 220.0, hat: true, beats: 1 },
+  { lead: 783.99, harmony: 659.25, bass: 164.81, beats: 1.5 },
 
-  // Bar 4: Gentle resolve with breath
-  { lead: 659.25, harmony: 493.88, bass: 220.0, pad: [293.66, 440.0, 659.25], hat: true, beats: 1.5 },
-  { lead: 587.33, harmony: 0, bass: 146.83, beats: 1 },
-  { lead: 0, harmony: 0, bass: 0, hat: true, beats: 1.5 },
+  // B2 (Am7 -> B7 resolve)
+  { lead: 880.0, harmony: 523.25, bass: 220.0, pad: [220.0, 329.63, 523.25], hat: true, beats: 0.75 },
+  { lead: 783.99, harmony: 0, bass: 0, beats: 0.75 },
+  { lead: 739.99, harmony: 493.88, bass: 246.94, hat: true, beats: 1 },
+  { lead: 659.25, harmony: 587.33, bass: 185.0, beats: 1.5 },
+
+  // C (Playful turnaround)
+  { lead: 587.33, harmony: 440.0, bass: 146.83, pad: [293.66, 440.0, 587.33], hat: true, beats: 0.75 },
+  { lead: 659.25, harmony: 0, bass: 196.0, beats: 0.75 },
+  { lead: 783.99, harmony: 587.33, bass: 293.66, hat: true, beats: 1 },
+  { lead: 987.77, harmony: 783.99, bass: 196.0, beats: 1.5 },
 ];
 
 export class BubbleSynth {
   private ctx: AudioContext | null = null;
-  private masterGain: GainNode | null = null;
   private musicFilter: BiquadFilterNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private timer: number | null = null;
@@ -66,25 +63,24 @@ export class BubbleSynth {
       const ctx = new AC();
       const filter = ctx.createBiquadFilter();
       filter.type = 'lowpass';
-      filter.frequency.value = 2500;
-      filter.Q.value = 0.7;
+      filter.frequency.value = 2400;
+      filter.Q.value = 0.65;
 
       const master = ctx.createGain();
-      master.gain.value = 0.55;
+      master.gain.value = 0.5;
 
       filter.connect(master);
       master.connect(ctx.destination);
 
-      const len = Math.floor(ctx.sampleRate * 0.08);
+      const len = Math.floor(ctx.sampleRate * 0.06);
       const buf = ctx.createBuffer(1, len, ctx.sampleRate);
       const data = buf.getChannelData(0);
       for (let i = 0; i < len; i++) {
-        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.25));
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.22));
       }
 
       this.ctx = ctx;
       this.musicFilter = filter;
-      this.masterGain = master;
       this.noiseBuffer = buf;
     }
 
@@ -98,51 +94,34 @@ export class BubbleSynth {
   setDanger(isDanger: boolean) {
     this.danger = isDanger;
     if (this.musicFilter && this.ctx) {
-      const targetHz = isDanger ? 4200 : 2500;
-      this.musicFilter.frequency.setTargetAtTime(targetHz, this.ctx.currentTime, 0.15);
+      this.musicFilter.frequency.setTargetAtTime(
+        isDanger ? 4400 : 2400,
+        this.ctx.currentTime,
+        0.14
+      );
     }
   }
 
-  private bellNote(
-    freq: number,
-    durationSec: number,
-    peak: number,
-    delay = 0,
-    detuneCents = 0
-  ) {
+  private bellNote(freq: number, durationSec: number, peak: number, delay = 0, detuneCents = 0) {
     const audio = this.ensureAudio();
     if (!audio || freq <= 0) return;
     const { ctx, bus } = audio;
     const t0 = ctx.currentTime + delay;
 
     const osc = ctx.createOscillator();
-    const overtone = ctx.createOscillator();
     const gain = ctx.createGain();
-    const overGain = ctx.createGain();
-
     osc.type = 'sine';
     osc.frequency.setValueAtTime(freq, t0);
     osc.detune.setValueAtTime(detuneCents, t0);
 
-    overtone.type = 'triangle';
-    overtone.frequency.setValueAtTime(freq * 2, t0);
-    overGain.gain.setValueAtTime(0.0001, t0);
-    overGain.gain.exponentialRampToValueAtTime(peak * 0.22, t0 + 0.01);
-    overGain.gain.exponentialRampToValueAtTime(0.0001, t0 + Math.min(0.14, durationSec * 0.45));
-
     gain.gain.setValueAtTime(0.0001, t0);
-    gain.gain.linearRampToValueAtTime(peak, t0 + 0.018);
+    gain.gain.linearRampToValueAtTime(peak, t0 + 0.02);
     gain.gain.exponentialRampToValueAtTime(0.0001, t0 + durationSec);
 
     osc.connect(gain);
-    overtone.connect(overGain);
     gain.connect(bus);
-    overGain.connect(bus);
-
     osc.start(t0);
-    overtone.start(t0);
     osc.stop(t0 + durationSec + 0.03);
-    overtone.stop(t0 + durationSec + 0.03);
   }
 
   private padChord(freqs: number[], durationSec: number) {
@@ -154,11 +133,11 @@ export class BubbleSynth {
     for (const f of freqs) {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      osc.type = 'sine';
+      osc.type = 'triangle';
       osc.frequency.setValueAtTime(f, t0);
 
       gain.gain.setValueAtTime(0.0001, t0);
-      gain.gain.linearRampToValueAtTime(0.022, t0 + 0.22);
+      gain.gain.linearRampToValueAtTime(0.014, t0 + 0.25);
       gain.gain.exponentialRampToValueAtTime(0.0001, t0 + durationSec);
 
       osc.connect(gain);
@@ -179,11 +158,11 @@ export class BubbleSynth {
 
     const hp = ctx.createBiquadFilter();
     hp.type = 'highpass';
-    hp.frequency.value = 6500;
+    hp.frequency.value = 7000;
 
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(this.danger ? 0.035 : 0.018, t0);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.055);
+    gain.gain.setValueAtTime(this.danger ? 0.03 : 0.014, t0);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.045);
 
     src.connect(hp);
     hp.connect(gain);
@@ -196,30 +175,31 @@ export class BubbleSynth {
     this.playing = true;
     this.stepIdx = 0;
 
-    const beatMsBase = 340;
+    const beatMsBase = 320;
     const scheduleNext = () => {
       if (!this.playing) return;
-      const step = BUBBLE_THEME_BARS[this.stepIdx % BUBBLE_THEME_BARS.length];
-      const tempoMult = this.danger ? 1.42 : 1.0;
+      const step = BUBBLE_THEME_PHRASE[this.stepIdx % BUBBLE_THEME_PHRASE.length];
+      const transpose = this.danger ? 1.059463 : 1.0; // +1 semitone tension in danger
+      const tempoMult = this.danger ? 1.38 : 1.0;
       const durSec = (step.beats * beatMsBase) / 1000 / tempoMult;
 
       if (!arcadeAudio.isMuted()) {
-        if (step.pad) this.padChord(step.pad, Math.min(1.6, durSec * 2.2));
-        if (step.lead) {
-          this.bellNote(
-            step.lead,
-            Math.max(0.28, durSec * 1.15),
-            this.danger ? 0.11 : 0.09,
-            0,
-            -4
+        if (step.pad) {
+          this.padChord(
+            step.pad.map((f) => f * transpose),
+            Math.min(1.8, durSec * 2.4)
           );
-          this.bellNote(step.lead, Math.max(0.28, durSec * 1.15), 0.04, 0.012, 5);
+        }
+        if (step.lead) {
+          const f = step.lead * transpose;
+          this.bellNote(f, Math.max(0.24, durSec * 1.05), this.danger ? 0.1 : 0.08, 0, -3);
+          this.bellNote(f * 2, Math.max(0.12, durSec * 0.45), 0.016, 0.015, 4);
         }
         if (step.harmony) {
-          this.bellNote(step.harmony, Math.max(0.25, durSec * 0.95), 0.045, 0.02);
+          this.bellNote(step.harmony * transpose, Math.max(0.2, durSec * 0.9), 0.035, 0.025);
         }
         if (step.bass) {
-          this.bellNote(step.bass, Math.max(0.22, durSec * 0.8), 0.085);
+          this.bellNote(step.bass * transpose, Math.max(0.18, durSec * 0.75), 0.07);
         }
         if (step.hat) {
           this.softHat();
@@ -243,25 +223,25 @@ export class BubbleSynth {
 
   playPop(combo = 1) {
     const root = 523.25 + Math.min(combo, 6) * 55;
-    this.bellNote(root, 0.16, 0.14, 0);
-    this.bellNote(root * 1.5, 0.2, 0.09, 0.055);
+    this.bellNote(root, 0.15, 0.12, 0);
+    this.bellNote(root * 1.5, 0.18, 0.07, 0.05);
   }
 
   playBounce() {
-    this.bellNote(392.0, 0.09, 0.07, 0);
+    this.bellNote(392.0, 0.08, 0.06, 0);
   }
 
   playStageFanfare() {
     const notes = [587.33, 739.99, 880.0, 1174.66, 987.77, 1174.66];
     const delays = [0, 0.09, 0.18, 0.28, 0.44, 0.56];
     notes.forEach((freq, i) => {
-      this.bellNote(freq, i === notes.length - 1 ? 0.55 : 0.22, 0.13, delays[i]);
+      this.bellNote(freq, i === notes.length - 1 ? 0.5 : 0.2, 0.11, delays[i]);
     });
   }
 
   playCreditLost() {
-    this.bellNote(440, 0.22, 0.09, 0);
-    this.bellNote(329.63, 0.38, 0.08, 0.16);
+    this.bellNote(440, 0.2, 0.08, 0);
+    this.bellNote(329.63, 0.34, 0.07, 0.16);
   }
 }
 
