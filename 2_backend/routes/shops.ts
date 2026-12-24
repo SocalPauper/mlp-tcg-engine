@@ -1,62 +1,10 @@
 ﻿import express from 'express';
-import { pool } from '../../4_data/db.js';
-import { authenticateToken, AuthenticatedRequest } from '../middleware/authMiddleware.js';
-import { invalidateAdminStatsCache } from './admin.js';
-import { routeCache } from '../utils/ttlCache.js';
+import { pool } from '../../4_data/db';
+import { authenticateToken, AuthenticatedRequest } from '../middleware/authMiddleware';
+import { routeCache } from '../utils/ttlCache';
 
 const router = express.Router();
-
 const SHOP_STATUS_TTL_MS = 12_000;
-
-function getShopStatusCacheKey(userId: string | number, weekId: string) {
-  return `shop:status:${String(userId)}:${weekId}`;
-}
-
-function invalidateShopUserCache(userId: string | number) {
-  routeCache.invalidatePrefix(`shop:status:${String(userId)}:`);
-  routeCache.invalidate(`auth:me:${String(userId)}`);
-}
-
-// Exclude free-pool cards (all non-Shining Scenes, Items, Events, C/U/SPR/ER, SD01, Tokens)
-// and exclude Everyday scene cards from pack pulls.
-const PACK_ELIGIBLE_SQL = `
-  LOWER(COALESCE(card_type, '')) <> 'token'
-  AND NOT (
-    LOWER(COALESCE(card_type, '')) IN ('scene', 'item', 'event')
-    AND id NOT ILIKE '%-S'
-  )
-  AND NOT (
-    (
-      rarity IN ('C', 'U', 'SPR', 'ER')
-      OR id ILIKE 'SD01%'
-      OR LOWER(COALESCE(element, '')) = 'everyday'
-    )
-    AND id NOT ILIKE '%-S'
-  )
-  AND LOWER(COALESCE(element, '')) <> 'everyday'
-  AND id !~* '-EV\\d+'
-  AND UPPER(id) NOT IN (
-    'SD01-ER01', 'SD01-ER01-S',
-    'SD01-ER02', 'SD01-ER02-S',
-    'SD01-ER03', 'SD01-ER03-S',
-    'SD01-ER04', 'SD01-ER04-S',
-    'SD01-ER05', 'SD01-ER05-S',
-    'SD01-ER06', 'SD01-ER06-S',
-    'SD01-ER07', 'SD01-ER07-S',
-    'SD01-ER08', 'SD01-ER08-S',
-    'SD01-ER09', 'SD01-ER09-S',
-    'SD01-ER10', 'SD01-ER10-S',
-    'SD01-ER11', 'SD01-ER11-S',
-    'SD01-ER12', 'SD01-ER12-S',
-    'BP02-ER01', 'BP02-ER01-S',
-    'BP02-ER02', 'BP02-ER02-S',
-    'BP02-ER03', 'BP02-ER03-S',
-    'BP02-ER04', 'BP02-ER04-S',
-    'BP02-ER05', 'BP02-ER05-S',
-    'BP02-ER06', 'BP02-ER06-S',
-    'GR-EV01', 'GR-EV02', 'GR-EV03'
-  )
-`;
 
 interface PackTierConfig {
   name: string;
@@ -65,29 +13,25 @@ interface PackTierConfig {
   packsCount: number;
   cardsPerPack: number;
   category: 'GENERAL' | 'SET' | 'CHARACTER' | 'HIGH_VALUE';
-  characterFilter?: string;
   setFilter?: string;
+  characterFilter?: string;
   guaranteedTopSlot?: boolean;
   description: string;
   rates: Record<string, number>;
 }
 
-// True Kayou hit-slot distribution (excluding free C/U/SPR/ER fillers)
-const STANDARD_RATES = {
-  SR: 0.50,
-  GR: 0.24,
-  CR: 0.14,
-  RR: 0.08,
-  SHINING: 0.04, // Parallel ※ alt-arts (SPR※ / GR※ / CR※ / RR※ / ER※)
-};
+const PACK_ELIGIBLE_SQL = `
+  (
+    rarity IN ('SR', 'GR', 'CR', 'RR')
+    OR id ILIKE '%-S'
+  )
+  AND id NOT ILIKE 'SD%'
+  AND rarity NOT IN ('C', 'U', 'SPR', 'ER')
+`;
 
-const TARGETED_RATES = {
-  SR: 0.48,
-  GR: 0.24,
-  CR: 0.15,
-  RR: 0.08,
-  SHINING: 0.05,
-};
+// Official Kayou ladder: SR < GR < CR < RR < Shining (※)
+const STANDARD_RATES = { SR: 0.50, GR: 0.24, CR: 0.14, RR: 0.08, SHINING: 0.04 };
+const TARGETED_RATES = { SR: 0.48, GR: 0.24, CR: 0.15, RR: 0.08, SHINING: 0.05 };
 
 const PACK_TIERS: Record<string, PackTierConfig> = {
   STANDARD: {
@@ -226,7 +170,7 @@ const PACK_TIERS: Record<string, PackTierConfig> = {
   SHINING: {
     name: 'Shining & RR+ Pack',
     badge: '1 CR / RR / ※',
-    cost: 180,
+    cost: 150,
     packsCount: 1,
     cardsPerPack: 1,
     category: 'HIGH_VALUE',
@@ -249,7 +193,7 @@ const PACK_TIERS: Record<string, PackTierConfig> = {
   PRISMATIC_ALL_FOIL: {
     name: 'Prismatic Foil Pack',
     badge: '2 RR / SHINING ※',
-    cost: 500,
+    cost: 350,
     packsCount: 1,
     cardsPerPack: 2,
     category: 'HIGH_VALUE',
@@ -259,257 +203,179 @@ const PACK_TIERS: Record<string, PackTierConfig> = {
   },
 };
 
+// Balanced duplicate dust (~64% EV on Standard 3-card packs)
 const TRADE_IN_VALUES: Record<string, number> = {
   C: 5,
   U: 10,
-  SPR: 12,
-  ER: 12,
-  SR: 15,
-  GR: 25,
-  CR: 40,
-  RR: 60,
-  SHINING: 90,
+  SPR: 10,
+  ER: 10,
+  SR: 10,
+  GR: 20,
+  CR: 35,
+  RR: 50,
+  SHINING: 75,
 };
 
-function getCurrentWeekId() {
+// Direct crafting prices (Glass Display Case stays discounted vs. direct craft)
+const CRAFT_PRICES: Record<string, number> = {
+  SR: 120,
+  GR: 200,
+  CR: 350,
+  RR: 500,
+  SHINING: 800,
+};
+
+function getCurrentWeekId(): string {
   const now = new Date();
-  const d = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
-  const dayNum = d.getUTCDay() || 7;
-  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
-  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
-  const weekNo = Math.ceil(((d.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
-  return `${d.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+  const target = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const dayNum = target.getUTCDay() || 7;
+  target.setUTCDate(target.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(target.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil(((target.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
+  return `${target.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
 }
 
-function getCardDustRate(cardId: string, rarity: string): number {
-  if (String(cardId || '').trim().toUpperCase().endsWith('-S')) {
+function getDustValue(cardId: string, rarity: string): number {
+  if (String(cardId || '').toUpperCase().endsWith('-S')) {
     return TRADE_IN_VALUES.SHINING;
   }
-  return TRADE_IN_VALUES[String(rarity || 'SR').trim().toUpperCase()] ?? 15;
+  const r = String(rarity || 'SR').toUpperCase();
+  return TRADE_IN_VALUES[r] ?? TRADE_IN_VALUES.SR;
 }
 
-function getMaxPlaysetForCard(cardType: string): number {
-  const t = String(cardType || '').trim().toLowerCase();
-  return t.includes('mane') || t.includes('main character') ? 1 : 4;
-}
-
-async function recordShopPointTransaction(
-  client: any,
-  userId: string,
-  delta: number,
-  reason: string
-) {
-  if (!delta || delta === 0) return;
-  const txCode = `SHOP-${Date.now()}-${Math.floor(Math.random() * 100_000)}`;
-  await client.query(
-    `INSERT INTO auth.point_transactions (user_id, room_code, queue_type, delta, reason)
-     VALUES ($1, $2, 'SHOP', $3, $4)`,
-    [userId, txCode, delta, reason]
-  );
-
-  if (delta < 0) {
-    await client.query(
-      `INSERT INTO game.site_metrics (metric_key, metric_value, updated_at)
-       VALUES ('pony_points_spent', $1, NOW())
-       ON CONFLICT (metric_key)
-       DO UPDATE SET metric_value = game.site_metrics.metric_value + EXCLUDED.metric_value,
-                     updated_at = NOW()`,
-      [Math.abs(delta)]
-    );
+function rollRarity(rates: Record<string, number>): string {
+  const roll = Math.random();
+  let cumulative = 0;
+  for (const [rarity, prob] of Object.entries(rates)) {
+    cumulative += prob;
+    if (roll <= cumulative) return rarity;
   }
+  const keys = Object.keys(rates);
+  return keys[0] || 'SR';
 }
 
-async function calculateTradeInSummary(client: any, userId: string) {
-  const { rows } = await client.query(
-    `SELECT uc.card_id, uc.quantity, c.rarity, c.card_type
+async function computeTradeInSummaryAndOwned(client: any, userId: string | number) {
+  const ownedRes = await client.query(
+    `SELECT uc.card_id, uc.quantity, c.card_type, c.rarity
      FROM auth.user_cards uc
      JOIN game.cards c ON uc.card_id = c.id
      WHERE uc.user_id = $1`,
     [userId]
   );
 
+  const ownedQuantities: Record<string, number> = {};
   let extraCardsCount = 0;
   let totalPointsValue = 0;
 
-  for (const row of rows) {
-    const maxPlayset = getMaxPlaysetForCard(row.card_type);
+  for (const row of ownedRes.rows) {
     const qty = Number(row.quantity) || 0;
+    ownedQuantities[row.card_id] = qty;
+    const isMane = /mane|main/i.test(String(row.card_type || ''));
+    const maxPlayset = isMane ? 1 : 4;
     if (qty > maxPlayset) {
       const extras = qty - maxPlayset;
-      const rate = getCardDustRate(row.card_id, row.rarity);
       extraCardsCount += extras;
-      totalPointsValue += extras * rate;
+      totalPointsValue += extras * getDustValue(row.card_id, row.rarity);
     }
   }
 
-  return { extraCardsCount, totalPointsValue };
+  return {
+    ownedQuantities,
+    tradeInSummary: { extraCardsCount, totalPointsValue },
+  };
 }
 
-async function getUserOwnedQuantities(client: any, userId: string): Promise<Record<string, number>> {
-  const { rows } = await client.query(
-    `SELECT card_id, quantity FROM auth.user_cards WHERE user_id = $1`,
-    [userId]
-  );
-  const ownedQuantities: Record<string, number> = {};
-  for (const r of rows) {
-    ownedQuantities[r.card_id] = Number(r.quantity) || 0;
-  }
-  return ownedQuantities;
-}
-
-async function drawSingleChaseCard(
+async function drawCardForRarity(
   client: any,
-  bucket: string,
-  characterFilter?: string,
-  setFilter?: string
-) {
-  let cardRes;
+  targetRarity: string,
+  tier: PackTierConfig
+): Promise<any | null> {
+  const params: any[] = [];
+  const clauses: string[] = [PACK_ELIGIBLE_SQL];
 
-  if (setFilter) {
-    const setPattern = `${setFilter}%`;
-    if (bucket === 'SHINING') {
-      cardRes = await client.query(
-        `SELECT id, name, card_type, element, rarity, cost, power, effect_text, image_url
-         FROM game.cards
-         WHERE id ILIKE $1
-           AND id ILIKE '%-S'
-           AND LOWER(COALESCE(card_type, '')) <> 'token'
-         ORDER BY RANDOM() LIMIT 1`,
-        [setPattern]
-      );
-    } else {
-      cardRes = await client.query(
-        `SELECT id, name, card_type, element, rarity, cost, power, effect_text, image_url
-         FROM game.cards
-         WHERE id ILIKE $1
-           AND rarity = $2
-           AND id NOT ILIKE '%-S'
-           AND ${PACK_ELIGIBLE_SQL}
-         ORDER BY RANDOM() LIMIT 1`,
-        [setPattern, bucket]
-      );
-    }
-
-    if (!cardRes || cardRes.rows.length === 0) {
-      cardRes = await client.query(
-        `SELECT id, name, card_type, element, rarity, cost, power, effect_text, image_url
-         FROM game.cards
-         WHERE id ILIKE $1
-           AND (rarity IN ('SR', 'RR', 'CR', 'GR') OR id ILIKE '%-S')
-           AND ${PACK_ELIGIBLE_SQL}
-         ORDER BY RANDOM() LIMIT 1`,
-        [setPattern]
-      );
-    }
-    if (cardRes && cardRes.rows.length > 0) {
-      return cardRes.rows[0];
-    }
-  }
-
-  if (characterFilter) {
-    const pattern = `%${characterFilter}%`;
-    if (bucket === 'SHINING') {
-      cardRes = await client.query(
-        `SELECT id, name, card_type, element, rarity, cost, power, effect_text, image_url
-         FROM game.cards
-         WHERE id ILIKE '%-S'
-           AND LOWER(COALESCE(card_type, '')) <> 'token'
-           AND (name ILIKE $1 OR traits ILIKE $1 OR effect_text ILIKE $1)
-         ORDER BY RANDOM() LIMIT 1`,
-        [pattern]
-      );
-    } else {
-      cardRes = await client.query(
-        `SELECT id, name, card_type, element, rarity, cost, power, effect_text, image_url
-         FROM game.cards
-         WHERE rarity = $1
-           AND id NOT ILIKE '%-S'
-           AND ${PACK_ELIGIBLE_SQL}
-           AND (name ILIKE $2 OR traits ILIKE $2 OR effect_text ILIKE $2)
-         ORDER BY RANDOM() LIMIT 1`,
-        [bucket, pattern]
-      );
-    }
-
-    if (!cardRes || cardRes.rows.length === 0) {
-      cardRes = await client.query(
-        `SELECT id, name, card_type, element, rarity, cost, power, effect_text, image_url
-         FROM game.cards
-         WHERE (rarity IN ('SR', 'RR', 'CR', 'GR') OR id ILIKE '%-S')
-           AND ${PACK_ELIGIBLE_SQL}
-           AND (name ILIKE $1 OR traits ILIKE $1 OR effect_text ILIKE $1)
-         ORDER BY RANDOM() LIMIT 1`,
-        [pattern]
-      );
-    }
-
-    if (!cardRes || cardRes.rows.length === 0) {
-      cardRes = await client.query(
-        `SELECT id, name, card_type, element, rarity, cost, power, effect_text, image_url
-         FROM game.cards
-         WHERE (rarity IN ('SR', 'RR', 'CR', 'GR') OR id ILIKE '%-S')
-           AND ${PACK_ELIGIBLE_SQL}
-         ORDER BY RANDOM() LIMIT 1`
-      );
-    }
-    return cardRes.rows[0];
-  }
-
-  if (bucket === 'SHINING') {
-    cardRes = await client.query(
-      `SELECT id, name, card_type, element, rarity, cost, power, effect_text, image_url
-       FROM game.cards
-       WHERE id ILIKE '%-S'
-         AND LOWER(COALESCE(card_type, '')) <> 'token'
-       ORDER BY RANDOM() LIMIT 1`
-    );
+  if (targetRarity === 'SHINING') {
+    clauses.push(`id ILIKE '%-S'`);
   } else {
-    cardRes = await client.query(
-      `SELECT id, name, card_type, element, rarity, cost, power, effect_text, image_url
-       FROM game.cards
-       WHERE rarity = $1
-         AND id NOT ILIKE '%-S'
-         AND ${PACK_ELIGIBLE_SQL}
-       ORDER BY RANDOM() LIMIT 1`,
-      [bucket]
-    );
+    params.push(targetRarity);
+    clauses.push(`rarity = $${params.length} AND id NOT ILIKE '%-S'`);
   }
 
-  if (!cardRes || cardRes.rows.length === 0) {
-    cardRes = await client.query(
-      `SELECT id, name, card_type, element, rarity, cost, power, effect_text, image_url
-       FROM game.cards
-       WHERE (rarity IN ('SR', 'RR', 'CR', 'GR') OR id ILIKE '%-S')
-         AND ${PACK_ELIGIBLE_SQL}
-       ORDER BY RANDOM() LIMIT 1`
-    );
+  if (tier.setFilter) {
+    params.push(`${tier.setFilter}%`);
+    clauses.push(`id ILIKE $${params.length}`);
   }
-  return cardRes.rows[0];
+
+  if (tier.characterFilter) {
+    params.push(`%${tier.characterFilter}%`);
+    const pIdx = params.length;
+    clauses.push(`(name ILIKE $${pIdx} OR effect_text ILIKE $${pIdx})`);
+  }
+
+  const sql = `
+    SELECT id, name, card_type, element, rarity, cost, power, effect_text, image_url
+    FROM game.cards
+    WHERE ${clauses.join(' AND ')}
+    ORDER BY RANDOM()
+    LIMIT 1
+  `;
+
+  const res = await client.query(sql, params);
+  if (res.rows.length > 0) return res.rows[0];
+
+  // Fallback within the same set/character if exact rarity is missing
+  const fallbackParams: any[] = [];
+  const fallbackClauses: string[] = [PACK_ELIGIBLE_SQL];
+  if (tier.setFilter) {
+    fallbackParams.push(`${tier.setFilter}%`);
+    fallbackClauses.push(`id ILIKE $${fallbackParams.length}`);
+  }
+  if (tier.characterFilter) {
+    fallbackParams.push(`%${tier.characterFilter}%`);
+    const pIdx = fallbackParams.length;
+    fallbackClauses.push(`(name ILIKE $${pIdx} OR effect_text ILIKE $${pIdx})`);
+  }
+
+  const fbRes = await client.query(
+    `SELECT id, name, card_type, element, rarity, cost, power, effect_text, image_url
+     FROM game.cards
+     WHERE ${fallbackClauses.join(' AND ')}
+     ORDER BY RANDOM()
+     LIMIT 1`,
+    fallbackParams
+  );
+  if (fbRes.rows.length > 0) return fbRes.rows[0];
+
+  const anyRes = await client.query(
+    `SELECT id, name, card_type, element, rarity, cost, power, effect_text, image_url
+     FROM game.cards
+     WHERE ${PACK_ELIGIBLE_SQL}
+     ORDER BY RANDOM()
+     LIMIT 1`
+  );
+  return anyRes.rows[0] || null;
 }
 
+// GET /api/shop/status
 router.get('/status', authenticateToken, async (req: AuthenticatedRequest, res) => {
   const userId = req.user?.id;
   if (!userId) return res.status(401).json({ error: 'Unauthorized' });
 
   const weekId = getCurrentWeekId();
-  const cacheKey = getShopStatusCacheKey(userId, weekId);
-  const cachedStatus = routeCache.get<any>(cacheKey);
-  if (cachedStatus) {
-    return res.json(cachedStatus);
-  }
+  const cacheKey = `shop:status:${userId}:${weekId}`;
+  const cached = routeCache.get(cacheKey);
+  if (cached) return res.json(cached);
 
   const client = await pool.connect();
   try {
     const userRes = await client.query(
-      'SELECT reward_points, pity_counter FROM auth.users WHERE id = $1',
+      'SELECT reward_points, COALESCE(pack_pity_counter, 0) AS pity_counter FROM auth.users WHERE id = $1 LIMIT 1',
       [userId]
     );
-    if (userRes.rows.length === 0) return res.status(404).json({ error: 'User not found' });
-    const rewardPoints = userRes.rows[0].reward_points;
-    const pityCounter = userRes.rows[0].pity_counter ?? 0;
+    const rewardPoints = Number(userRes.rows[0]?.reward_points ?? 0);
+    const pityCounter = Number(userRes.rows[0]?.pity_counter ?? 0);
 
     let dealsRes = await client.query(
-      `SELECT d.id, d.price, d.slot_index, c.id as card_id, c.name, c.card_type, c.element, c.rarity, c.cost, c.power, c.effect_text, c.image_url 
+      `SELECT d.id, d.price, d.slot_index, c.id as card_id, c.name, c.card_type, c.element, c.rarity, c.cost, c.power, c.effect_text, c.image_url
        FROM game.weekly_shop_deals d
        JOIN game.cards c ON d.card_id = c.id
        WHERE d.week_identifier = $1 ORDER BY d.slot_index ASC`,
@@ -517,21 +383,6 @@ router.get('/status', authenticateToken, async (req: AuthenticatedRequest, res) 
     );
 
     if (dealsRes.rows.length < 4) {
-      await client
-        .query(
-          `DO $$
-           BEGIN
-             PERFORM setval(
-               'game.weekly_shop_deals_id_seq',
-               COALESCE((SELECT MAX(id) FROM game.weekly_shop_deals), 1),
-               true
-             );
-           EXCEPTION WHEN OTHERS THEN
-             NULL;
-           END $$;`
-        )
-        .catch(() => {});
-
       const slotSpecs = [
         { query: `rarity = 'SR' AND id NOT ILIKE '%-S' AND ${PACK_ELIGIBLE_SQL}`, price: 150 },
         { query: `rarity = 'GR' AND id NOT ILIKE '%-S' AND ${PACK_ELIGIBLE_SQL}`, price: 250 },
@@ -539,47 +390,26 @@ router.get('/status', authenticateToken, async (req: AuthenticatedRequest, res) 
         { query: `(rarity = 'RR' OR id ILIKE '%-S') AND ${PACK_ELIGIBLE_SQL}`, price: 550 },
       ];
 
-      const existingSlots = new Set<number>(
-        dealsRes.rows.map((r: any) => Number(r.slot_index))
-      );
-      const chosenIds = new Set<string>(
-        dealsRes.rows.map((r: any) => String(r.card_id))
-      );
+      const existingSlots = new Set(dealsRes.rows.map((r: any) => Number(r.slot_index)));
 
       for (let i = 0; i < slotSpecs.length; i++) {
-        const slotIndex = i + 1;
-        if (existingSlots.has(slotIndex)) continue;
-
+        if (existingSlots.has(i)) continue;
         const spec = slotSpecs[i];
-        let pickRes = await client.query(
-          `SELECT id FROM game.cards WHERE ${spec.query} ORDER BY RANDOM() LIMIT 10`
-        );
-        if (pickRes.rows.length === 0) {
-          pickRes = await client.query(
-            `SELECT id FROM game.cards WHERE ${PACK_ELIGIBLE_SQL} ORDER BY RANDOM() LIMIT 10`
+        try {
+          const pickRes = await client.query(
+            `SELECT id FROM game.cards WHERE ${spec.query} ORDER BY RANDOM() LIMIT 1`
           );
-        }
-        if (pickRes.rows.length === 0) {
-          pickRes = await client.query(
-            `SELECT id FROM game.cards WHERE LOWER(COALESCE(card_type, '')) <> 'token' ORDER BY RANDOM() LIMIT 10`
-          );
-        }
+          const pickedId = pickRes.rows[0]?.id;
+          if (!pickedId) continue;
 
-        const pickedRow =
-          pickRes.rows.find((r: any) => !chosenIds.has(String(r.id))) || pickRes.rows[0];
-        const pickedId = pickedRow?.id;
-        if (pickedId) {
-          chosenIds.add(String(pickedId));
-          try {
-            await client.query(
-              `INSERT INTO game.weekly_shop_deals (card_id, price, week_identifier, slot_index)
-               VALUES ($1, $2, $3, $4)
-               ON CONFLICT (week_identifier, slot_index) DO NOTHING`,
-              [pickedId, spec.price, weekId, slotIndex]
-            );
-          } catch (insertErr) {
-            console.error('[WEEKLY DEAL SLOT INSERT FAILED]', slotIndex, insertErr);
-          }
+          await client.query(
+            `INSERT INTO game.weekly_shop_deals (week_identifier, slot_index, card_id, price)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT (week_identifier, slot_index) DO NOTHING`,
+            [weekId, i, pickedId, spec.price]
+          );
+        } catch (insertErr: any) {
+          console.error(`[WEEKLY DEALS] Slot ${i} insert failed for ${weekId}:`, insertErr.message);
         }
       }
 
@@ -596,16 +426,16 @@ router.get('/status', authenticateToken, async (req: AuthenticatedRequest, res) 
       }
     }
 
-    const tradeInSummary = await calculateTradeInSummary(client, userId);
-    const ownedQuantities = await getUserOwnedQuantities(client, userId);
+    const { ownedQuantities, tradeInSummary } = await computeTradeInSummaryAndOwned(client, userId);
 
-const payload = {
+    const payload = {
       reward_points: rewardPoints,
       pityCounter,
       weekId,
       weeklyDeals: dealsRes.rows,
       tiers: PACK_TIERS,
       tradeInValues: TRADE_IN_VALUES,
+      craftPrices: CRAFT_PRICES,
       tradeInSummary,
       ownedQuantities,
     };
@@ -621,271 +451,202 @@ const payload = {
   }
 });
 
+// POST /api/shop/buy-pack
 router.post('/buy-pack', authenticateToken, async (req: AuthenticatedRequest, res) => {
   const userId = req.user?.id;
-  const tierKey = String(req.body.tier || 'STANDARD').toUpperCase();
-  const packConfig = PACK_TIERS[tierKey] || PACK_TIERS.STANDARD;
-
+  const tierKey = String(req.body?.tier || 'STANDARD').toUpperCase();
+  const tier = PACK_TIERS[tierKey];
   if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+  if (!tier) return res.status(400).json({ error: 'Invalid pack tier.' });
 
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
 
     const userRes = await client.query(
-      'SELECT reward_points, pity_counter FROM auth.users WHERE id = $1 FOR UPDATE',
+      'SELECT reward_points, COALESCE(pack_pity_counter, 0) AS pity_counter FROM auth.users WHERE id = $1 FOR UPDATE',
       [userId]
     );
-    if (userRes.rows.length === 0) throw new Error('User not found');
+    const currentPoints = Number(userRes.rows[0]?.reward_points ?? 0);
+    let pityCounter = Number(userRes.rows[0]?.pity_counter ?? 0);
 
-    if (userRes.rows[0].reward_points < packConfig.cost) {
-      throw new Error('Not enough Pony Points');
+    if (currentPoints < tier.cost) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Not enough Pony Points!' });
     }
 
-    let pityCounter = Number(userRes.rows[0].pity_counter || 0);
-
-    await client.query(
-      'UPDATE auth.users SET reward_points = reward_points - $1 WHERE id = $2',
-      [packConfig.cost, userId]
-    );
-
-    await recordShopPointTransaction(
-      client,
-      String(userId),
-      -packConfig.cost,
-      `Purchased ${packConfig.name}`
-    );
-
-    const ownedRows = await client.query(
-      'SELECT card_id, quantity FROM auth.user_cards WHERE user_id = $1 FOR UPDATE',
-      [userId]
-    );
-    const runningOwned = new Map<string, number>(
-      ownedRows.rows.map((r: any) => [String(r.card_id), Number(r.quantity) || 0])
-    );
-
-    const totalCards = packConfig.packsCount * packConfig.cardsPerPack;
+    const remainingPointsBase = currentPoints - tier.cost;
+    const totalCards = tier.packsCount * tier.cardsPerPack;
     const pulledCards: any[] = [];
     let autoDustEarned = 0;
 
     for (let i = 0; i < totalCards; i++) {
-      const isChaseSlot =
-        packConfig.cardsPerPack === 1 || (i + 1) % packConfig.cardsPerPack === 0;
+      let targetRarity = rollRarity(tier.rates);
 
-      let targetBucket = 'SR';
-      if (isChaseSlot) {
+      if (tier.guaranteedTopSlot && i === totalCards - 1) {
+        targetRarity = Math.random() < 0.35 ? 'SHINING' : 'RR';
+      } else if (tierKey === 'STANDARD') {
         pityCounter += 1;
         if (pityCounter >= 10) {
-          const pityRoll = Math.random();
-          targetBucket = pityRoll < 0.6 ? 'CR' : pityRoll < 0.85 ? 'SHINING' : 'GR';
+          targetRarity = Math.random() < 0.35 ? 'SHINING' : 'RR';
           pityCounter = 0;
-        } else {
-          const roll = Math.random();
-          let cumulative = 0;
-          for (const [bucket, chance] of Object.entries(packConfig.rates)) {
-            cumulative += chance;
-            if (roll <= cumulative) {
-              targetBucket = bucket;
-              break;
-            }
-          }
-          if (['CR', 'SHINING', 'GR'].includes(targetBucket)) {
-            pityCounter = 0;
-          }
+        } else if (targetRarity === 'RR' || targetRarity === 'SHINING') {
+          pityCounter = 0;
         }
-      } else {
-        targetBucket = Math.random() < 0.8 ? 'SR' : 'RR';
       }
 
-      if (
-        packConfig.guaranteedTopSlot &&
-        i === totalCards - 1 &&
-        !pulledCards.some(
-          (c) => ['CR', 'GR'].includes(c.rarity) || String(c.id).endsWith('-S')
-        )
-      ) {
-        const topRoll = Math.random();
-        targetBucket = topRoll < 0.55 ? 'CR' : topRoll < 0.85 ? 'SHINING' : 'GR';
-      }
+      const card = await drawCardForRarity(client, targetRarity, tier);
+      if (!card) continue;
 
-      const pulledCard = await drawSingleChaseCard(
-        client,
-        targetBucket,
-        packConfig.characterFilter,
-        packConfig.setFilter
+      const isMane = /mane|main/i.test(String(card.card_type || ''));
+      const maxPlayset = isMane ? 1 : 4;
+
+      const ownedRes = await client.query(
+        'SELECT quantity FROM auth.user_cards WHERE user_id = $1 AND card_id = $2 LIMIT 1',
+        [userId, card.id]
       );
-      if (pulledCard) {
-        const maxPlayset = getMaxPlaysetForCard(pulledCard.card_type);
-        const currentQty = runningOwned.get(pulledCard.id) || 0;
+      const currentQty = Number(ownedRes.rows[0]?.quantity || 0);
 
-        if (currentQty >= maxPlayset) {
-          const dust = getCardDustRate(pulledCard.id, pulledCard.rarity);
-          autoDustEarned += dust;
-          pulledCards.push({ ...pulledCard, convertedToDust: dust });
-        } else {
-          const nextQty = Math.min(maxPlayset, currentQty + 1);
-          runningOwned.set(pulledCard.id, nextQty);
-          pulledCards.push(pulledCard);
-          await client.query(
-            `INSERT INTO auth.user_cards (user_id, card_id, quantity, user_alerted)
-             VALUES ($1, $2, 1, FALSE)
-             ON CONFLICT (user_id, card_id)
-             DO UPDATE SET
-               quantity = LEAST($3, auth.user_cards.quantity + 1),
-               user_alerted = FALSE`,
-            [userId, pulledCard.id, maxPlayset]
-          );
-        }
+      if (currentQty >= maxPlayset) {
+        const dust = getDustValue(card.id, card.rarity);
+        autoDustEarned += dust;
+        pulledCards.push({ ...card, convertedToDust: dust });
+      } else {
+        await client.query(
+          `INSERT INTO auth.user_cards (user_id, card_id, quantity, user_alerted)
+           VALUES ($1, $2, 1, TRUE)
+           ON CONFLICT (user_id, card_id)
+           DO UPDATE SET quantity = auth.user_cards.quantity + 1, user_alerted = TRUE`,
+          [userId, card.id]
+        );
+        pulledCards.push(card);
       }
     }
 
-    const updatedUser = await client.query(
-      `UPDATE auth.users
-       SET reward_points = reward_points + $1,
-           pity_counter = $2
-       WHERE id = $3
-       RETURNING reward_points, pity_counter`,
-      [autoDustEarned, pityCounter, userId]
+    const finalPoints = remainingPointsBase + autoDustEarned;
+    await client.query(
+      'UPDATE auth.users SET reward_points = $1, pack_pity_counter = $2 WHERE id = $3',
+      [finalPoints, pityCounter, userId]
     );
 
-    if (autoDustEarned > 0) {
-      await recordShopPointTransaction(
-        client,
-        String(userId),
-        autoDustEarned,
-        `Auto-refund for extra copies from ${packConfig.name}`
-      );
-    }
+    await client
+      .query(
+        `INSERT INTO auth.point_transactions (user_id, room_code, queue_type, delta, reason)
+         VALUES ($1, $2, 'SHOP_PACK', $3, $4)`,
+        [userId, `PACK-${Date.now()}`, -tier.cost + autoDustEarned, `Opened ${tier.name}`]
+      )
+      .catch(() => {});
 
-    const tradeInSummary = await calculateTradeInSummary(client, userId);
-    const ownedQuantities = await getUserOwnedQuantities(client, userId);
+    const { ownedQuantities, tradeInSummary } = await computeTradeInSummaryAndOwned(client, userId);
 
     await client.query('COMMIT');
-    invalidateShopUserCache(userId);
-    invalidateAdminStatsCache();
+    routeCache.invalidate(`auth:me:${userId}`);
+    routeCache.invalidatePrefix(`shop:status:${userId}:`);
 
-    res.json({
+    return res.json({
       success: true,
-      tierName: packConfig.name,
-      remainingPoints: updatedUser.rows[0].reward_points,
-      pityCounter: updatedUser.rows[0].pity_counter,
-      autoDustEarned,
       cards: pulledCards,
+      autoDustEarned,
+      remainingPoints: finalPoints,
+      pityCounter,
       tradeInSummary,
       ownedQuantities,
     });
   } catch (err: any) {
     await client.query('ROLLBACK');
-    res.status(500).json({ error: err.message });
+    console.error('[BUY PACK ERROR]', err.message);
+    return res.status(500).json({ error: 'Failed to open pack.' });
   } finally {
     client.release();
   }
 });
 
-// Buy guaranteed weekly deal card — strictly capped at 4x (or 1x for Mane Characters)
+// POST /api/shop/buy-deal
 router.post('/buy-deal', authenticateToken, async (req: AuthenticatedRequest, res) => {
   const userId = req.user?.id;
-  const { dealId } = req.body;
-
-  if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+  const dealId = Number(req.body?.dealId);
+  if (!userId || !dealId) return res.status(400).json({ error: 'Invalid deal ID.' });
 
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
 
     const dealRes = await client.query(
-      `SELECT d.id AS deal_id, d.price, d.slot_index, c.id AS card_id, c.*
+      `SELECT d.id, d.price, d.card_id, c.name, c.card_type
        FROM game.weekly_shop_deals d
        JOIN game.cards c ON d.card_id = c.id
-       WHERE d.id = $1`,
+       WHERE d.id = $1 LIMIT 1`,
       [dealId]
     );
     if (dealRes.rows.length === 0) {
       await client.query('ROLLBACK');
-      return res.status(404).json({ error: 'Deal not found' });
+      return res.status(404).json({ error: 'Deal not found.' });
     }
-    
-    const deal = dealRes.rows[0];
-    const targetCardId = String(deal.card_id);
 
-    const maxPlayset = getMaxPlaysetForCard(deal.card_type);
-    const existingRes = await client.query(
-      'SELECT quantity FROM auth.user_cards WHERE user_id = $1 AND card_id = $2 FOR UPDATE',
-      [userId, targetCardId]
+    const deal = dealRes.rows[0];
+    const isMane = /mane|main/i.test(String(deal.card_type || ''));
+    const maxPlayset = isMane ? 1 : 4;
+
+    const ownedRes = await client.query(
+      'SELECT quantity FROM auth.user_cards WHERE user_id = $1 AND card_id = $2 LIMIT 1',
+      [userId, deal.card_id]
     );
-    const currentQty = Number(existingRes.rows[0]?.quantity) || 0;
+    const currentQty = Number(ownedRes.rows[0]?.quantity || 0);
     if (currentQty >= maxPlayset) {
       await client.query('ROLLBACK');
-      return res.status(400).json({
-        error: `You already own the maximum playset (${currentQty}/${maxPlayset}) of ${deal.name}!`,
-      });
+      return res.status(400).json({ error: 'You already own the maximum playset of this card.' });
     }
 
     const userRes = await client.query(
       'SELECT reward_points FROM auth.users WHERE id = $1 FOR UPDATE',
       [userId]
     );
-    if (userRes.rows.length === 0) {
+    const currentPoints = Number(userRes.rows[0]?.reward_points ?? 0);
+    const price = Number(deal.price);
+    if (currentPoints < price) {
       await client.query('ROLLBACK');
-      return res.status(404).json({ error: 'User not found' });
+      return res.status(400).json({ error: 'Not enough Pony Points for this single.' });
     }
 
-    if (userRes.rows[0].reward_points < deal.price) {
-      await client.query('ROLLBACK');
-      return res.status(400).json({ error: 'Not enough Pony Points for this deal' });
-    }
-
-    await client.query('UPDATE auth.users SET reward_points = reward_points - $1 WHERE id = $2', [
-      deal.price,
+    const newPoints = currentPoints - price;
+    await client.query('UPDATE auth.users SET reward_points = $1 WHERE id = $2', [
+      newPoints,
       userId,
     ]);
 
-    await recordShopPointTransaction(
-      client,
-      String(userId),
-      -Math.abs(Number(deal.price) || 0),
-      `Purchased weekly deal: ${deal.name} (${targetCardId})`
-    );
-
-    const upsertRes = await client.query(
+    const newQty = currentQty + 1;
+    await client.query(
       `INSERT INTO auth.user_cards (user_id, card_id, quantity, user_alerted)
-       VALUES ($1, $2, 1, FALSE)
+       VALUES ($1, $2, 1, TRUE)
        ON CONFLICT (user_id, card_id)
-       DO UPDATE SET
-         quantity = LEAST($3, auth.user_cards.quantity + 1),
-         user_alerted = FALSE
-       RETURNING quantity`,
-      [userId, targetCardId, maxPlayset]
+       DO UPDATE SET quantity = auth.user_cards.quantity + 1, user_alerted = TRUE`,
+      [userId, deal.card_id]
     );
 
-    const updatedUser = await client.query('SELECT reward_points FROM auth.users WHERE id = $1', [
-      userId,
-    ]);
-    const tradeInSummary = await calculateTradeInSummary(client, userId);
-    const ownedQuantities = await getUserOwnedQuantities(client, userId);
+    const { ownedQuantities, tradeInSummary } = await computeTradeInSummaryAndOwned(client, userId);
 
     await client.query('COMMIT');
-    invalidateShopUserCache(userId);
-    invalidateAdminStatsCache();
+    routeCache.invalidate(`auth:me:${userId}`);
+    routeCache.invalidatePrefix(`shop:status:${userId}:`);
 
-    res.json({
+    return res.json({
       success: true,
-      remainingPoints: updatedUser.rows[0].reward_points,
-      card: deal,
-      newQuantity: Number(upsertRes.rows[0]?.quantity) || currentQty + 1,
+      remainingPoints: newPoints,
+      newQuantity: newQty,
       maxPlayset,
-      tradeInSummary,
       ownedQuantities,
+      tradeInSummary,
     });
   } catch (err: any) {
     await client.query('ROLLBACK');
-    res.status(500).json({ error: err.message });
+    console.error('[BUY DEAL ERROR]', err.message);
+    return res.status(500).json({ error: 'Failed to purchase single.' });
   } finally {
     client.release();
   }
 });
 
-// Trade in any extra copies beyond a 4-card playset
+// POST /api/shop/trade-in-extras
 router.post('/trade-in-extras', authenticateToken, async (req: AuthenticatedRequest, res) => {
   const userId = req.user?.id;
   if (!userId) return res.status(401).json({ error: 'Unauthorized' });
@@ -894,71 +655,162 @@ router.post('/trade-in-extras', authenticateToken, async (req: AuthenticatedRequ
   try {
     await client.query('BEGIN');
 
-    const { rows } = await client.query(
-      `SELECT uc.card_id, uc.quantity, c.rarity, c.card_type
+    const ownedRes = await client.query(
+      `SELECT uc.card_id, uc.quantity, c.card_type, c.rarity
        FROM auth.user_cards uc
        JOIN game.cards c ON uc.card_id = c.id
-       WHERE uc.user_id = $1
-       FOR UPDATE OF uc`,
+       WHERE uc.user_id = $1 FOR UPDATE OF uc`,
       [userId]
     );
 
     let tradedCount = 0;
     let pointsEarned = 0;
 
-    for (const row of rows) {
-      const maxPlayset = getMaxPlaysetForCard(row.card_type);
+    for (const row of ownedRes.rows) {
       const qty = Number(row.quantity) || 0;
+      const isMane = /mane|main/i.test(String(row.card_type || ''));
+      const maxPlayset = isMane ? 1 : 4;
       if (qty > maxPlayset) {
         const extras = qty - maxPlayset;
-        const rate = getCardDustRate(row.card_id, row.rarity);
         tradedCount += extras;
-        pointsEarned += extras * rate;
-
+        pointsEarned += extras * getDustValue(row.card_id, row.rarity);
         await client.query(
-          `UPDATE auth.user_cards SET quantity = $1 WHERE user_id = $2 AND card_id = $3`,
+          'UPDATE auth.user_cards SET quantity = $1 WHERE user_id = $2 AND card_id = $3',
           [maxPlayset, userId, row.card_id]
         );
       }
     }
 
-    if (tradedCount === 0) {
-      await client.query('ROLLBACK');
-      return res.status(400).json({ error: 'No extra copies beyond a 4-card playset to trade in!' });
-    }
-
-    const updatedUser = await client.query(
-      `UPDATE auth.users
-       SET reward_points = reward_points + $1
-       WHERE id = $2
-       RETURNING reward_points`,
-      [pointsEarned, userId]
+    const userRes = await client.query(
+      'SELECT reward_points FROM auth.users WHERE id = $1 FOR UPDATE',
+      [userId]
     );
+    const remainingPoints = Number(userRes.rows[0]?.reward_points ?? 0) + pointsEarned;
 
-    await recordShopPointTransaction(
-      client,
-      String(userId),
-      pointsEarned,
-      `Traded in ${tradedCount} duplicate card(s)`
-    );
+    await client.query('UPDATE auth.users SET reward_points = $1 WHERE id = $2', [
+      remainingPoints,
+      userId,
+    ]);
 
-    const ownedQuantities = await getUserOwnedQuantities(client, userId);
+    const { ownedQuantities, tradeInSummary } = await computeTradeInSummaryAndOwned(client, userId);
 
     await client.query('COMMIT');
-    invalidateShopUserCache(userId);
-    invalidateAdminStatsCache();
+    routeCache.invalidate(`auth:me:${userId}`);
+    routeCache.invalidatePrefix(`shop:status:${userId}:`);
 
-    res.json({
+    return res.json({
       success: true,
       tradedCount,
       pointsEarned,
-      remainingPoints: updatedUser.rows[0].reward_points,
-      tradeInSummary: { extraCardsCount: 0, totalPointsValue: 0 },
+      remainingPoints,
       ownedQuantities,
+      tradeInSummary,
     });
   } catch (err: any) {
     await client.query('ROLLBACK');
-    res.status(500).json({ error: err.message });
+    console.error('[TRADE IN ERROR]', err.message);
+    return res.status(500).json({ error: 'Failed to trade in extra cards.' });
+  } finally {
+    client.release();
+  }
+});
+
+// POST /api/shop/craft-card
+router.post('/craft-card', authenticateToken, async (req: AuthenticatedRequest, res) => {
+  const userId = req.user?.id;
+  const cardId = String(req.body?.cardId || '').trim();
+  if (!userId || !cardId) {
+    return res.status(400).json({ error: 'Missing card ID.' });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    const cardRes = await client.query(
+      'SELECT id, name, card_type, rarity FROM game.cards WHERE id = $1 LIMIT 1',
+      [cardId]
+    );
+    if (cardRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Card not found.' });
+    }
+
+    const card = cardRes.rows[0];
+    const isShining = String(card.id).toUpperCase().endsWith('-S');
+    const rarityKey = isShining ? 'SHINING' : String(card.rarity || 'SR').toUpperCase();
+    const cost = CRAFT_PRICES[rarityKey];
+
+    if (!cost) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'This card is already free or not craftable.' });
+    }
+
+    const isMane = /mane|main/i.test(String(card.card_type || ''));
+    const maxPlayset = isMane ? 1 : 4;
+
+    const ownedRes = await client.query(
+      'SELECT quantity FROM auth.user_cards WHERE user_id = $1 AND card_id = $2 LIMIT 1',
+      [userId, card.id]
+    );
+    const currentQty = Number(ownedRes.rows[0]?.quantity || 0);
+    if (currentQty >= maxPlayset) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({
+        error: `You already own the full playset (${currentQty}/${maxPlayset}) of ${card.name}.`,
+      });
+    }
+
+    const userRes = await client.query(
+      'SELECT reward_points FROM auth.users WHERE id = $1 FOR UPDATE',
+      [userId]
+    );
+    const currentPoints = Number(userRes.rows[0]?.reward_points || 0);
+    if (currentPoints < cost) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: `Not enough Pony Points (need ${cost} PP).` });
+    }
+
+    const newPoints = currentPoints - cost;
+    await client.query('UPDATE auth.users SET reward_points = $1 WHERE id = $2', [
+      newPoints,
+      userId,
+    ]);
+
+    const newQty = currentQty + 1;
+    await client.query(
+      `INSERT INTO auth.user_cards (user_id, card_id, quantity, user_alerted)
+       VALUES ($1, $2, 1, TRUE)
+       ON CONFLICT (user_id, card_id)
+       DO UPDATE SET quantity = auth.user_cards.quantity + 1, user_alerted = TRUE`,
+      [userId, card.id]
+    );
+
+    await client
+      .query(
+        `INSERT INTO auth.point_transactions (user_id, room_code, queue_type, delta, reason)
+         VALUES ($1, $2, 'CRAFT', $3, $4)`,
+        [userId, `CRAFT-${Date.now()}`, -cost, `Crafted ${card.name} (${card.id})`]
+      )
+      .catch(() => {});
+
+    await client.query('COMMIT');
+    routeCache.invalidate(`auth:me:${userId}`);
+    routeCache.invalidatePrefix(`shop:status:${userId}:`);
+
+    return res.json({
+      success: true,
+      cardId: card.id,
+      cardName: card.name,
+      newQuantity: newQty,
+      maxPlayset,
+      remainingPoints: newPoints,
+      cost,
+    });
+  } catch (err: any) {
+    await client.query('ROLLBACK');
+    console.error('[CRAFT CARD ERROR]', err.message);
+    return res.status(500).json({ error: 'Failed to craft card.' });
   } finally {
     client.release();
   }

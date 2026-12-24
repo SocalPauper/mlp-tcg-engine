@@ -760,7 +760,7 @@ export default function ShopView() {
             </div>
             <p className="shop-section-desc">
               Sell back any extra copies beyond a full <strong>4-card playset</strong> (1x for Main Characters):{' '}
-              <strong>SR: 15 • GR: 25 • CR: 40 • RR: 60 • Shining (※): 90 PP</strong>
+              <strong>SR: 10 • GR: 20 • CR: 35 • RR: 50 • Shining (※): 75 PP</strong>
             </p>
             <button
               type="button"
