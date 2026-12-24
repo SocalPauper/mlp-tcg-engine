@@ -55,8 +55,7 @@ const PACK_ART_URLS: Record<string, string> = {
   // Core Boosters — distinct showcase art
   STANDARD: `${R2_CARDS_BASE}/BP03-CR01.webp`,
   BUNDLE: `${R2_CARDS_BASE}/BP04-GR01.webp`,
-  // Set Boosters — official pack wrappers (upload to equestria-clash-assets/packs/bp0X.webp)
-// Set Boosters — official pack wrappers
+  // Set Boosters — official Kayou pack wrappers in R2 cards/ folder
   SET_BP01: `${R2_CARDS_BASE}/bp01.webp`,
   SET_BP02: `${R2_CARDS_BASE}/bp02.webp`,
   SET_BP03: `${R2_CARDS_BASE}/bp03.webp`,
@@ -405,11 +404,14 @@ export default function ShopView() {
         <div className="packs-showcase-grid">
           {entries.map(([key, tier]) => {
             const artUrl = PACK_ART_URLS[key] || '';
+            const isWrapperArt = key.startsWith('SET_');
             const affordable = points >= tier.cost;
             return (
               <div key={key} className="pack-showcase-column">
                 <div
-                  className={`shiny-foil-pack ${getPackVisualClass(key)}`}
+                  className={`shiny-foil-pack ${getPackVisualClass(key)} ${
+                    isWrapperArt ? 'is-official-wrapper' : ''
+                  }`}
                   onClick={() => !purchasing && handleBuyPack(key, tier.cost, tier.name)}
                   role="button"
                   tabIndex={0}
@@ -420,8 +422,8 @@ export default function ShopView() {
                   {artUrl && (
                     <img
                       src={artUrl}
-                      alt=""
-                      className="foil-pack-art-bg"
+                      alt={tier.name}
+                      className={isWrapperArt ? 'foil-pack-wrapper-img' : 'foil-pack-art-bg'}
                       loading="lazy"
                       onError={(e) => {
                         const fallback = PACK_ART_FALLBACKS[key];
@@ -433,15 +435,19 @@ export default function ShopView() {
                       }}
                     />
                   )}
-                  <div className="foil-pack-scrim" aria-hidden="true" />
-                  <div className="foil-pack-crimp" />
-                  <div className="foil-pack-center">
-                    <div className="foil-pack-logo">EQUESTRIA CLASH</div>
-                    <div className="foil-pack-tier-title">{tier.name}</div>
-                    <div className="foil-pack-count-badge">{tier.badge}</div>
-                    <div className="foil-pack-cost-pill">{tier.cost} PP</div>
-                  </div>
-                  <div className="foil-pack-crimp bottom" />
+                  {!isWrapperArt && (
+                    <>
+                      <div className="foil-pack-scrim" aria-hidden="true" />
+                      <div className="foil-pack-crimp" />
+                      <div className="foil-pack-center">
+                        <div className="foil-pack-logo">EQUESTRIA CLASH</div>
+                        <div className="foil-pack-tier-title">{tier.name}</div>
+                        <div className="foil-pack-count-badge">{tier.badge}</div>
+                        <div className="foil-pack-cost-pill">{tier.cost} PP</div>
+                      </div>
+                      <div className="foil-pack-crimp bottom" />
+                    </>
+                  )}
                 </div>
 
                 <div className="pack-shelf-ledge" aria-hidden="true" />
