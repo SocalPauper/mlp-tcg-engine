@@ -171,55 +171,49 @@ const COLOR_LIST: BubbleColor[] = [
 
 const COLOR_META: Record<
   BubbleColor,
-  { core: string; mid: string; edge: string; rim: string; glyph: string; scrim: string }
+  { core: string; mid: string; edge: string; rim: string; plate: string }
 > = {
   twilight: {
-    core: '#f5d0fe',
-    mid: '#9333ea',
+    core: '#ddd6fe',
+    mid: '#7c3aed',
     edge: '#3b0764',
-    rim: 'rgba(245, 208, 254, 0.9)',
-    glyph: '#f472b6',
-    scrim: 'rgba(24, 9, 46, 0.26)',
+    rim: '#ede9fe',
+    plate: 'rgba(245, 243, 255, 0.9)',
   },
   applejack: {
-    core: '#fecaca',
-    mid: '#dc2626',
-    edge: '#6b0f1a',
-    rim: 'rgba(254, 202, 202, 0.9)',
-    glyph: '#fde047',
-    scrim: 'rgba(42, 9, 14, 0.26)',
+    core: '#fed7aa',
+    mid: '#ea580c',
+    edge: '#7c2d12',
+    rim: '#ffedd5',
+    plate: 'rgba(255, 251, 235, 0.92)',
   },
   rainbow: {
     core: '#bae6fd',
     mid: '#0284c7',
-    edge: '#082f49',
-    rim: 'rgba(186, 230, 253, 0.92)',
-    glyph: '#fde047',
-    scrim: 'rgba(8, 30, 56, 0.24)',
+    edge: '#0c4a6e',
+    rim: '#e0f2fe',
+    plate: 'rgba(240, 249, 255, 0.92)',
   },
   pinkie: {
     core: '#fbcfe8',
     mid: '#db2777',
-    edge: '#6b123f',
-    rim: 'rgba(251, 207, 232, 0.92)',
-    glyph: '#67e8f9',
-    scrim: 'rgba(35, 10, 28, 0.34)',
+    edge: '#831843',
+    rim: '#fce7f3',
+    plate: 'rgba(253, 242, 248, 0.92)',
   },
   fluttershy: {
     core: '#fef08a',
-    mid: '#eab308',
-    edge: '#653a08',
-    rim: 'rgba(254, 240, 138, 0.92)',
-    glyph: '#f472b6',
-    scrim: 'rgba(42, 28, 8, 0.38)',
+    mid: '#ca8a04',
+    edge: '#713f12',
+    rim: '#fef9c3',
+    plate: 'rgba(254, 252, 232, 0.94)',
   },
   rarity: {
-    core: '#f8fafc',
-    mid: '#64748b',
-    edge: '#1e293b',
-    rim: 'rgba(255, 255, 255, 0.95)',
-    glyph: '#38bdf8',
-    scrim: 'rgba(15, 23, 42, 0.44)',
+    core: '#e2e8f0',
+    mid: '#475569',
+    edge: '#0f172a',
+    rim: '#f8fafc',
+    plate: 'rgba(248, 250, 252, 0.95)',
   },
 };
 
@@ -445,35 +439,31 @@ function drawBubble(
     const markKey = `mark_${bubble.color}` as AssetKey;
     const markImg = sprites[markKey];
 
-    if (markImg && markImg.complete && markImg.naturalWidth > 0) {
-      // Subtle tint scrim so pastel marks stay readable while keeping the bubble's hue
-      ctx.fillStyle = meta.scrim;
-      ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+    // High-contrast center medallion so the Cutie Mark stays legible inside the orb
+    const plateR = radius * 0.67;
+    ctx.fillStyle = meta.plate;
+    ctx.beginPath();
+    ctx.arc(x, y, plateR, 0, Math.PI * 2);
+    ctx.fill();
 
-      // Draw Cutie Mark inside the sphere so it reads as suspended in glass
+    if (markImg && markImg.complete && markImg.naturalWidth > 0) {
       ctx.save();
-      ctx.globalAlpha = alpha * 0.88;
+      ctx.beginPath();
+      ctx.arc(x, y, plateR - 0.5, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.globalAlpha = alpha;
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
-      const drawSize = radius * 1.24;
+      const drawSize = radius * 1.28;
       ctx.drawImage(markImg, x - drawSize / 2, y - drawSize / 2, drawSize, drawSize);
       ctx.restore();
-
-      // Inner spherical vignette so the mark curves into the glass
-      const innerDepth = ctx.createRadialGradient(
-        x,
-        y,
-        radius * 0.35,
-        x,
-        y,
-        radius
-      );
-      innerDepth.addColorStop(0, 'rgba(255,255,255,0)');
-      innerDepth.addColorStop(0.75, 'rgba(15,23,42,0.12)');
-      innerDepth.addColorStop(1, 'rgba(2,6,23,0.48)');
-      ctx.fillStyle = innerDepth;
-      ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
     }
+
+    ctx.strokeStyle = meta.edge;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(x, y, plateR, 0, Math.PI * 2);
+    ctx.stroke();
   }
 
   // Classic Puzzle Bobble glossy crescent highlight (top-left)
