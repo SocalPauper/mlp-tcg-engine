@@ -6,6 +6,7 @@ import { SilhouetteGuessGame } from './SilhouetteGuessGame';
 import { CardQuizGame } from './CardQuizGame';
 import { CloudsdaleDashGame } from './CloudsdaleDashGame';
 import { SweetAppleCatchGame } from './SweetAppleCatchGame';
+import { SpikeBubblePopGame } from './SpikeBubblePopGame';
 import { MiniGameCard, MiniGameId, MiniGameResult } from './types';
 import './MiniGames.css';
 
@@ -59,6 +60,18 @@ const MINI_GAMES: MiniGameDef[] = [
     cover: cabinetCloudsdaleImg,
     accent: '#38bdf8',
     cabinetClass: 'mg-cab-cyan',
+  },
+  {
+    id: 'spike_bubble_pop',
+    title: "Spike's Bubble Pop",
+    description:
+      'Aim Spike’s bubble cannon, bounce Cutie Marks off the walls, match 3+, and drop hanging clusters.',
+    rewardLabel: 'Up to 20 pts',
+    difficulty: 'Medium',
+    genre: 'Puzzle',
+    cover: cabinetMemoryImg,
+    accent: '#4ade80',
+    cabinetClass: 'mg-cab-emerald',
   },
   {
     id: 'memory_match',
@@ -348,7 +361,8 @@ export const MiniGamesHub: React.FC = () => {
               loadingCards &&
               game.id !== 'card_quiz' &&
               game.id !== 'cloudsdale_dash' &&
-              game.id !== 'sweet_apple_catch';
+              game.id !== 'sweet_apple_catch' &&
+              game.id !== 'spike_bubble_pop';
 
             return (
               <div
@@ -476,6 +490,13 @@ export const MiniGamesHub: React.FC = () => {
           )}
           {activeGame === 'sweet_apple_catch' && (
             <SweetAppleCatchGame
+              cards={cards}
+              onComplete={handleGameComplete}
+              onBack={handleBack}
+            />
+          )}
+          {activeGame === 'spike_bubble_pop' && (
+            <SpikeBubblePopGame
               cards={cards}
               onComplete={handleGameComplete}
               onBack={handleBack}
