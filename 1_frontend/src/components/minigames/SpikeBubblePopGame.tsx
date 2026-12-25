@@ -46,6 +46,17 @@ interface FallingBubble {
   isPop: boolean;
 }
 
+interface SparkParticle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  r: number;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
 interface FloatText {
   x: number;
   y: number;
@@ -101,7 +112,7 @@ const GRID_TOP_BASE = 24;
 const LAUNCHER_X = CANVAS_W / 2;
 const LAUNCHER_Y = CANVAS_H - 54;
 const DANGER_Y = LAUNCHER_Y - 58;
-const SHOT_SPEED = 650;
+const SHOT_SPEED = 670;
 const INITIAL_CREDITS = 3;
 
 const MIN_ANGLE = -Math.PI + 0.2;
@@ -113,7 +124,7 @@ const STAGE_THEMES: StageTheme[] = [
     bgTop: '#1e1b4b',
     bgMid: '#31105c',
     bgBot: '#090d1e',
-    rail: 'rgba(251, 191, 36, 0.24)',
+    rail: 'rgba(251, 191, 36, 0.22)',
     ceilingFill: '#581c87',
     ceilingStroke: '#fde047',
     accent: '#fde047',
@@ -123,7 +134,7 @@ const STAGE_THEMES: StageTheme[] = [
     bgTop: '#451a03',
     bgMid: '#7c2d12',
     bgBot: '#1c1917',
-    rail: 'rgba(251, 146, 60, 0.28)',
+    rail: 'rgba(251, 146, 60, 0.26)',
     ceilingFill: '#9a3412',
     ceilingStroke: '#fdba74',
     accent: '#fb923c',
@@ -133,7 +144,7 @@ const STAGE_THEMES: StageTheme[] = [
     bgTop: '#0c4a6e',
     bgMid: '#0369a1',
     bgBot: '#0f172a',
-    rail: 'rgba(125, 211, 252, 0.28)',
+    rail: 'rgba(125, 211, 252, 0.26)',
     ceilingFill: '#075985',
     ceilingStroke: '#bae6fd',
     accent: '#7dd3fc',
@@ -143,7 +154,7 @@ const STAGE_THEMES: StageTheme[] = [
     bgTop: '#4c0519',
     bgMid: '#831843',
     bgBot: '#18181b',
-    rail: 'rgba(244, 114, 182, 0.28)',
+    rail: 'rgba(244, 114, 182, 0.26)',
     ceilingFill: '#9d174d',
     ceilingStroke: '#fbcfe8',
     accent: '#f472b6',
@@ -153,7 +164,7 @@ const STAGE_THEMES: StageTheme[] = [
     bgTop: '#052e16',
     bgMid: '#14532d',
     bgBot: '#09090b',
-    rail: 'rgba(74, 222, 128, 0.25)',
+    rail: 'rgba(74, 222, 128, 0.24)',
     ceilingFill: '#166534',
     ceilingStroke: '#bbf7d0',
     accent: '#4ade80',
@@ -171,49 +182,55 @@ const COLOR_LIST: BubbleColor[] = [
 
 const COLOR_META: Record<
   BubbleColor,
-  { core: string; mid: string; edge: string; rim: string; plate: string }
+  { core: string; mid: string; edge: string; rim: string; plate: string; spark: string }
 > = {
   twilight: {
-    core: '#ddd6fe',
-    mid: '#7c3aed',
-    edge: '#3b0764',
-    rim: '#ede9fe',
-    plate: 'rgba(245, 243, 255, 0.9)',
+    core: '#e9d5ff',
+    mid: '#8b5cf6',
+    edge: '#4c1d95',
+    rim: '#f5f3ff',
+    plate: 'rgba(255, 255, 255, 0.84)',
+    spark: '#c084fc',
   },
   applejack: {
     core: '#fed7aa',
     mid: '#ea580c',
     edge: '#7c2d12',
     rim: '#ffedd5',
-    plate: 'rgba(255, 251, 235, 0.92)',
+    plate: 'rgba(255, 251, 235, 0.88)',
+    spark: '#fb923c',
   },
   rainbow: {
     core: '#bae6fd',
     mid: '#0284c7',
     edge: '#0c4a6e',
     rim: '#e0f2fe',
-    plate: 'rgba(240, 249, 255, 0.92)',
+    plate: 'rgba(240, 249, 255, 0.86)',
+    spark: '#38bdf8',
   },
   pinkie: {
     core: '#fbcfe8',
-    mid: '#db2777',
+    mid: '#ec4899',
     edge: '#831843',
-    rim: '#fce7f3',
-    plate: 'rgba(253, 242, 248, 0.92)',
+    rim: '#fdf2f8',
+    plate: 'rgba(255, 255, 255, 0.86)',
+    spark: '#f472b6',
   },
   fluttershy: {
     core: '#fef08a',
-    mid: '#ca8a04',
-    edge: '#713f12',
-    rim: '#fef9c3',
-    plate: 'rgba(254, 252, 232, 0.94)',
+    mid: '#eab308',
+    edge: '#854d0e',
+    rim: '#fefce8',
+    plate: 'rgba(255, 255, 240, 0.9)',
+    spark: '#fde047',
   },
   rarity: {
-    core: '#e2e8f0',
-    mid: '#475569',
-    edge: '#0f172a',
+    core: '#ffffff',
+    mid: '#94a3b8',
+    edge: '#334155',
     rim: '#f8fafc',
-    plate: 'rgba(248, 250, 252, 0.95)',
+    plate: 'rgba(255, 255, 255, 0.94)',
+    spark: '#e2e8f0',
   },
 };
 
@@ -329,12 +346,29 @@ function drawSprite(
   return true;
 }
 
+function drawContainedSprite(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  cx: number,
+  cy: number,
+  maxBox: number
+) {
+  const iw = img.naturalWidth;
+  const ih = img.naturalHeight;
+  if (!iw || !ih) return;
+  const scale = Math.min(maxBox / iw, maxBox / ih);
+  const dw = iw * scale;
+  const dh = ih * scale;
+  ctx.drawImage(img, cx - dw / 2, cy - dh / 2, dw, dh);
+}
+
 function drawSpecialBadge(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
   radius: number,
-  special: SpecialType
+  special: SpecialType,
+  sprites: Partial<Record<AssetKey, HTMLImageElement>>
 ) {
   const s = radius / R;
   ctx.save();
@@ -366,15 +400,20 @@ function drawSpecialBadge(
     ctx.closePath();
     ctx.fill();
   } else if (special === 'freeze') {
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 2.8;
-    ctx.lineCap = 'round';
-    for (let i = 0; i < 3; i++) {
-      const a = (i * Math.PI) / 3;
-      ctx.beginPath();
-      ctx.moveTo(Math.cos(a) * -10.5, Math.sin(a) * -10.5);
-      ctx.lineTo(Math.cos(a) * 10.5, Math.sin(a) * 10.5);
-      ctx.stroke();
+    const derpyImg = sprites.mark_derpy;
+    if (derpyImg && derpyImg.complete && derpyImg.naturalWidth > 0) {
+      drawContainedSprite(ctx, derpyImg, 0, 0, 26);
+    } else {
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.8;
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 3; i++) {
+        const a = (i * Math.PI) / 3;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * -10.5, Math.sin(a) * -10.5);
+        ctx.lineTo(Math.cos(a) * 10.5, Math.sin(a) * 10.5);
+        ctx.stroke();
+      }
     }
   }
 
@@ -394,11 +433,11 @@ function drawBubble(
   ctx.globalAlpha = alpha;
   const meta = COLOR_META[bubble.color];
 
-  // 1. Puzzle Bobble glass sphere base
+  // 1. Vibrant glass sphere base (keeps instant Puzzle Bobble color readability)
   const sphereGrad = ctx.createRadialGradient(
-    x - radius * 0.34,
-    y - radius * 0.36,
-    radius * 0.08,
+    x - radius * 0.32,
+    y - radius * 0.34,
+    radius * 0.06,
     x,
     y,
     radius
@@ -418,7 +457,7 @@ function drawBubble(
     sphereGrad.addColorStop(1, '#082f49');
   } else {
     sphereGrad.addColorStop(0, meta.core);
-    sphereGrad.addColorStop(0.46, meta.mid);
+    sphereGrad.addColorStop(0.48, meta.mid);
     sphereGrad.addColorStop(1, meta.edge);
   }
 
@@ -427,20 +466,20 @@ function drawBubble(
   ctx.fillStyle = sphereGrad;
   ctx.fill();
 
-  // Clip interior contents inside the bubble
+  // Clip interior contents inside the sphere
   ctx.save();
   ctx.beginPath();
-  ctx.arc(x, y, Math.max(1.5, radius - 2.2), 0, Math.PI * 2);
+  ctx.arc(x, y, Math.max(1.5, radius - 2.0), 0, Math.PI * 2);
   ctx.clip();
 
   if (bubble.special === 'wild' || bubble.special === 'bomb' || bubble.special === 'freeze') {
-    drawSpecialBadge(ctx, x, y, radius, bubble.special);
+    drawSpecialBadge(ctx, x, y, radius, bubble.special, sprites);
   } else {
     const markKey = `mark_${bubble.color}` as AssetKey;
     const markImg = sprites[markKey];
 
-    // High-contrast center medallion so the Cutie Mark stays legible inside the orb
-    const plateR = radius * 0.67;
+    // Compact frosted inner disc so the thick colored glass rim remains dominant
+    const plateR = radius * 0.56;
     ctx.fillStyle = meta.plate;
     ctx.beginPath();
     ctx.arc(x, y, plateR, 0, Math.PI * 2);
@@ -449,22 +488,37 @@ function drawBubble(
     if (markImg && markImg.complete && markImg.naturalWidth > 0) {
       ctx.save();
       ctx.beginPath();
-      ctx.arc(x, y, plateR - 0.5, 0, Math.PI * 2);
+      ctx.arc(x, y, plateR - 0.6, 0, Math.PI * 2);
       ctx.clip();
-      ctx.globalAlpha = alpha;
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
-      const drawSize = radius * 1.28;
-      ctx.drawImage(markImg, x - drawSize / 2, y - drawSize / 2, drawSize, drawSize);
+      drawContainedSprite(ctx, markImg, x, y, plateR * 1.9);
       ctx.restore();
     }
 
+    // Subtle colored ring around the inner core to tie it into the glass
     ctx.strokeStyle = meta.edge;
-    ctx.lineWidth = 1.2;
+    ctx.globalAlpha = alpha * 0.45;
+    ctx.lineWidth = 1.0;
     ctx.beginPath();
     ctx.arc(x, y, plateR, 0, Math.PI * 2);
     ctx.stroke();
+    ctx.globalAlpha = alpha;
   }
+
+  // Soft bottom bounce light inside the orb (adds spherical depth)
+  const bounce = ctx.createRadialGradient(
+    x + radius * 0.2,
+    y + radius * 0.65,
+    1,
+    x,
+    y + radius * 0.5,
+    radius * 0.7
+  );
+  bounce.addColorStop(0, 'rgba(255, 255, 255, 0.34)');
+  bounce.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = bounce;
+  ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
 
   // Classic Puzzle Bobble glossy crescent highlight (top-left)
   const gloss = ctx.createLinearGradient(
@@ -473,33 +527,33 @@ function drawBubble(
     x + radius * 0.1,
     y + radius * 0.05
   );
-  gloss.addColorStop(0, 'rgba(255, 255, 255, 0.72)');
-  gloss.addColorStop(0.55, 'rgba(255, 255, 255, 0.16)');
+  gloss.addColorStop(0, 'rgba(255, 255, 255, 0.82)');
+  gloss.addColorStop(0.55, 'rgba(255, 255, 255, 0.18)');
   gloss.addColorStop(1, 'rgba(255, 255, 255, 0)');
   ctx.fillStyle = gloss;
   ctx.beginPath();
   ctx.ellipse(
-    x - radius * 0.28,
-    y - radius * 0.38,
-    radius * 0.44,
-    radius * 0.24,
+    x - radius * 0.3,
+    y - radius * 0.4,
+    radius * 0.42,
+    radius * 0.22,
     -0.55,
     0,
     Math.PI * 2
   );
   ctx.fill();
 
-  // Tiny secondary catchlight dot
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+  // Secondary pinpoint catchlight
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
   ctx.beginPath();
-  ctx.arc(x + radius * 0.38, y + radius * 0.38, Math.max(1, radius * 0.08), 0, Math.PI * 2);
+  ctx.arc(x + radius * 0.36, y + radius * 0.36, Math.max(1, radius * 0.08), 0, Math.PI * 2);
   ctx.fill();
 
   ctx.restore();
 
-  // Crisp glass rim
-  ctx.strokeStyle = bubble.special ? 'rgba(255, 255, 255, 0.85)' : meta.rim;
-  ctx.lineWidth = 1.6;
+  // Crisp outer rim
+  ctx.strokeStyle = bubble.special ? 'rgba(255, 255, 255, 0.88)' : meta.rim;
+  ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.arc(x, y, Math.max(2, radius - 1), 0, Math.PI * 2);
   ctx.stroke();
@@ -539,7 +593,7 @@ function drawSpikeLauncher(
   // Cannon mount seated cleanly behind the active bubble
   const cannonX = LAUNCHER_X - Math.cos(angle) * recoilPx;
   const cannonY = LAUNCHER_Y + 14 - Math.sin(angle) * recoilPx;
-  const cannonDrawn = drawSprite(ctx, sprites.cannon, cannonX, cannonY, 62, 74, rot);
+  const cannonDrawn = drawSprite(ctx, sprites.cannon, cannonX, cannonY, 64, 76, rot);
   if (!cannonDrawn) {
     ctx.save();
     ctx.translate(cannonX, cannonY);
@@ -636,6 +690,7 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
   const nextRef = useRef<BubbleCell>({ color: 'applejack' });
   const shotRef = useRef<ActiveShot | null>(null);
   const fallingRef = useRef<FallingBubble[]>([]);
+  const sparksRef = useRef<SparkParticle[]>([]);
   const floatsRef = useRef<FloatText[]>([]);
 
   const aimAngleRef = useRef<number>(-Math.PI / 2);
@@ -690,6 +745,24 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
     floatsRef.current.push({ x, y, text, color, life: 0.95 });
   };
 
+  const spawnPopSparks = (x: number, y: number, color: string, count = 6) => {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = 60 + Math.random() * 140;
+      const life = 0.28 + Math.random() * 0.22;
+      sparksRef.current.push({
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd - 20,
+        r: 2 + Math.random() * 2.5,
+        color,
+        life,
+        maxLife: life,
+      });
+    }
+  };
+
   const startNewRun = useCallback(() => {
     const g = buildStageGrid(1);
     gridRef.current = g;
@@ -703,6 +776,7 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
     recoilRef.current = 0;
     shotRef.current = null;
     fallingRef.current = [];
+    sparksRef.current = [];
     floatsRef.current = [];
     currentRef.current = { color: pickRandomColor(1, g) };
     nextRef.current = { color: pickRandomColor(1, g) };
@@ -765,7 +839,7 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
     arcadeAudio.unlock();
     spikeBubblePopMusic.playBounce();
     const ang = aimAngleRef.current;
-    recoilRef.current = 9;
+    recoilRef.current = 10;
     shotRef.current = {
       x: LAUNCHER_X,
       y: LAUNCHER_Y,
@@ -944,6 +1018,7 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
             if (!cell) continue;
             const pos = gridToXY(r, c, dropOffsetPxRef.current);
             if (Math.hypot(pos.x - landedPos.x, pos.y - landedPos.y) <= DIAM * 1.45) {
+              spawnPopSparks(pos.x, pos.y, COLOR_META[cell.color].spark, 7);
               fallingRef.current.push({
                 x: pos.x,
                 y: pos.y,
@@ -963,6 +1038,7 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
         dropOrphans(grid);
       } else if (shot.bubble.special === 'freeze') {
         freezeShotsRef.current = 3;
+        spawnPopSparks(landedPos.x, landedPos.y, '#7dd3fc', 12);
         spikeBubblePopMusic.playPop(2);
         addFloat(landedPos.x, landedPos.y, 'CEILING FROZEN!', '#7dd3fc');
       } else if (shot.bubble.special === 'wild') {
@@ -978,12 +1054,14 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
           spikeBubblePopMusic.playPop(bestCluster.length);
           for (const [cr, cc] of bestCluster) {
             const pos = gridToXY(cr, cc, dropOffsetPxRef.current);
+            const cell = grid[cr][cc]!;
+            spawnPopSparks(pos.x, pos.y, COLOR_META[cell.color].spark, 6);
             fallingRef.current.push({
               x: pos.x,
               y: pos.y,
               vx: (Math.random() - 0.5) * 100,
               vy: -100,
-              bubble: grid[cr][cc]!,
+              bubble: cell,
               life: 0.4,
               isPop: true,
             });
@@ -1003,12 +1081,14 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
           spikeBubblePopMusic.playPop(cluster.length);
           for (const [cr, cc] of cluster) {
             const pos = gridToXY(cr, cc, dropOffsetPxRef.current);
+            const cell = grid[cr][cc]!;
+            spawnPopSparks(pos.x, pos.y, COLOR_META[cell.color].spark, 6);
             fallingRef.current.push({
               x: pos.x,
               y: pos.y,
               vx: (Math.random() - 0.5) * 100,
               vy: -90,
-              bubble: grid[cr][cc]!,
+              bubble: cell,
               life: 0.4,
               isPop: true,
             });
@@ -1142,6 +1222,16 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
         }))
         .filter((b) => b.life > 0 && b.y < CANVAS_H + 40);
 
+      sparksRef.current = sparksRef.current
+        .map((s) => ({
+          ...s,
+          x: s.x + s.vx * dt,
+          y: s.y + s.vy * dt,
+          vy: s.vy + 220 * dt,
+          life: s.life - dt,
+        }))
+        .filter((s) => s.life > 0);
+
       floatsRef.current = floatsRef.current
         .map((f) => ({ ...f, y: f.y - 42 * dt, life: f.life - dt }))
         .filter((f) => f.life > 0);
@@ -1172,13 +1262,24 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
       ctx.fillRect(0, 0, GRID_LEFT, CANVAS_H);
       ctx.fillRect(CANVAS_W - GRID_LEFT, 0, GRID_LEFT, CANVAS_H);
 
+      // Subtle ceiling shake when drop is imminent
+      const shakeY =
+        phase === 'playing' && freezeShotsRef.current === 0 && shotsUntilDropRef.current <= 2
+          ? Math.sin(now * 0.045) * 1.2
+          : 0;
+
       ctx.fillStyle = freezeShotsRef.current > 0 ? '#0284c7' : theme.ceilingFill;
-      ctx.fillRect(GRID_LEFT, 0, CANVAS_W - GRID_LEFT * 2, GRID_TOP_BASE + dropOffsetPxRef.current);
+      ctx.fillRect(
+        GRID_LEFT,
+        0,
+        CANVAS_W - GRID_LEFT * 2,
+        GRID_TOP_BASE + dropOffsetPxRef.current + shakeY
+      );
       ctx.strokeStyle = freezeShotsRef.current > 0 ? '#e0f2fe' : theme.ceilingStroke;
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(GRID_LEFT, GRID_TOP_BASE + dropOffsetPxRef.current);
-      ctx.lineTo(CANVAS_W - GRID_LEFT, GRID_TOP_BASE + dropOffsetPxRef.current);
+      ctx.moveTo(GRID_LEFT, GRID_TOP_BASE + dropOffsetPxRef.current + shakeY);
+      ctx.lineTo(CANVAS_W - GRID_LEFT, GRID_TOP_BASE + dropOffsetPxRef.current + shakeY);
       ctx.stroke();
 
       ctx.save();
@@ -1223,7 +1324,7 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
         for (let c = 0; c < rowCols(r); c++) {
           const cell = gridRef.current[r][c];
           if (!cell) continue;
-          const pos = gridToXY(r, c, dropOffsetPxRef.current);
+          const pos = gridToXY(r, c, dropOffsetPxRef.current + shakeY);
           drawBubble(ctx, pos.x, pos.y, cell, assetsRef.current, R);
         }
       }
@@ -1243,6 +1344,16 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
         const alpha = Math.max(0, Math.min(1, b.life / (b.isPop ? 0.4 : 1.0)));
         const rad = b.isPop ? R * (0.4 + alpha * 0.6) : R;
         drawBubble(ctx, b.x, b.y, b.bubble, assetsRef.current, rad, alpha);
+      }
+
+      for (const s of sparksRef.current) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, s.life / s.maxLife);
+        ctx.fillStyle = s.color;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       }
 
       drawSpikeLauncher(

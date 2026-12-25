@@ -1,93 +1,95 @@
 import { arcadeAudio } from './arcadeAudio';
 
 interface EighthStep {
-  lead?: number;   // Hz
-  bass?: number;   // Hz
-  chord?: number[]; // Soft triads on bar starts
+  lead?: number;
+  harmony?: number;
+  bass?: number;
+  chord?: number[];
   hat?: boolean;
 }
 
-// Steady 8th-note groove (8 bars * 8 eighths = 64 steps) in G major / C major
-// Bright, round, and predictable enough to feel cozy instead of jarring.
+// 16-bar bouncy arcade groove in G major with a bright A/B section feel
 const GROOVE_STEPS: EighthStep[] = [
+  // --- A Section: G - D - Em - C ---
   // Bar 1: G
-  { lead: 783.99, bass: 196.0, chord: [392.0, 493.88, 587.33], hat: true },
+  { lead: 783.99, harmony: 587.33, bass: 196.0, chord: [392.0, 493.88, 587.33], hat: true },
   { bass: 293.66 },
   { lead: 987.77, bass: 196.0, hat: true },
   { lead: 880.0, bass: 293.66 },
-  { lead: 783.99, bass: 196.0, hat: true },
+  { lead: 783.99, harmony: 659.25, bass: 196.0, hat: true },
   { bass: 293.66 },
   { lead: 659.25, bass: 196.0, hat: true },
   { lead: 783.99, bass: 293.66 },
 
   // Bar 2: D
-  { lead: 880.0, bass: 146.83, chord: [293.66, 369.99, 587.33], hat: true },
+  { lead: 880.0, harmony: 659.25, bass: 146.83, chord: [293.66, 369.99, 587.33], hat: true },
   { bass: 220.0 },
   { lead: 783.99, bass: 146.83, hat: true },
   { lead: 659.25, bass: 220.0 },
-  { lead: 587.33, bass: 146.83, hat: true },
+  { lead: 587.33, harmony: 493.88, bass: 146.83, hat: true },
   { bass: 220.0 },
   { lead: 659.25, bass: 146.83, hat: true },
-  { bass: 220.0 },
+  { lead: 739.99, bass: 220.0 },
 
   // Bar 3: Em
-  { lead: 659.25, bass: 164.81, chord: [329.63, 392.0, 493.88], hat: true },
+  { lead: 659.25, harmony: 493.88, bass: 164.81, chord: [329.63, 392.0, 493.88], hat: true },
   { bass: 246.94 },
   { lead: 783.99, bass: 164.81, hat: true },
   { lead: 880.0, bass: 246.94 },
-  { lead: 987.77, bass: 164.81, hat: true },
+  { lead: 987.77, harmony: 783.99, bass: 164.81, hat: true },
   { bass: 246.94 },
   { lead: 880.0, bass: 164.81, hat: true },
   { lead: 783.99, bass: 246.94 },
 
   // Bar 4: C -> D
-  { lead: 1046.5, bass: 130.81, chord: [261.63, 329.63, 392.0], hat: true },
+  { lead: 1046.5, harmony: 783.99, bass: 130.81, chord: [261.63, 329.63, 392.0], hat: true },
   { bass: 196.0 },
   { lead: 987.77, bass: 130.81, hat: true },
   { lead: 880.0, bass: 196.0 },
-  { lead: 783.99, bass: 146.83, chord: [293.66, 369.99, 587.33], hat: true },
+  { lead: 783.99, harmony: 587.33, bass: 146.83, chord: [293.66, 369.99, 587.33], hat: true },
   { bass: 220.0 },
   { lead: 659.25, bass: 146.83, hat: true },
   { lead: 739.99, bass: 220.0 },
 
-  // Bar 5: G (variation)
-  { lead: 783.99, bass: 196.0, chord: [392.0, 493.88, 587.33], hat: true },
-  { bass: 293.66 },
-  { lead: 1174.66, bass: 196.0, hat: true },
-  { lead: 1046.5, bass: 293.66 },
-  { lead: 987.77, bass: 196.0, hat: true },
-  { bass: 293.66 },
-  { lead: 783.99, bass: 196.0, hat: true },
-  { bass: 293.66 },
-
-  // Bar 6: Em
-  { lead: 659.25, bass: 164.81, chord: [329.63, 392.0, 493.88], hat: true },
-  { bass: 246.94 },
-  { lead: 587.33, bass: 164.81, hat: true },
-  { lead: 659.25, bass: 246.94 },
-  { lead: 783.99, bass: 164.81, hat: true },
-  { bass: 246.94 },
-  { lead: 880.0, bass: 164.81, hat: true },
-  { bass: 246.94 },
-
-  // Bar 7: C
-  { lead: 783.99, bass: 130.81, chord: [261.63, 329.63, 392.0], hat: true },
+  // --- B Section: Lift (C - D - Bm - Em - C - D) ---
+  // Bar 5: Cmaj7 feel
+  { lead: 987.77, harmony: 659.25, bass: 130.81, chord: [261.63, 329.63, 493.88], hat: true },
   { bass: 196.0 },
-  { lead: 659.25, bass: 130.81, hat: true },
-  { lead: 783.99, bass: 196.0 },
+  { lead: 1046.5, bass: 130.81, hat: true },
+  { lead: 987.77, bass: 196.0 },
+  { lead: 783.99, harmony: 523.25, bass: 130.81, hat: true },
+  { bass: 196.0 },
   { lead: 880.0, bass: 130.81, hat: true },
   { bass: 196.0 },
-  { lead: 987.77, bass: 130.81, hat: true },
-  { bass: 196.0 },
 
-  // Bar 8: D -> turnaround
-  { lead: 880.0, bass: 146.83, chord: [293.66, 369.99, 587.33], hat: true },
+  // Bar 6: D
+  { lead: 1174.66, harmony: 880.0, bass: 146.83, chord: [293.66, 369.99, 587.33], hat: true },
   { bass: 220.0 },
-  { lead: 783.99, bass: 146.83, hat: true },
-  { lead: 739.99, bass: 220.0 },
-  { lead: 587.33, bass: 146.83, hat: true },
+  { lead: 1046.5, bass: 146.83, hat: true },
+  { lead: 987.77, bass: 220.0 },
+  { lead: 880.0, harmony: 659.25, bass: 146.83, hat: true },
   { bass: 220.0 },
-  { lead: 659.25, bass: 146.83, hat: true },
+  { lead: 739.99, bass: 146.83, hat: true },
+  { lead: 880.0, bass: 220.0 },
+
+  // Bar 7: Bm -> Em
+  { lead: 987.77, harmony: 739.99, bass: 123.47, chord: [246.94, 293.66, 369.99], hat: true },
+  { bass: 185.0 },
+  { lead: 880.0, bass: 123.47, hat: true },
+  { lead: 783.99, bass: 185.0 },
+  { lead: 659.25, harmony: 493.88, bass: 164.81, chord: [329.63, 392.0, 493.88], hat: true },
+  { bass: 246.94 },
+  { lead: 783.99, bass: 164.81, hat: true },
+  { lead: 880.0, bass: 246.94 },
+
+  // Bar 8: C -> D turnaround
+  { lead: 1046.5, harmony: 783.99, bass: 130.81, chord: [261.63, 329.63, 392.0], hat: true },
+  { bass: 196.0 },
+  { lead: 987.77, bass: 130.81, hat: true },
+  { lead: 880.0, bass: 196.0 },
+  { lead: 1174.66, harmony: 739.99, bass: 146.83, chord: [293.66, 369.99, 587.33], hat: true },
+  { bass: 220.0 },
+  { lead: 880.0, bass: 146.83, hat: true },
   { lead: 739.99, bass: 220.0 },
 ];
 
@@ -111,8 +113,8 @@ class BubbleSynth {
       const ctx = new AC();
       const filter = ctx.createBiquadFilter();
       filter.type = 'lowpass';
-      filter.frequency.value = 2300;
-      filter.Q.value = 0.5;
+      filter.frequency.value = 2400;
+      filter.Q.value = 0.6;
 
       const master = ctx.createGain();
       master.gain.value = 0.42;
@@ -141,7 +143,7 @@ class BubbleSynth {
   setDanger(isDanger: boolean) {
     this.danger = isDanger;
     if (this.filter && this.ctx) {
-      this.filter.frequency.setTargetAtTime(isDanger ? 3900 : 2300, this.ctx.currentTime, 0.12);
+      this.filter.frequency.setTargetAtTime(isDanger ? 4200 : 2400, this.ctx.currentTime, 0.12);
     }
   }
 
@@ -177,7 +179,7 @@ class BubbleSynth {
       osc.type = 'sine';
       osc.frequency.setValueAtTime(f, t);
       gain.gain.setValueAtTime(0.0001, t);
-      gain.gain.linearRampToValueAtTime(0.016, t + 0.08);
+      gain.gain.linearRampToValueAtTime(0.014, t + 0.06);
       gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
       osc.connect(gain);
       gain.connect(bus);
@@ -198,7 +200,7 @@ class BubbleSynth {
     hp.type = 'highpass';
     hp.frequency.value = 7200;
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(this.danger ? 0.022 : 0.01, t);
+    gain.gain.setValueAtTime(this.danger ? 0.024 : 0.011, t);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.035);
 
     src.connect(hp);
@@ -214,18 +216,22 @@ class BubbleSynth {
 
     const tick = () => {
       if (!this.playing) return;
-      const s = GROOVE_STEPS[this.step % GROOVE_STEPS.length];
-      const intervalMs = this.danger ? 128 : 175;
+      const idx = this.step % GROOVE_STEPS.length;
+      const s = GROOVE_STEPS[idx];
+      const baseMs = this.danger ? 126 : 172;
+      // Slight arcade swing on off-beats
+      const swingMs = idx % 2 === 0 ? baseMs * 1.06 : baseMs * 0.94;
 
       if (!arcadeAudio.isMuted()) {
-        if (s.chord) this.playChord(s.chord, (intervalMs / 1000) * 6.5);
-        if (s.lead) this.playNote(s.lead, (intervalMs / 1000) * 1.4, this.danger ? 0.095 : 0.075, 'triangle');
-        if (s.bass) this.playNote(s.bass, (intervalMs / 1000) * 1.2, 0.07, 'sine');
+        if (s.chord) this.playChord(s.chord, (baseMs / 1000) * 6.5);
+        if (s.lead) this.playNote(s.lead, (baseMs / 1000) * 1.45, this.danger ? 0.095 : 0.072, 'triangle');
+        if (s.harmony) this.playNote(s.harmony, (baseMs / 1000) * 1.8, 0.032, 'sine');
+        if (s.bass) this.playNote(s.bass, (baseMs / 1000) * 1.25, 0.068, 'sine');
         if (s.hat) this.playHat();
       }
 
       this.step++;
-      this.timer = window.setTimeout(tick, intervalMs);
+      this.timer = window.setTimeout(tick, swingMs);
     };
 
     tick();
@@ -241,18 +247,23 @@ class BubbleSynth {
 
   playPop(combo = 1) {
     const f = 523.25 + Math.min(combo, 6) * 55;
-    this.playNote(f, 0.12, 0.11, 'sine');
-    this.playNote(f * 1.5, 0.15, 0.07, 'triangle', 0.045);
+    this.playNote(f, 0.11, 0.11, 'sine');
+    this.playNote(f * 1.5, 0.14, 0.07, 'triangle', 0.04);
+    if (combo >= 4) {
+      this.playNote(f * 2, 0.18, 0.06, 'sine', 0.075);
+    }
   }
 
   playBounce() {
-    this.playNote(392.0, 0.07, 0.055, 'sine');
+    this.playNote(392.0, 0.065, 0.055, 'sine');
   }
 
   playStageFanfare() {
     const notes = [587.33, 783.99, 987.77, 1174.66, 987.77, 1174.66];
     const times = [0, 0.09, 0.18, 0.28, 0.43, 0.55];
-    notes.forEach((n, i) => this.playNote(n, i === notes.length - 1 ? 0.45 : 0.18, 0.1, 'triangle', times[i]));
+    notes.forEach((n, i) =>
+      this.playNote(n, i === notes.length - 1 ? 0.45 : 0.18, 0.1, 'triangle', times[i])
+    );
   }
 
   playCreditLost() {
