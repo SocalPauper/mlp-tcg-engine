@@ -24,6 +24,13 @@ import cloudsdaleSkyBg from './assets/spikebubble/cloudsdale_sky.webp';
 import crystalEmpireBg from './assets/spikebubble/crystal_empire.webp';
 import everfreeGlowBg from './assets/spikebubble/everfree_glow.webp';
 
+// Hand-painted ceiling border strips
+import ceilingCanterlot from './assets/spikebubble/ceiling-canterlot.webp';
+import ceilingSweetApple from './assets/spikebubble/ceiling-sweetapple.webp';
+import ceilingCloudsdale from './assets/spikebubble/ceiling-cloudsdale.webp';
+import ceilingCrystal from './assets/spikebubble/ceiling-crystal.webp';
+import ceilingEverfree from './assets/spikebubble/ceiling-everfree.webp';
+
 type BubbleColor =
   | 'twilight'
   | 'applejack'
@@ -83,14 +90,13 @@ interface FloatText {
 interface StageTheme {
   name: string;
   bgKey: AssetKey;
+  ceilingKey: AssetKey;
   ceilingStyle: CeilingStyle;
   bgTop: string;
   bgMid: string;
   bgBot: string;
   scrim: string;
   rail: string;
-  ceilingFill: string;
-  ceilingStroke: string;
   accent: string;
 }
 
@@ -110,7 +116,12 @@ type AssetKey =
   | 'bg_sweetapple'
   | 'bg_cloudsdale'
   | 'bg_crystal'
-  | 'bg_everfree';
+  | 'bg_everfree'
+  | 'ceil_canterlot'
+  | 'ceil_orchard'
+  | 'ceil_clouds'
+  | 'ceil_crystal'
+  | 'ceil_everfree';
 
 const ASSET_PATHS: Record<AssetKey, string> = {
   spike: spikeLauncherSprite,
@@ -129,6 +140,11 @@ const ASSET_PATHS: Record<AssetKey, string> = {
   bg_cloudsdale: cloudsdaleSkyBg,
   bg_crystal: crystalEmpireBg,
   bg_everfree: everfreeGlowBg,
+  ceil_canterlot: ceilingCanterlot,
+  ceil_orchard: ceilingSweetApple,
+  ceil_clouds: ceilingCloudsdale,
+  ceil_crystal: ceilingCrystal,
+  ceil_everfree: ceilingEverfree,
 };
 
 const CANVAS_W = 360;
@@ -147,8 +163,9 @@ const DANGER_Y = LAUNCHER_Y - 58;
 const SHOT_SPEED = 680;
 const INITIAL_CREDITS = 3;
 
-const MIN_ANGLE = -Math.PI + 0.2;
-const MAX_ANGLE = -0.2;
+// Aiming constraints matching canonical arcade limits
+const MIN_ANGLE = -Math.PI + 0.22; // ~-2.92 rad (extreme left)
+const MAX_ANGLE = -0.22;           // ~-0.22 rad (extreme right)
 
 const SPIKE_SHEET_COLS = 4;
 const SPIKE_SHEET_ROWS = 4;
@@ -157,66 +174,61 @@ const STAGE_THEMES: StageTheme[] = [
   {
     name: 'Canterlot Night',
     bgKey: 'bg_canterlot',
+    ceilingKey: 'ceil_canterlot',
     ceilingStyle: 'canterlot',
     bgTop: '#1e1b4b',
     bgMid: '#31105c',
     bgBot: '#090d1e',
     scrim: 'rgba(12, 10, 32, 0.22)',
     rail: 'rgba(251, 191, 36, 0.16)',
-    ceilingFill: 'rgba(88, 28, 135, 0.94)',
-    ceilingStroke: '#fde047',
     accent: '#fde047',
   },
   {
     name: 'Sweet Apple Dusk',
     bgKey: 'bg_sweetapple',
+    ceilingKey: 'ceil_orchard',
     ceilingStyle: 'orchard',
     bgTop: '#451a03',
     bgMid: '#7c2d12',
     bgBot: '#1c1917',
     scrim: 'rgba(28, 12, 4, 0.2)',
     rail: 'rgba(251, 146, 60, 0.18)',
-    ceilingFill: 'rgba(101, 44, 15, 0.94)',
-    ceilingStroke: '#fdba74',
     accent: '#fb923c',
   },
   {
     name: 'Cloudsdale Sky',
     bgKey: 'bg_cloudsdale',
+    ceilingKey: 'ceil_clouds',
     ceilingStyle: 'clouds',
     bgTop: '#0c4a6e',
     bgMid: '#0369a1',
     bgBot: '#0f172a',
     scrim: 'rgba(8, 24, 52, 0.28)',
     rail: 'rgba(125, 211, 252, 0.18)',
-    ceilingFill: 'rgba(224, 242, 254, 0.92)',
-    ceilingStroke: '#7dd3fc',
     accent: '#7dd3fc',
   },
   {
     name: 'Crystal Empire',
     bgKey: 'bg_crystal',
+    ceilingKey: 'ceil_crystal',
     ceilingStyle: 'crystal',
     bgTop: '#4c0519',
     bgMid: '#831843',
     bgBot: '#18181b',
     scrim: 'rgba(26, 8, 36, 0.22)',
     rail: 'rgba(244, 114, 182, 0.18)',
-    ceilingFill: 'rgba(112, 26, 117, 0.92)',
-    ceilingStroke: '#f5d0fe',
     accent: '#f472b6',
   },
   {
     name: 'Everfree Glow',
     bgKey: 'bg_everfree',
+    ceilingKey: 'ceil_everfree',
     ceilingStyle: 'everfree',
     bgTop: '#052e16',
     bgMid: '#14532d',
     bgBot: '#09090b',
     scrim: 'rgba(5, 22, 14, 0.2)',
     rail: 'rgba(74, 222, 128, 0.18)',
-    ceilingFill: 'rgba(20, 83, 45, 0.95)',
-    ceilingStroke: '#86efac',
     accent: '#4ade80',
   },
 ];
@@ -346,114 +358,39 @@ function drawThemedCeiling(
   theme: StageTheme,
   bottomY: number,
   isFrozen: boolean,
-  now: number
+  sprites: Partial<Record<AssetKey, HTMLImageElement>>
 ) {
-  const left = GRID_LEFT;
-  const w = CANVAS_W - GRID_LEFT * 2;
-  const h = Math.max(12, bottomY);
+  const ceilingImg = sprites[theme.ceilingKey];
+  if (ceilingImg && ceilingImg.complete && ceilingImg.naturalWidth > 0) {
+    ctx.save();
+    const w = CANVAS_W - GRID_LEFT * 2;
+    const h = 58;
+    const yPos = bottomY - h + 14;
 
-  ctx.save();
-  ctx.fillStyle = isFrozen ? 'rgba(2, 132, 199, 0.9)' : theme.ceilingFill;
-  ctx.fillRect(left, 0, w, h);
+    ctx.drawImage(ceilingImg, GRID_LEFT, Math.round(yPos), w, h);
 
-  const shade = ctx.createLinearGradient(0, 0, 0, h);
-  shade.addColorStop(0, 'rgba(0, 0, 0, 0.35)');
-  shade.addColorStop(1, 'rgba(255, 255, 255, 0.12)');
-  ctx.fillStyle = shade;
-  ctx.fillRect(left, 0, w, h);
+    if (isFrozen) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'source-atop';
+      ctx.fillStyle = 'rgba(125, 211, 252, 0.42)';
+      ctx.fillRect(GRID_LEFT, Math.round(yPos), w, h);
 
-  if (isFrozen) {
-    ctx.fillStyle = '#e0f2fe';
-    for (let x = left + 8; x < left + w - 4; x += 22) {
-      const len = 8 + ((x * 7) % 10);
-      ctx.beginPath();
-      ctx.moveTo(x - 6, bottomY);
-      ctx.lineTo(x + 6, bottomY);
-      ctx.lineTo(x, bottomY + len);
-      ctx.closePath();
-      ctx.fill();
+      ctx.strokeStyle = '#e0f2fe';
+      ctx.lineWidth = 1.8;
+      for (let x = GRID_LEFT + 10; x < GRID_LEFT + w - 4; x += 20) {
+        ctx.beginPath();
+        ctx.moveTo(x - 5, bottomY);
+        ctx.lineTo(x + 5, bottomY);
+        ctx.lineTo(x, bottomY + 8);
+        ctx.closePath();
+        ctx.fillStyle = '#bae6fd';
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
     }
-  } else if (theme.ceilingStyle === 'canterlot') {
-    ctx.strokeStyle = 'rgba(253, 224, 71, 0.6)';
-    ctx.lineWidth = 1.5;
-    for (let x = left + 21; x < left + w; x += 42) {
-      ctx.beginPath();
-      ctx.arc(x, bottomY, 16, Math.PI, 0);
-      ctx.stroke();
-      const twinkle = 0.5 + 0.5 * Math.sin(now * 0.004 + x);
-      ctx.fillStyle = `rgba(254, 240, 138, ${twinkle.toFixed(2)})`;
-      ctx.beginPath();
-      ctx.arc(x, bottomY - 9, 2.2, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  } else if (theme.ceilingStyle === 'clouds') {
-    ctx.fillStyle = '#f0f9ff';
-    for (let x = left + 14; x < left + w + 10; x += 30) {
-      const r = 13 + ((x * 3) % 5);
-      ctx.beginPath();
-      ctx.arc(x, bottomY - 2, r, Math.PI, 0);
-      ctx.arc(x, bottomY, r * 0.65, 0, Math.PI);
-      ctx.fill();
-    }
-  } else if (theme.ceilingStyle === 'crystal') {
-    for (let x = left + 18; x < left + w - 8; x += 32) {
-      const gemH = 10 + ((x * 5) % 8);
-      const grad = ctx.createLinearGradient(x - 8, bottomY - 6, x + 8, bottomY + gemH);
-      grad.addColorStop(0, '#fdf4ff');
-      grad.addColorStop(0.5, '#e879f9');
-      grad.addColorStop(1, '#38bdf8');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.moveTo(x, bottomY - 7);
-      ctx.lineTo(x + 9, bottomY);
-      ctx.lineTo(x, bottomY + gemH);
-      ctx.lineTo(x - 9, bottomY);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.75)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-    }
-  } else if (theme.ceilingStyle === 'orchard') {
-    ctx.fillStyle = '#15803d';
-    for (let x = left + 12; x < left + w; x += 24) {
-      ctx.beginPath();
-      ctx.ellipse(x, bottomY + 2, 11, 6, 0.25, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.fillStyle = '#ef4444';
-    for (let x = left + 32; x < left + w - 16; x += 64) {
-      ctx.beginPath();
-      ctx.arc(x, bottomY + 6, 5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#86efac';
-      ctx.fillRect(x - 1, bottomY, 2, 3);
-      ctx.fillStyle = '#ef4444';
-    }
-  } else if (theme.ceilingStyle === 'everfree') {
-    ctx.strokeStyle = '#22c55e';
-    ctx.lineWidth = 2;
-    for (let x = left + 16; x < left + w - 8; x += 36) {
-      const sway = Math.sin(now * 0.002 + x) * 2.5;
-      const len = 10 + ((x * 3) % 9);
-      ctx.beginPath();
-      ctx.moveTo(x, bottomY - 2);
-      ctx.quadraticCurveTo(x + sway, bottomY + len * 0.5, x - sway * 0.4, bottomY + len);
-      ctx.stroke();
-      ctx.fillStyle = '#a7f3d0';
-      ctx.beginPath();
-      ctx.arc(x - sway * 0.4, bottomY + len, 2.3, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    ctx.restore();
   }
-
-  ctx.strokeStyle = isFrozen ? '#e0f2fe' : theme.ceilingStroke;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(left, bottomY);
-  ctx.lineTo(left + w, bottomY);
-  ctx.stroke();
-  ctx.restore();
 }
 
 function drawSprite(
@@ -582,36 +519,54 @@ function drawSpikeLauncher(
   ctx: CanvasRenderingContext2D,
   angle: number,
   recoilPx: number,
-  moodRow: 0 | 1 | 2 | 3,
-  moodCol: 0 | 1 | 2 | 3,
+  activeMood: SpikeMood,
+  animTime: number,
   current: BubbleCell,
   next: BubbleCell,
   sprites: Partial<Record<AssetKey, HTMLImageElement>>
 ) {
   const rot = angle + Math.PI / 2;
-
-  // --- Spike contrast spotlight & ground shadow ---
   const spikeX = LAUNCHER_X - 88;
   const spikeY = LAUNCHER_Y + 12;
 
+  // Shadow under Spike
   ctx.save();
-  const halo = ctx.createRadialGradient(spikeX, spikeY + 4, 8, spikeX, spikeY + 4, 50);
-  halo.addColorStop(0, 'rgba(15, 23, 42, 0.88)');
-  halo.addColorStop(0.65, 'rgba(15, 23, 42, 0.52)');
-  halo.addColorStop(1, 'rgba(15, 23, 42, 0)');
-  ctx.fillStyle = halo;
-  ctx.beginPath();
-  ctx.arc(spikeX, spikeY + 4, 50, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
   ctx.beginPath();
   ctx.ellipse(spikeX, LAUNCHER_Y + 44, 34, 6.5, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 
-  // Draw the current 4x4 sheet frame (wide aspect matches the cell nicely)
-  const spikeDrawn = drawSpikeSheetFrame(
+  let moodRow: 0 | 1 | 2 | 3 = 0;
+  let moodCol: 0 | 1 | 2 | 3 = 0;
+
+  if (activeMood === 'idle') {
+    moodRow = 0;
+    // Map current aim angle to 4 progressive tracking thresholds on Row 0
+    const totalSpan = MAX_ANGLE - MIN_ANGLE;
+    const normalized = (angle - MIN_ANGLE) / totalSpan;
+
+    if (normalized < 0.25) {
+      moodCol = 0; // Far Left
+    } else if (normalized < 0.50) {
+      moodCol = 1; // Center Left
+    } else if (normalized < 0.75) {
+      moodCol = 2; // Center Right
+    } else {
+      moodCol = 3; // Far Right
+    }
+  } else if (activeMood === 'frustrated') {
+    moodRow = 1;
+    moodCol = (Math.floor(animTime * 6) % SPIKE_SHEET_COLS) as 0 | 1 | 2 | 3;
+  } else if (activeMood === 'panicked') {
+    moodRow = 2;
+    moodCol = (Math.floor(animTime * 9) % SPIKE_SHEET_COLS) as 0 | 1 | 2 | 3;
+  } else if (activeMood === 'happy') {
+    moodRow = 3;
+    moodCol = (Math.floor(animTime * 7) % SPIKE_SHEET_COLS) as 0 | 1 | 2 | 3;
+  }
+
+  drawSpikeSheetFrame(
     ctx,
     sprites.spike,
     moodRow,
@@ -621,17 +576,8 @@ function drawSpikeLauncher(
     112,
     84
   );
-  if (!spikeDrawn) {
-    ctx.save();
-    ctx.translate(spikeX, spikeY);
-    ctx.fillStyle = '#a855f7';
-    ctx.beginPath();
-    ctx.arc(0, 0, 18, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
 
-  // --- Turret base & larger, higher-contrast cannon ---
+  // Turret base & Cannon
   ctx.save();
   const baseGlow = ctx.createRadialGradient(LAUNCHER_X, LAUNCHER_Y + 14, 8, LAUNCHER_X, LAUNCHER_Y + 14, 46);
   baseGlow.addColorStop(0, 'rgba(15, 23, 42, 0.9)');
@@ -653,24 +599,16 @@ function drawSpikeLauncher(
 
   const cannonX = LAUNCHER_X - Math.cos(angle) * recoilPx;
   const cannonY = LAUNCHER_Y + 12 - Math.sin(angle) * recoilPx;
-  const cannonDrawn = drawSprite(ctx, sprites.cannon, cannonX, cannonY, 92, 106, rot);
-  if (!cannonDrawn) {
-    ctx.save();
-    ctx.translate(cannonX, cannonY);
-    ctx.rotate(rot);
-    ctx.fillStyle = '#fde047';
-    ctx.fillRect(-9, -44, 18, 38);
-    ctx.restore();
-  }
+  drawSprite(ctx, sprites.cannon, cannonX, cannonY, 92, 106, rot);
 
-  // Active bubble seated slightly forward along the barrel muzzle
+  // Active bubble seated slightly forward along barrel muzzle
   const orbX = LAUNCHER_X + Math.cos(angle) * 6;
   const orbY = LAUNCHER_Y + Math.sin(angle) * 6;
   drawBubble(ctx, orbX, orbY, current, sprites, R);
 
   // NEXT bubble pod
   ctx.save();
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
   ctx.strokeStyle = 'rgba(251, 191, 36, 0.7)';
   ctx.lineWidth = 1.6;
   ctx.beginPath();
@@ -1259,6 +1197,9 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
 
       if (spikeMoodTimerRef.current > 0) {
         spikeMoodTimerRef.current = Math.max(0, spikeMoodTimerRef.current - dt);
+        if (spikeMoodTimerRef.current <= 0) {
+          spikeMoodRef.current = 'idle';
+        }
       }
       spikeAnimTimeRef.current += dt;
 
@@ -1374,7 +1315,7 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
         theme,
         GRID_TOP_BASE + dropOffsetPxRef.current + shakeY,
         freezeShotsRef.current > 0,
-        now
+        assetsRef.current
       );
 
       ctx.save();
@@ -1451,36 +1392,20 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
         ctx.restore();
       }
 
-      // Active Spike 4x4 animation row & frame
-      const activeMood: SpikeMood =
+      // Check current mood state
+      const currentMood: SpikeMood =
         spikeMoodTimerRef.current > 0
           ? spikeMoodRef.current
           : nearDanger
           ? 'panicked'
           : 'idle';
 
-      const moodRow: 0 | 1 | 2 | 3 =
-        activeMood === 'frustrated'
-          ? 1
-          : activeMood === 'panicked'
-          ? 2
-          : activeMood === 'happy'
-          ? 3
-          : 0;
-
-      const fps = activeMood === 'panicked' ? 10 : activeMood === 'happy' ? 8 : 5;
-      const moodCol = (Math.floor(spikeAnimTimeRef.current * fps) % SPIKE_SHEET_COLS) as
-        | 0
-        | 1
-        | 2
-        | 3;
-
       drawSpikeLauncher(
         ctx,
         aimAngleRef.current,
         recoilRef.current,
-        moodRow,
-        moodCol,
+        currentMood,
+        spikeAnimTimeRef.current,
         currentRef.current,
         nextRef.current,
         assetsRef.current
