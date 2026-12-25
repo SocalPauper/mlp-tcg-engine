@@ -34,6 +34,10 @@ type BubbleColor =
 
 type SpecialType = 'wild' | 'bomb' | 'freeze' | null;
 
+type CeilingStyle = 'canterlot' | 'orchard' | 'clouds' | 'crystal' | 'everfree';
+
+type SpikeMood = 'idle' | 'frustrated' | 'panicked' | 'happy';
+
 interface BubbleCell {
   color: BubbleColor;
   special?: SpecialType;
@@ -79,6 +83,7 @@ interface FloatText {
 interface StageTheme {
   name: string;
   bgKey: AssetKey;
+  ceilingStyle: CeilingStyle;
   bgTop: string;
   bgMid: string;
   bgBot: string;
@@ -145,110 +150,83 @@ const INITIAL_CREDITS = 3;
 const MIN_ANGLE = -Math.PI + 0.2;
 const MAX_ANGLE = -0.2;
 
+const SPIKE_SHEET_COLS = 4;
+const SPIKE_SHEET_ROWS = 4;
+
 const STAGE_THEMES: StageTheme[] = [
   {
     name: 'Canterlot Night',
     bgKey: 'bg_canterlot',
+    ceilingStyle: 'canterlot',
     bgTop: '#1e1b4b',
     bgMid: '#31105c',
     bgBot: '#090d1e',
     scrim: 'rgba(12, 10, 32, 0.22)',
     rail: 'rgba(251, 191, 36, 0.16)',
-    ceilingFill: 'rgba(88, 28, 135, 0.92)',
+    ceilingFill: 'rgba(88, 28, 135, 0.94)',
     ceilingStroke: '#fde047',
     accent: '#fde047',
   },
   {
     name: 'Sweet Apple Dusk',
     bgKey: 'bg_sweetapple',
+    ceilingStyle: 'orchard',
     bgTop: '#451a03',
     bgMid: '#7c2d12',
     bgBot: '#1c1917',
     scrim: 'rgba(28, 12, 4, 0.2)',
     rail: 'rgba(251, 146, 60, 0.18)',
-    ceilingFill: 'rgba(124, 45, 18, 0.92)',
+    ceilingFill: 'rgba(101, 44, 15, 0.94)',
     ceilingStroke: '#fdba74',
     accent: '#fb923c',
   },
   {
     name: 'Cloudsdale Sky',
     bgKey: 'bg_cloudsdale',
+    ceilingStyle: 'clouds',
     bgTop: '#0c4a6e',
     bgMid: '#0369a1',
     bgBot: '#0f172a',
     scrim: 'rgba(8, 24, 52, 0.28)',
     rail: 'rgba(125, 211, 252, 0.18)',
-    ceilingFill: 'rgba(7, 89, 133, 0.92)',
-    ceilingStroke: '#bae6fd',
+    ceilingFill: 'rgba(224, 242, 254, 0.92)',
+    ceilingStroke: '#7dd3fc',
     accent: '#7dd3fc',
   },
   {
     name: 'Crystal Empire',
     bgKey: 'bg_crystal',
+    ceilingStyle: 'crystal',
     bgTop: '#4c0519',
     bgMid: '#831843',
     bgBot: '#18181b',
-    scrim: 'rgba(26, 8, 36, 0.2)',
+    scrim: 'rgba(26, 8, 36, 0.22)',
     rail: 'rgba(244, 114, 182, 0.18)',
-    ceilingFill: 'rgba(131, 24, 67, 0.92)',
-    ceilingStroke: '#fbcfe8',
+    ceilingFill: 'rgba(112, 26, 117, 0.92)',
+    ceilingStroke: '#f5d0fe',
     accent: '#f472b6',
   },
   {
     name: 'Everfree Glow',
     bgKey: 'bg_everfree',
+    ceilingStyle: 'everfree',
     bgTop: '#052e16',
     bgMid: '#14532d',
     bgBot: '#09090b',
     scrim: 'rgba(5, 22, 14, 0.2)',
     rail: 'rgba(74, 222, 128, 0.18)',
-    ceilingFill: 'rgba(22, 101, 52, 0.92)',
-    ceilingStroke: '#bbf7d0',
+    ceilingFill: 'rgba(20, 83, 45, 0.95)',
+    ceilingStroke: '#86efac',
     accent: '#4ade80',
   },
 ];
 
 const STAGE_PATTERNS: string[][] = [
-  // Stage 1: Classic Inverted V (warm-up, great for bank shots)
-  [
-    '01230123',
-    '1230123',
-    '.01230.',
-    '..123..',
-  ],
-  // Stage 2: Twin Hanging Pillars (forces wall bounces to drop the sides)
-  [
-    '00.11.22',
-    '00.11.2',
-    '33.00.11',
-    '33.00.1',
-    '..2233..',
-  ],
-  // Stage 3: Diamond Cluster
-  [
-    '...00...',
-    '..1212.',
-    '.230032.',
-    '1023201',
-    '.230032.',
-  ],
-  // Stage 4: Castle Gate (gap up the middle)
-  [
-    '01234012',
-    '01..341',
-    '01..3412',
-    '23..013',
-    '23401234',
-  ],
-  // Stage 5: Grand Zig-Zag (all 6 colors)
-  [
-    '00112233',
-    '.44550.',
-    '22334455',
-    '.00112.',
-    '..3344..',
-    '...55..',
-  ],
+  ['01230123', '1230123', '.01230.', '..123..'],
+  ['00.11.22', '00.11.2', '33.00.11', '33.00.1', '..2233..'],
+  ['...00...', '..1212.', '.230032.', '1023201', '.230032.'],
+  ['01234012', '01..341', '01..3412', '23..013', '23401234'],
+  ['00112233', '.44550.', '22334455', '.00112.', '..3344..', '...55..'],
 ];
 
 const COLOR_LIST: BubbleColor[] = [
@@ -363,6 +341,121 @@ function buildStageGrid(stage: number): Array<Array<BubbleCell | null>> {
   return grid;
 }
 
+function drawThemedCeiling(
+  ctx: CanvasRenderingContext2D,
+  theme: StageTheme,
+  bottomY: number,
+  isFrozen: boolean,
+  now: number
+) {
+  const left = GRID_LEFT;
+  const w = CANVAS_W - GRID_LEFT * 2;
+  const h = Math.max(12, bottomY);
+
+  ctx.save();
+  ctx.fillStyle = isFrozen ? 'rgba(2, 132, 199, 0.9)' : theme.ceilingFill;
+  ctx.fillRect(left, 0, w, h);
+
+  const shade = ctx.createLinearGradient(0, 0, 0, h);
+  shade.addColorStop(0, 'rgba(0, 0, 0, 0.35)');
+  shade.addColorStop(1, 'rgba(255, 255, 255, 0.12)');
+  ctx.fillStyle = shade;
+  ctx.fillRect(left, 0, w, h);
+
+  if (isFrozen) {
+    ctx.fillStyle = '#e0f2fe';
+    for (let x = left + 8; x < left + w - 4; x += 22) {
+      const len = 8 + ((x * 7) % 10);
+      ctx.beginPath();
+      ctx.moveTo(x - 6, bottomY);
+      ctx.lineTo(x + 6, bottomY);
+      ctx.lineTo(x, bottomY + len);
+      ctx.closePath();
+      ctx.fill();
+    }
+  } else if (theme.ceilingStyle === 'canterlot') {
+    ctx.strokeStyle = 'rgba(253, 224, 71, 0.6)';
+    ctx.lineWidth = 1.5;
+    for (let x = left + 21; x < left + w; x += 42) {
+      ctx.beginPath();
+      ctx.arc(x, bottomY, 16, Math.PI, 0);
+      ctx.stroke();
+      const twinkle = 0.5 + 0.5 * Math.sin(now * 0.004 + x);
+      ctx.fillStyle = `rgba(254, 240, 138, ${twinkle.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(x, bottomY - 9, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (theme.ceilingStyle === 'clouds') {
+    ctx.fillStyle = '#f0f9ff';
+    for (let x = left + 14; x < left + w + 10; x += 30) {
+      const r = 13 + ((x * 3) % 5);
+      ctx.beginPath();
+      ctx.arc(x, bottomY - 2, r, Math.PI, 0);
+      ctx.arc(x, bottomY, r * 0.65, 0, Math.PI);
+      ctx.fill();
+    }
+  } else if (theme.ceilingStyle === 'crystal') {
+    for (let x = left + 18; x < left + w - 8; x += 32) {
+      const gemH = 10 + ((x * 5) % 8);
+      const grad = ctx.createLinearGradient(x - 8, bottomY - 6, x + 8, bottomY + gemH);
+      grad.addColorStop(0, '#fdf4ff');
+      grad.addColorStop(0.5, '#e879f9');
+      grad.addColorStop(1, '#38bdf8');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(x, bottomY - 7);
+      ctx.lineTo(x + 9, bottomY);
+      ctx.lineTo(x, bottomY + gemH);
+      ctx.lineTo(x - 9, bottomY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+  } else if (theme.ceilingStyle === 'orchard') {
+    ctx.fillStyle = '#15803d';
+    for (let x = left + 12; x < left + w; x += 24) {
+      ctx.beginPath();
+      ctx.ellipse(x, bottomY + 2, 11, 6, 0.25, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#ef4444';
+    for (let x = left + 32; x < left + w - 16; x += 64) {
+      ctx.beginPath();
+      ctx.arc(x, bottomY + 6, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#86efac';
+      ctx.fillRect(x - 1, bottomY, 2, 3);
+      ctx.fillStyle = '#ef4444';
+    }
+  } else if (theme.ceilingStyle === 'everfree') {
+    ctx.strokeStyle = '#22c55e';
+    ctx.lineWidth = 2;
+    for (let x = left + 16; x < left + w - 8; x += 36) {
+      const sway = Math.sin(now * 0.002 + x) * 2.5;
+      const len = 10 + ((x * 3) % 9);
+      ctx.beginPath();
+      ctx.moveTo(x, bottomY - 2);
+      ctx.quadraticCurveTo(x + sway, bottomY + len * 0.5, x - sway * 0.4, bottomY + len);
+      ctx.stroke();
+      ctx.fillStyle = '#a7f3d0';
+      ctx.beginPath();
+      ctx.arc(x - sway * 0.4, bottomY + len, 2.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  ctx.strokeStyle = isFrozen ? '#e0f2fe' : theme.ceilingStroke;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(left, bottomY);
+  ctx.lineTo(left + w, bottomY);
+  ctx.stroke();
+  ctx.restore();
+}
+
 function drawSprite(
   ctx: CanvasRenderingContext2D,
   img: HTMLImageElement | undefined,
@@ -383,6 +476,40 @@ function drawSprite(
   return true;
 }
 
+function drawSpikeSheetFrame(
+  ctx: CanvasRenderingContext2D,
+  sheet: HTMLImageElement | undefined,
+  row: 0 | 1 | 2 | 3,
+  col: 0 | 1 | 2 | 3,
+  x: number,
+  y: number,
+  w: number,
+  h: number
+): boolean {
+  if (!sheet || !sheet.complete || sheet.naturalWidth === 0) return false;
+  const cellW = sheet.naturalWidth / SPIKE_SHEET_COLS;
+  const cellH = sheet.naturalHeight / SPIKE_SHEET_ROWS;
+  const sx = col * cellW;
+  const sy = row * cellH;
+
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(
+    sheet,
+    sx,
+    sy,
+    cellW,
+    cellH,
+    Math.round(x - w / 2),
+    Math.round(y - h / 2),
+    Math.round(w),
+    Math.round(h)
+  );
+  ctx.restore();
+  return true;
+}
+
 function drawBubble(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -395,7 +522,6 @@ function drawBubble(
   ctx.save();
   ctx.globalAlpha = alpha;
 
-  // 1. Pre-rendered glossy 3D glass sphere for specials (freeze, bomb, wild)
   if (bubble.special === 'freeze' || bubble.special === 'bomb' || bubble.special === 'wild') {
     const key = (
       bubble.special === 'freeze' ? 'orb_derpy' : `orb_${bubble.special}`
@@ -408,7 +534,6 @@ function drawBubble(
       return;
     }
   } else {
-    // 2. Pre-rendered glossy 3D glass sphere for standard bubbles
     const orbKey = `orb_${bubble.color}` as AssetKey;
     const orbImg = sprites[orbKey];
     if (orbImg && orbImg.complete && orbImg.naturalWidth > 0) {
@@ -419,7 +544,6 @@ function drawBubble(
     }
   }
 
-  // 3. Fallback radial-gradient sphere
   const sphereGrad = ctx.createRadialGradient(
     x - radius * 0.32,
     y - radius * 0.34,
@@ -447,42 +571,8 @@ function drawBubble(
   ctx.arc(x, y, Math.max(2, radius - 0.8), 0, Math.PI * 2);
   ctx.fillStyle = sphereGrad;
   ctx.fill();
-
-  const s = radius / R;
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(s, s);
-  if (bubble.special === 'wild') {
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    for (let i = 0; i < 10; i++) {
-      const a = (i * Math.PI) / 5 - Math.PI / 2;
-      const rad = i % 2 === 0 ? 12.5 : 5.2;
-      if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
-      else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
-    }
-    ctx.closePath();
-    ctx.fill();
-  } else if (bubble.special === 'bomb') {
-    ctx.fillStyle = '#fef08a';
-    ctx.beginPath();
-    ctx.moveTo(0, -12.5);
-    ctx.lineTo(4.5, -3.5);
-    ctx.lineTo(12.5, 0);
-    ctx.lineTo(4.5, 3.5);
-    ctx.lineTo(0, 12.5);
-    ctx.lineTo(-4.5, 3.5);
-    ctx.lineTo(-12.5, 0);
-    ctx.lineTo(-4.5, -3.5);
-    ctx.closePath();
-    ctx.fill();
-  }
-  ctx.restore();
-
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
   ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  ctx.arc(x, y, Math.max(2, radius - 1), 0, Math.PI * 2);
   ctx.stroke();
 
   ctx.restore();
@@ -492,62 +582,107 @@ function drawSpikeLauncher(
   ctx: CanvasRenderingContext2D,
   angle: number,
   recoilPx: number,
+  moodRow: 0 | 1 | 2 | 3,
+  moodCol: 0 | 1 | 2 | 3,
   current: BubbleCell,
   next: BubbleCell,
   sprites: Partial<Record<AssetKey, HTMLImageElement>>
 ) {
   const rot = angle + Math.PI / 2;
 
-  // Spike on the left
-  const spikeDrawn = drawSprite(
+  // --- Spike contrast spotlight & ground shadow ---
+  const spikeX = LAUNCHER_X - 88;
+  const spikeY = LAUNCHER_Y + 12;
+
+  ctx.save();
+  const halo = ctx.createRadialGradient(spikeX, spikeY + 4, 8, spikeX, spikeY + 4, 50);
+  halo.addColorStop(0, 'rgba(15, 23, 42, 0.88)');
+  halo.addColorStop(0.65, 'rgba(15, 23, 42, 0.52)');
+  halo.addColorStop(1, 'rgba(15, 23, 42, 0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(spikeX, spikeY + 4, 50, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+  ctx.beginPath();
+  ctx.ellipse(spikeX, LAUNCHER_Y + 44, 34, 6.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Draw the current 4x4 sheet frame (wide aspect matches the cell nicely)
+  const spikeDrawn = drawSpikeSheetFrame(
     ctx,
     sprites.spike,
-    LAUNCHER_X - 78,
-    LAUNCHER_Y + 12,
-    72,
-    72
+    moodRow,
+    moodCol,
+    spikeX,
+    spikeY,
+    112,
+    84
   );
   if (!spikeDrawn) {
     ctx.save();
-    ctx.translate(LAUNCHER_X - 78, LAUNCHER_Y + 16);
+    ctx.translate(spikeX, spikeY);
     ctx.fillStyle = '#a855f7';
     ctx.beginPath();
-    ctx.arc(0, 0, 16, 0, Math.PI * 2);
+    ctx.arc(0, 0, 18, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
 
-  // Cannon mount seated behind the active bubble
+  // --- Turret base & larger, higher-contrast cannon ---
+  ctx.save();
+  const baseGlow = ctx.createRadialGradient(LAUNCHER_X, LAUNCHER_Y + 14, 8, LAUNCHER_X, LAUNCHER_Y + 14, 46);
+  baseGlow.addColorStop(0, 'rgba(15, 23, 42, 0.9)');
+  baseGlow.addColorStop(0.7, 'rgba(15, 23, 42, 0.45)');
+  baseGlow.addColorStop(1, 'rgba(15, 23, 42, 0)');
+  ctx.fillStyle = baseGlow;
+  ctx.beginPath();
+  ctx.arc(LAUNCHER_X, LAUNCHER_Y + 14, 46, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = 'rgba(30, 41, 59, 0.9)';
+  ctx.strokeStyle = 'rgba(251, 191, 36, 0.75)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(LAUNCHER_X, LAUNCHER_Y + 34, 34, 10, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
   const cannonX = LAUNCHER_X - Math.cos(angle) * recoilPx;
-  const cannonY = LAUNCHER_Y + 14 - Math.sin(angle) * recoilPx;
-  const cannonDrawn = drawSprite(ctx, sprites.cannon, cannonX, cannonY, 64, 76, rot);
+  const cannonY = LAUNCHER_Y + 12 - Math.sin(angle) * recoilPx;
+  const cannonDrawn = drawSprite(ctx, sprites.cannon, cannonX, cannonY, 92, 106, rot);
   if (!cannonDrawn) {
     ctx.save();
     ctx.translate(cannonX, cannonY);
     ctx.rotate(rot);
     ctx.fillStyle = '#fde047';
-    ctx.fillRect(-7, -36, 14, 30);
+    ctx.fillRect(-9, -44, 18, 38);
     ctx.restore();
   }
 
-  // Active bubble
-  drawBubble(ctx, LAUNCHER_X, LAUNCHER_Y, current, sprites, R);
+  // Active bubble seated slightly forward along the barrel muzzle
+  const orbX = LAUNCHER_X + Math.cos(angle) * 6;
+  const orbY = LAUNCHER_Y + Math.sin(angle) * 6;
+  drawBubble(ctx, orbX, orbY, current, sprites, R);
 
   // NEXT bubble pod
   ctx.save();
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
-  ctx.strokeStyle = 'rgba(251, 191, 36, 0.65)';
-  ctx.lineWidth = 1.5;
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+  ctx.strokeStyle = 'rgba(251, 191, 36, 0.7)';
+  ctx.lineWidth = 1.6;
   ctx.beginPath();
-  ctx.roundRect(LAUNCHER_X + 48, LAUNCHER_Y - 16, 48, 42, 10);
+  ctx.roundRect(LAUNCHER_X + 52, LAUNCHER_Y - 14, 50, 44, 10);
   ctx.fill();
   ctx.stroke();
   ctx.fillStyle = '#fde047';
   ctx.font = 'bold 9px system-ui, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('NEXT', LAUNCHER_X + 72, LAUNCHER_Y + 21);
+  ctx.fillText('NEXT', LAUNCHER_X + 77, LAUNCHER_Y + 25);
   ctx.restore();
-  drawBubble(ctx, LAUNCHER_X + 72, LAUNCHER_Y + 1, next, sprites, 13);
+  drawBubble(ctx, LAUNCHER_X + 77, LAUNCHER_Y + 3, next, sprites, 13);
 }
 
 function computeAimTrajectory(
@@ -622,6 +757,9 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
 
   const aimAngleRef = useRef<number>(-Math.PI / 2);
   const recoilRef = useRef<number>(0);
+  const spikeMoodRef = useRef<SpikeMood>('idle');
+  const spikeMoodTimerRef = useRef<number>(0);
+  const spikeAnimTimeRef = useRef<number>(0);
   const keysRef = useRef<Record<string, boolean>>({});
   const stageRef = useRef<number>(1);
   const scoreRef = useRef<number>(0);
@@ -668,6 +806,12 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
     });
   }, []);
 
+  const triggerSpikeMood = useCallback((mood: SpikeMood, duration: number) => {
+    spikeMoodRef.current = mood;
+    spikeMoodTimerRef.current = duration;
+    spikeAnimTimeRef.current = 0;
+  }, []);
+
   const addFloat = (x: number, y: number, text: string, color: string) => {
     floatsRef.current.push({ x, y, text, color, life: 0.95 });
   };
@@ -701,6 +845,9 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
     dropOffsetPxRef.current = 0;
     freezeShotsRef.current = 0;
     recoilRef.current = 0;
+    spikeMoodRef.current = 'idle';
+    spikeMoodTimerRef.current = 0;
+    spikeAnimTimeRef.current = 0;
     shotRef.current = null;
     fallingRef.current = [];
     sparksRef.current = [];
@@ -728,13 +875,14 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
     gridRef.current = g;
     currentRef.current = { color: pickRandomColor(stageRef.current, g) };
     nextRef.current = { color: pickRandomColor(stageRef.current, g) };
+    triggerSpikeMood('happy', 1.0);
     addFloat(CANVAS_W / 2, CANVAS_H / 2, 'CONTINUE! AIM GUIDE ON', '#fde047');
     syncHud();
     setPhase('playing');
     spikeBubblePopMusic.setTrack(stageRef.current);
     spikeBubblePopMusic.setDanger(false);
     spikeBubblePopMusic.startLoop();
-  }, [syncHud]);
+  }, [syncHud, triggerSpikeMood]);
 
   useEffect(() => {
     return () => {
@@ -768,10 +916,10 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
     arcadeAudio.unlock();
     spikeBubblePopMusic.playBounce();
     const ang = aimAngleRef.current;
-    recoilRef.current = 10;
+    recoilRef.current = 12;
     shotRef.current = {
-      x: LAUNCHER_X,
-      y: LAUNCHER_Y,
+      x: LAUNCHER_X + Math.cos(ang) * 6,
+      y: LAUNCHER_Y + Math.sin(ang) * 6,
       vx: Math.cos(ang) * SHOT_SPEED,
       vy: Math.sin(ang) * SHOT_SPEED,
       bubble: currentRef.current,
@@ -825,52 +973,56 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
     return cluster;
   };
 
-  const dropOrphans = useCallback((grid: Array<Array<BubbleCell | null>>) => {
-    const anchored = new Set<string>();
-    const stack: Array<[number, number]> = [];
+  const dropOrphans = useCallback(
+    (grid: Array<Array<BubbleCell | null>>) => {
+      const anchored = new Set<string>();
+      const stack: Array<[number, number]> = [];
 
-    for (let c = 0; c < rowCols(0); c++) {
-      if (grid[0][c]) stack.push([0, c]);
-    }
+      for (let c = 0; c < rowCols(0); c++) {
+        if (grid[0][c]) stack.push([0, c]);
+      }
 
-    while (stack.length > 0) {
-      const [r, c] = stack.pop()!;
-      const key = `${r},${c}`;
-      if (anchored.has(key)) continue;
-      anchored.add(key);
-      for (const [nr, nc] of getNeighbors(r, c)) {
-        if (grid[nr][nc] && !anchored.has(`${nr},${nc}`)) {
-          stack.push([nr, nc]);
+      while (stack.length > 0) {
+        const [r, c] = stack.pop()!;
+        const key = `${r},${c}`;
+        if (anchored.has(key)) continue;
+        anchored.add(key);
+        for (const [nr, nc] of getNeighbors(r, c)) {
+          if (grid[nr][nc] && !anchored.has(`${nr},${nc}`)) {
+            stack.push([nr, nc]);
+          }
         }
       }
-    }
 
-    let dropped = 0;
-    for (let r = 0; r < MAX_ROWS; r++) {
-      for (let c = 0; c < rowCols(r); c++) {
-        const cell = grid[r][c];
-        if (cell && !anchored.has(`${r},${c}`)) {
-          const pos = gridToXY(r, c, dropOffsetPxRef.current);
-          fallingRef.current.push({
-            x: pos.x,
-            y: pos.y,
-            vx: (Math.random() - 0.5) * 90,
-            vy: -90 - Math.random() * 80,
-            bubble: cell,
-            life: 1.2,
-            isPop: false,
-          });
-          grid[r][c] = null;
-          dropped++;
+      let dropped = 0;
+      for (let r = 0; r < MAX_ROWS; r++) {
+        for (let c = 0; c < rowCols(r); c++) {
+          const cell = grid[r][c];
+          if (cell && !anchored.has(`${r},${c}`)) {
+            const pos = gridToXY(r, c, dropOffsetPxRef.current);
+            fallingRef.current.push({
+              x: pos.x,
+              y: pos.y,
+              vx: (Math.random() - 0.5) * 90,
+              vy: -90 - Math.random() * 80,
+              bubble: cell,
+              life: 1.2,
+              isPop: false,
+            });
+            grid[r][c] = null;
+            dropped++;
+          }
         }
       }
-    }
-    if (dropped > 0) {
-      const bonus = dropped * 25;
-      scoreRef.current += bonus;
-      addFloat(CANVAS_W / 2, 180, `DROP x${dropped} +${bonus}!`, '#fde047');
-    }
-  }, []);
+      if (dropped > 0) {
+        const bonus = dropped * 25;
+        scoreRef.current += bonus;
+        triggerSpikeMood('happy', 1.3);
+        addFloat(CANVAS_W / 2, 180, `DROP x${dropped} +${bonus}!`, '#fde047');
+      }
+    },
+    [triggerSpikeMood]
+  );
 
   const checkBoardState = useCallback(() => {
     const grid = gridRef.current;
@@ -898,6 +1050,7 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
       gridRef.current = newGrid;
       currentRef.current = { color: pickRandomColor(stageRef.current, newGrid) };
       nextRef.current = { color: pickRandomColor(stageRef.current, newGrid) };
+      triggerSpikeMood('happy', 1.8);
       spikeBubblePopMusic.setTrack(stageRef.current);
       spikeBubblePopMusic.setDanger(false);
       spikeBubblePopMusic.playStageFanfare();
@@ -915,7 +1068,7 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
     if (crossedDanger) {
       handleBoardOverflow();
     }
-  }, [handleBoardOverflow, syncHud]);
+  }, [handleBoardOverflow, syncHud, triggerSpikeMood]);
 
   const snapAndResolve = useCallback(
     (shot: ActiveShot) => {
@@ -941,6 +1094,7 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
 
       if (shot.bubble.special === 'bomb') {
         spikeBubblePopMusic.playPop(4);
+        triggerSpikeMood('happy', 1.2);
         let cleared = 0;
         for (let r = 0; r < MAX_ROWS; r++) {
           for (let c = 0; c < rowCols(r); c++) {
@@ -968,6 +1122,7 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
         dropOrphans(grid);
       } else if (shot.bubble.special === 'freeze') {
         freezeShotsRef.current = 3;
+        triggerSpikeMood('happy', 1.0);
         spawnPopSparks(landedPos.x, landedPos.y, '#7dd3fc', 12);
         spikeBubblePopMusic.playPop(2);
         addFloat(landedPos.x, landedPos.y, 'CEILING FROZEN!', '#7dd3fc');
@@ -982,6 +1137,7 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
         }
         if (bestCluster.length >= 2) {
           spikeBubblePopMusic.playPop(bestCluster.length);
+          triggerSpikeMood('happy', 1.2);
           for (const [cr, cc] of bestCluster) {
             const pos = gridToXY(cr, cc, dropOffsetPxRef.current);
             const cell = grid[cr][cc]!;
@@ -1003,12 +1159,14 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
           dropOrphans(grid);
         } else {
           grid[bestR][bestC] = { color: pickRandomColor(stageRef.current, grid) };
+          triggerSpikeMood('frustrated', 0.9);
         }
       } else {
         grid[bestR][bestC] = { color: shot.bubble.color };
         const cluster = findCluster(grid, bestR, bestC, shot.bubble.color);
         if (cluster.length >= 3) {
           spikeBubblePopMusic.playPop(cluster.length);
+          triggerSpikeMood('happy', 1.1);
           for (const [cr, cc] of cluster) {
             const pos = gridToXY(cr, cc, dropOffsetPxRef.current);
             const cell = grid[cr][cc]!;
@@ -1028,6 +1186,8 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
           scoreRef.current += pts;
           addFloat(landedPos.x, landedPos.y, `+${pts}`, '#fde047');
           dropOrphans(grid);
+        } else {
+          triggerSpikeMood('frustrated', 0.9);
         }
       }
 
@@ -1045,7 +1205,7 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
       syncHud();
       checkBoardState();
     },
-    [checkBoardState, dropOrphans, syncHud]
+    [checkBoardState, dropOrphans, syncHud, triggerSpikeMood]
   );
 
   useEffect(() => {
@@ -1096,6 +1256,11 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
       if (recoilRef.current > 0) {
         recoilRef.current = Math.max(0, recoilRef.current - dt * 45);
       }
+
+      if (spikeMoodTimerRef.current > 0) {
+        spikeMoodTimerRef.current = Math.max(0, spikeMoodTimerRef.current - dt);
+      }
+      spikeAnimTimeRef.current += dt;
 
       if (phase === 'playing') {
         const keys = keysRef.current;
@@ -1181,7 +1346,6 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
 
       const theme = STAGE_THEMES[(stageRef.current - 1) % STAGE_THEMES.length];
 
-      // Draw stage artwork backdrop (falls back to gradient if not yet decoded)
       const bgImg = assetsRef.current[theme.bgKey];
       if (bgImg && bgImg.complete && bgImg.naturalWidth > 0) {
         ctx.drawImage(bgImg, 0, 0, CANVAS_W, CANVAS_H);
@@ -1205,19 +1369,13 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
           ? Math.sin(now * 0.045) * 1.2
           : 0;
 
-      ctx.fillStyle = freezeShotsRef.current > 0 ? 'rgba(2, 132, 199, 0.85)' : theme.ceilingFill;
-      ctx.fillRect(
-        GRID_LEFT,
-        0,
-        CANVAS_W - GRID_LEFT * 2,
-        GRID_TOP_BASE + dropOffsetPxRef.current + shakeY
+      drawThemedCeiling(
+        ctx,
+        theme,
+        GRID_TOP_BASE + dropOffsetPxRef.current + shakeY,
+        freezeShotsRef.current > 0,
+        now
       );
-      ctx.strokeStyle = freezeShotsRef.current > 0 ? '#e0f2fe' : theme.ceilingStroke;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(GRID_LEFT, GRID_TOP_BASE + dropOffsetPxRef.current + shakeY);
-      ctx.lineTo(CANVAS_W - GRID_LEFT, GRID_TOP_BASE + dropOffsetPxRef.current + shakeY);
-      ctx.stroke();
 
       ctx.save();
       const dangerPulse = nearDanger ? 0.5 + 0.45 * Math.sin(now * 0.014) : 0.6;
@@ -1293,10 +1451,36 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
         ctx.restore();
       }
 
+      // Active Spike 4x4 animation row & frame
+      const activeMood: SpikeMood =
+        spikeMoodTimerRef.current > 0
+          ? spikeMoodRef.current
+          : nearDanger
+          ? 'panicked'
+          : 'idle';
+
+      const moodRow: 0 | 1 | 2 | 3 =
+        activeMood === 'frustrated'
+          ? 1
+          : activeMood === 'panicked'
+          ? 2
+          : activeMood === 'happy'
+          ? 3
+          : 0;
+
+      const fps = activeMood === 'panicked' ? 10 : activeMood === 'happy' ? 8 : 5;
+      const moodCol = (Math.floor(spikeAnimTimeRef.current * fps) % SPIKE_SHEET_COLS) as
+        | 0
+        | 1
+        | 2
+        | 3;
+
       drawSpikeLauncher(
         ctx,
         aimAngleRef.current,
         recoilRef.current,
+        moodRow,
+        moodCol,
         currentRef.current,
         nextRef.current,
         assetsRef.current
