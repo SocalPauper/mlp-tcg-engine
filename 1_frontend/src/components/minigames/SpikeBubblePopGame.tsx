@@ -14,6 +14,8 @@ import pinkieOrbSprite from './assets/spikebubble/pinkie.webp';
 import fluttershyOrbSprite from './assets/spikebubble/fluttershy.webp';
 import rarityOrbSprite from './assets/spikebubble/rarity.webp';
 import derpyOrbSprite from './assets/spikebubble/derpy.webp';
+import bombOrbSprite from './assets/spikebubble/bomb.webp';
+import wildOrbSprite from './assets/spikebubble/wild-harmony.webp';
 
 // Stage backdrops
 import canterlotNightBg from './assets/spikebubble/canterlot_night.webp';
@@ -97,6 +99,8 @@ type AssetKey =
   | 'orb_fluttershy'
   | 'orb_rarity'
   | 'orb_derpy'
+  | 'orb_bomb'
+  | 'orb_wild'
   | 'bg_canterlot'
   | 'bg_sweetapple'
   | 'bg_cloudsdale'
@@ -113,6 +117,8 @@ const ASSET_PATHS: Record<AssetKey, string> = {
   orb_fluttershy: fluttershyOrbSprite,
   orb_rarity: rarityOrbSprite,
   orb_derpy: derpyOrbSprite,
+  orb_bomb: bombOrbSprite,
+  orb_wild: wildOrbSprite,
   bg_canterlot: canterlotNightBg,
   bg_sweetapple: sweetAppleDuskBg,
   bg_cloudsdale: cloudsdaleSkyBg,
@@ -200,6 +206,49 @@ const STAGE_THEMES: StageTheme[] = [
     ceilingStroke: '#bbf7d0',
     accent: '#4ade80',
   },
+];
+
+const STAGE_PATTERNS: string[][] = [
+  // Stage 1: Classic Inverted V (warm-up, great for bank shots)
+  [
+    '01230123',
+    '1230123',
+    '.01230.',
+    '..123..',
+  ],
+  // Stage 2: Twin Hanging Pillars (forces wall bounces to drop the sides)
+  [
+    '00.11.22',
+    '00.11.2',
+    '33.00.11',
+    '33.00.1',
+    '..2233..',
+  ],
+  // Stage 3: Diamond Cluster
+  [
+    '...00...',
+    '..1212.',
+    '.230032.',
+    '1023201',
+    '.230032.',
+  ],
+  // Stage 4: Castle Gate (gap up the middle)
+  [
+    '01234012',
+    '01..341',
+    '01..3412',
+    '23..013',
+    '23401234',
+  ],
+  // Stage 5: Grand Zig-Zag (all 6 colors)
+  [
+    '00112233',
+    '.44550.',
+    '22334455',
+    '.00112.',
+    '..3344..',
+    '...55..',
+  ],
 ];
 
 const COLOR_LIST: BubbleColor[] = [
@@ -297,16 +346,18 @@ function rollNextBubble(stage: number, grid: Array<Array<BubbleCell | null>>): B
 
 function buildStageGrid(stage: number): Array<Array<BubbleCell | null>> {
   const grid = makeEmptyGrid();
-  const rowsToFill = Math.min(6, 4 + Math.floor((stage - 1) / 2));
   const poolSize = Math.min(COLOR_LIST.length, 4 + Math.floor((stage - 1) / 1));
   const colors = COLOR_LIST.slice(0, poolSize);
+  const pattern = STAGE_PATTERNS[(stage - 1) % STAGE_PATTERNS.length];
 
-  for (let r = 0; r < rowsToFill; r++) {
-    const count = rowCols(r);
-    for (let c = 0; c < count; c++) {
-      const patternIdx = (r + stage + (c % 2)) % colors.length;
-      if (stage >= 2 && r === rowsToFill - 1 && (c + stage) % 4 === 0) continue;
-      grid[r][c] = { color: colors[patternIdx] };
+  for (let r = 0; r < pattern.length && r < MAX_ROWS; r++) {
+    const rowStr = pattern[r];
+    const maxC = rowCols(r);
+    for (let c = 0; c < maxC && c < rowStr.length; c++) {
+      const ch = rowStr[c];
+      if (ch === '.' || ch === ' ') continue;
+      const idx = (parseInt(ch, 10) + stage - 1) % colors.length;
+      grid[r][c] = { color: colors[idx] };
     }
   }
   return grid;
@@ -344,16 +395,20 @@ function drawBubble(
   ctx.save();
   ctx.globalAlpha = alpha;
 
-  // 1. Pre-rendered glossy 3D glass sphere for standard bubbles and Derpy Freeze
-  if (bubble.special === 'freeze') {
-    const derpyOrb = sprites.orb_derpy;
-    if (derpyOrb && derpyOrb.complete && derpyOrb.naturalWidth > 0) {
+  // 1. Pre-rendered glossy 3D glass sphere for specials (freeze, bomb, wild)
+  if (bubble.special === 'freeze' || bubble.special === 'bomb' || bubble.special === 'wild') {
+    const key = (
+      bubble.special === 'freeze' ? 'orb_derpy' : `orb_${bubble.special}`
+    ) as AssetKey;
+    const specialOrb = sprites[key];
+    if (specialOrb && specialOrb.complete && specialOrb.naturalWidth > 0) {
       const size = radius * 2.08;
-      ctx.drawImage(derpyOrb, x - size / 2, y - size / 2, size, size);
+      ctx.drawImage(specialOrb, x - size / 2, y - size / 2, size, size);
       ctx.restore();
       return;
     }
-  } else if (!bubble.special) {
+  } else {
+    // 2. Pre-rendered glossy 3D glass sphere for standard bubbles
     const orbKey = `orb_${bubble.color}` as AssetKey;
     const orbImg = sprites[orbKey];
     if (orbImg && orbImg.complete && orbImg.naturalWidth > 0) {
@@ -364,7 +419,7 @@ function drawBubble(
     }
   }
 
-  // 2. Fallback / Wild & Bomb special spheres
+  // 3. Fallback radial-gradient sphere
   const sphereGrad = ctx.createRadialGradient(
     x - radius * 0.32,
     y - radius * 0.34,
@@ -656,6 +711,7 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
     completedRef.current = false;
     syncHud();
     setPhase('playing');
+    spikeBubblePopMusic.setTrack(1);
     spikeBubblePopMusic.setDanger(false);
     spikeBubblePopMusic.startLoop();
   }, [syncHud]);
@@ -675,6 +731,7 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
     addFloat(CANVAS_W / 2, CANVAS_H / 2, 'CONTINUE! AIM GUIDE ON', '#fde047');
     syncHud();
     setPhase('playing');
+    spikeBubblePopMusic.setTrack(stageRef.current);
     spikeBubblePopMusic.setDanger(false);
     spikeBubblePopMusic.startLoop();
   }, [syncHud]);
@@ -841,6 +898,7 @@ export const SpikeBubblePopGame: React.FC<MiniGameProps> = ({
       gridRef.current = newGrid;
       currentRef.current = { color: pickRandomColor(stageRef.current, newGrid) };
       nextRef.current = { color: pickRandomColor(stageRef.current, newGrid) };
+      spikeBubblePopMusic.setTrack(stageRef.current);
       spikeBubblePopMusic.setDanger(false);
       spikeBubblePopMusic.playStageFanfare();
       const theme = STAGE_THEMES[(stageRef.current - 1) % STAGE_THEMES.length];
