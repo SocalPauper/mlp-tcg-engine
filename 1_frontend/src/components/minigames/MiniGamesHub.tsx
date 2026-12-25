@@ -16,6 +16,7 @@ import cabinetSilhouetteImg from './assets/cabinet-silhouette.webp';
 import cabinetQuizImg from './assets/cabinet-quiz.webp';
 import cabinetCloudsdaleImg from './assets/cabinet-cloudsdale.webp';
 import cabinetAppleHarvestImg from './assets/cabinet-sweet-apple-catch.webp';
+import spikeBubbleCabinet from './assets/cabinet-spike-bubble.webp';
 
 interface MiniGameDef {
   id: MiniGameId;
@@ -69,7 +70,7 @@ const MINI_GAMES: MiniGameDef[] = [
     rewardLabel: 'Up to 20 pts',
     difficulty: 'Medium',
     genre: 'Puzzle',
-    cover: cabinetMemoryImg,
+    cover: spikeBubbleCabinet,
     accent: '#4ade80',
     cabinetClass: 'mg-cab-emerald',
   },
