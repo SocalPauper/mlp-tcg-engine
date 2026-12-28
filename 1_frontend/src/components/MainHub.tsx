@@ -26,13 +26,6 @@ interface LobbyRoom {
   playerCount: number;
 }
 
-interface HubChatEntry {
-  id?: string | number;
-  user: string;
-  text: string;
-  isCensored?: boolean;
-}
-
 export interface SiteUpdateEntry {
   id?: string | number;
   title: string;
@@ -57,6 +50,9 @@ interface MainHubProps {
   ) => void;
   onNavigateTab?: (tab: string) => void;
 }
+
+type LobbyFilter = 'ALL' | 'CASUAL' | 'RANKED' | 'OPEN';
+type PlaySubAction = 'QUEUE' | 'HOST' | 'JOIN_CODE';
 
 const CARD_BACK_FALLBACK =
   'https://pub-7c3c4a1adbf240ddbb5c65941361f846.r2.dev/cards/CardBack.webp';
@@ -109,39 +105,26 @@ const DEFAULT_STARTER_DECKS: SelectableDeck[] = [
 const DEFAULT_SITE_UPDATES: SiteUpdateEntry[] = [
   {
     id: 'default-1',
-    title: 'Mobile Navigation & Hub Layout Overhaul',
+    title: 'Streamlined Main Hub & Live Lobby Browser',
     date: 'Dec 2026 • UI Update',
     snippet:
-      'Added a collapsible mobile drawer menu, improved phone spacing across the Main Hub, and added a direct Discord community invite button in the top bar.',
+      'Removed lobby chat to give players a clean Casual/Ranked flow, dedicated Host Private Lobby modal, and a full-width Live Match Lobby browser.',
   },
   {
     id: 'default-2',
     title: 'Mane 6 Color Schemes & Contrast Modes',
     date: 'Dec 2026 • Accessibility',
     snippet:
-      'Customize your interface with 7 character color schemes (Royal, Twilight, Rainbow, Applejack, Rarity, Fluttershy, Pinkie) plus Standard, Uniform, Light, and Dark modes.',
+      'Customize your interface with 7 character color schemes (Royal, Twilight, Rainbow, Applejack, Rarity, Fluttershy, Pinkie) plus Light and Dark modes.',
   },
   {
     id: 'default-3',
-    title: 'Official Equestria Clash Discord Server Live',
-    date: 'Dec 2026 • Community',
-    snippet:
-      'Join our new Discord hub via the top navigation bar to find casual or ranked matches, share deck lists, and submit live feedback.',
-  },
-  {
-    id: 'default-4',
     title: 'Season 1 Ranked Ladder & Placement Seeding',
     date: 'Alpha Season 1',
     snippet:
       'Queue in Ranked Mode to complete your 5 placement matches, earn Pony Points for booster packs, and climb the Equestrian standings.',
   },
 ];
-
-const WELCOME_CHAT_MSG: HubChatEntry = {
-  id: 'welcome-celestia',
-  user: 'Princess Celestia',
-  text: 'Welcome, verified duelists of Equestria! Share your deck tech and good sportsmanship here. ✨',
-};
 
 const MAX_DECKBOX_SLOTS = 3;
 
@@ -215,8 +198,6 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
   const { user, updateUserPoints, refreshUserSession } = useAuth();
   const isGuest = !user;
   const isAdmin = Boolean(user?.isAdmin === true || user?.is_admin === true);
-  const isSafeMode = user?.isSafeMode ?? true;
-  const canChat = Boolean(user && !isSafeMode && (user.isVerified || isAdmin));
   const isAlphaTester = Boolean(user?.isAlphaTester === true || user?.is_alpha_tester === true);
   const canClaimAlphaTester = Boolean(user && user.isVerified && !isAlphaTester);
 
@@ -235,14 +216,19 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
   const [starterDecks, setStarterDecks] = useState<SelectableDeck[]>(DEFAULT_STARTER_DECKS);
   const [availableDecks, setAvailableDecks] = useState<SelectableDeck[]>(DEFAULT_STARTER_DECKS);
   const [liveRooms, setLiveRooms] = useState<LobbyRoom[]>([]);
+  const [lobbyFilter, setLobbyFilter] = useState<LobbyFilter>('ALL');
 
   const [matchMode, setMatchMode] = useState<'Casual' | 'Ranked'>(initialLoadout.matchMode);
   const [matchFormat, setMatchFormat] = useState<'BO1' | 'BO3'>(initialLoadout.matchFormat);
   const [selectedDeck, setSelectedDeck] = useState<string>(initialLoadout.selectedDeck);
   const [deckboxIds, setDeckboxIds] = useState<string[]>(initialLoadout.deckboxIds);
   const [deckboxNotice, setDeckboxNotice] = useState<string | null>(null);
-  const [showDeckPickerModal, setShowDeckPickerModal] = useState(false);
 
+  // Clean sub-menu modal states
+  const [playMenuMode, setPlayMenuMode] = useState<'Casual' | 'Ranked' | null>(null);
+  const [playSubAction, setPlaySubAction] = useState<PlaySubAction>('QUEUE');
+  const [showHostModal, setShowHostModal] = useState(false);
+  const [showDeckPickerModal, setShowDeckPickerModal] = useState(false);
   const [showQuickPlayStarterModal, setShowQuickPlayStarterModal] = useState(false);
   const [quickPlayStarterId, setQuickPlayStarterId] = useState<string>(
     initialLoadout.quickPlayStarterId
@@ -275,10 +261,8 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
   } | null>(null);
   const [joinPasswordInput, setJoinPasswordInput] = useState('');
 
-  const [siteAnnouncement, setSiteAnnouncement] = useState<string>('');
   const [siteUpdates, setSiteUpdates] = useState<SiteUpdateEntry[]>(DEFAULT_SITE_UPDATES);
-  const [dbChatMessages, setDbChatMessages] = useState<HubChatEntry[]>([]);
-  const [inputMsg, setInputMsg] = useState('');
+  const [showUpdatesDrawer, setShowUpdatesDrawer] = useState(false);
 
   const [customBgUrl, setCustomBgUrl] = useState<string>('');
   const [bgOpacity, setBgOpacity] = useState<number>(1);
@@ -313,7 +297,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
       await refreshUserSession();
       setShowAlphaTesterModal(false);
       alert(
-        '🧪 Alpha Tester Mode Activated!\n\nYou have been granted 1,000,000 Pony Points and unlocked every card in the database.'
+        'Alpha Tester Mode Activated!\n\nYou have been granted 1,000,000 Pony Points and unlocked every card in the database.'
       );
     } catch (err: any) {
       alert(err?.message || 'Network error activating Alpha Tester Mode.');
@@ -322,7 +306,6 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
     }
   };
 
-  // Reload per-user loadout whenever the signed-in user changes
   useEffect(() => {
     const saved = readPersistedLoadout(user?.id);
     hydratedKeyRef.current = storageKey;
@@ -333,7 +316,6 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
     setQuickPlayStarterId(saved.quickPlayStarterId);
   }, [storageKey, user?.id]);
 
-  // Persist loadout changes for the current user
   useEffect(() => {
     if (hydratedKeyRef.current !== storageKey) return;
     const normalizedBox = Array.from(new Set([selectedDeck, ...deckboxIds])).slice(
@@ -374,7 +356,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
     fetch(`${getApiBaseUrl()}/api/admin/visit`, { method: 'POST' }).catch(() => {});
   }, []);
 
-  const loadSettingsAndAnnouncement = useCallback(async (forceRefresh = false) => {
+  const loadSettings = useCallback(async (forceRefresh = false) => {
     const apiBase = getApiBaseUrl();
     try {
       const data = await fetchWithSWR<any>(
@@ -390,7 +372,6 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
         if (data.settings.bg_hub_opacity !== undefined) {
           setBgOpacity(parseFloat(data.settings.bg_hub_opacity));
         }
-        setSiteAnnouncement(String(data.settings.site_announcement || '').trim());
         setSiteUpdates(parseSiteUpdatesSetting(data.settings.site_updates));
       }
     } catch (err) {
@@ -399,64 +380,12 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
   }, []);
 
   useEffect(() => {
-    loadSettingsAndAnnouncement();
+    loadSettings();
     const timer = setInterval(() => {
-      if (!document.hidden) {
-        void loadSettingsAndAnnouncement(true);
-      }
+      if (!document.hidden) void loadSettings(true);
     }, 30_000);
     return () => clearInterval(timer);
-  }, [loadSettingsAndAnnouncement]);
-
-  const loadHubChat = useCallback(async () => {
-    if (!canChat) return;
-    const apiBase = getApiBaseUrl();
-    const token = localStorage.getItem('token');
-    const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
-
-    try {
-      let res = await fetch(`${apiBase}/api/admin/chat/feed?channel=HUB`, { headers });
-      if (!res.ok) {
-        res = await fetch(`${apiBase}/api/admin/chat-messages?channel=HUB`, { headers });
-      }
-      if (!res.ok) return;
-      const data = await res.json();
-      if (data?.success && Array.isArray(data.messages)) {
-        const mapped: HubChatEntry[] = [...data.messages].reverse().map((m: any) => ({
-          id: m.id,
-          user: m.authorName || 'Duelist',
-          text: m.content,
-          isCensored: Boolean(m.isCensored),
-        }));
-        setDbChatMessages(mapped);
-      }
-    } catch {
-      // Preserve current messages on transient network errors
-    }
-  }, [canChat]);
-
-  useEffect(() => {
-    if (!canChat) return;
-    loadHubChat();
-    const poll = setInterval(() => {
-      if (!document.hidden) {
-        void loadHubChat();
-      }
-    }, 10_000);
-    return () => clearInterval(poll);
-  }, [canChat, loadHubChat]);
-
-  const chatMessages: HubChatEntry[] = React.useMemo(() => {
-    const list: HubChatEntry[] = [WELCOME_CHAT_MSG];
-    if (siteAnnouncement) {
-      list.push({
-        id: 'royal-decree',
-        user: 'Royal Decree',
-        text: siteAnnouncement,
-      });
-    }
-    return [...list, ...dbChatMessages];
-  }, [siteAnnouncement, dbChatMessages]);
+  }, [loadSettings]);
 
   const activeDeckboxIds = React.useMemo(() => {
     const base = deckboxIds.includes(selectedDeck)
@@ -657,6 +586,8 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
         } else if (data.type === 'STATE_UPDATE' && data.state) {
           handoffToMatchRef.current = true;
           setIsSearchingQueue(false);
+          setPlayMenuMode(null);
+          setShowHostModal(false);
           setShowQuickPlayStarterModal(false);
           onMatchJoined(socket, data.state, data.seat, data.lobby);
         } else if (data.type === 'ERROR') {
@@ -694,9 +625,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
       current.send(JSON.stringify({ type: 'GET_ROOMS' }));
       return;
     }
-    if (current && current.readyState === WebSocket.CONNECTING) {
-      return;
-    }
+    if (current && current.readyState === WebSocket.CONNECTING) return;
     connectHubSocket();
   };
 
@@ -719,6 +648,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
       return;
     }
     const token = localStorage.getItem('token') || undefined;
+    setPlayMenuMode(null);
     setActiveQueueCriteria({ mode: modeToUse, matchFormat: formatToUse });
     setQueueElapsedSec(0);
     setIsSearchingQueue(true);
@@ -773,6 +703,8 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
     }
     const token = localStorage.getItem('token') || undefined;
     const trimmedPass = privatePassword.trim();
+    setShowHostModal(false);
+    setPlayMenuMode(null);
     wsRef.current.send(
       JSON.stringify({
         type: 'CREATE_ROOM',
@@ -841,6 +773,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
       return;
     }
     const token = localStorage.getItem('token') || undefined;
+    setPlayMenuMode(null);
     if (action === 'JOIN') {
       wsRef.current.send(
         JSON.stringify({
@@ -922,58 +855,27 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
     tempSocket.onopen = () => {
       sendAdminDestroyPayload(tempSocket, code);
       setTimeout(() => {
-        if (tempSocket.readyState === WebSocket.OPEN) {
-          tempSocket.close();
-        }
+        if (tempSocket.readyState === WebSocket.OPEN) tempSocket.close();
       }, 1500);
     };
   };
 
-  const handleSendChat = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = inputMsg.trim();
-    if (!canChat || !trimmed) return;
+  const getDeckById = (id: string) => availableDecks.find((d) => d.id === id);
 
-    const apiBase = getApiBaseUrl();
-    const senderName = user?.displayName || user?.username || 'You';
-    setInputMsg('');
-
-    try {
-      const token = localStorage.getItem('token');
-      const res = await fetch(`${apiBase}/api/admin/chat-messages`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
-          channel: 'HUB',
-          authorId: user?.id ? String(user.id) : undefined,
-          authorName: senderName,
-          content: trimmed,
-        }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setDbChatMessages((prev) => [
-          ...prev,
-          {
-            id: data.message?.id || Date.now(),
-            user: senderName,
-            text: trimmed,
-            isCensored: false,
-          },
-        ]);
-        return;
-      }
-    } catch {
-      // Fallback to local state append if endpoint isn't wired
-    }
-
-    setDbChatMessages((prev) => [...prev, { id: Date.now(), user: senderName, text: trimmed }]);
+  const openPlayMenu = (mode: 'Casual' | 'Ranked') => {
+    setMatchMode(mode);
+    setPlaySubAction('QUEUE');
+    setPlayMenuMode(mode);
   };
 
-  const getDeckById = (id: string) => availableDecks.find((d) => d.id === id);
+  const filteredRooms = liveRooms.filter((room) => {
+    if (lobbyFilter === 'CASUAL') return room.mode === 'Casual';
+    if (lobbyFilter === 'RANKED') return room.mode === 'Ranked';
+    if (lobbyFilter === 'OPEN') return room.status === 'Waiting' && room.playerCount < 2;
+    return true;
+  });
+
+  const leadDeck = getDeckById(selectedDeck);
 
   return (
     <div
@@ -996,195 +898,383 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
         />
       )}
 
-      <div className="hub-wireframe-layout">
-        <div className="hub-left-stack">
-          {/* Temporary Alpha Tester Mode Grant Banner for Signed-Up & Verified Users */}
-          {(canClaimAlphaTester || isAlphaTester) && (
-            <div
-              className="cloud-panel"
-              style={{
-                background:
-                  'linear-gradient(135deg, rgba(16, 185, 129, 0.22) 0%, rgba(245, 158, 11, 0.24) 100%)',
-                borderColor: '#fde047',
-                padding: '18px 24px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                flexWrap: 'wrap',
-                gap: '14px',
+      <div className="hub-clean-shell">
+        {/* Temporary Alpha Tester Mode Grant Banner */}
+        {(canClaimAlphaTester || isAlphaTester) && (
+          <div className="hub-alpha-banner">
+            <div>
+              <strong>
+                {isAlphaTester
+                  ? '🧪 Alpha Tester Mode Active'
+                  : '🧪 Alpha Playtester Grant Available!'}
+              </strong>
+              <span>
+                {isAlphaTester
+                  ? '1,000,000 Pony Points and full catalog access enabled.'
+                  : 'Claim 1,000,000 Pony Points and unlock every card to test decks & interactions.'}
+              </span>
+            </div>
+            {canClaimAlphaTester && (
+              <button
+                type="button"
+                className="mlp-cloud-btn small-pill"
+                onClick={() => setShowAlphaTesterModal(true)}
+              >
+                Activate Alpha Mode
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* HERO: Simple, Inviting Play Entry */}
+        <header className="hub-hero-header">
+          <h1 className="hub-hero-title">Equestria Clash</h1>
+          <p className="hub-hero-subtitle">
+            Pick a mode to jump into a duel, or browse live tables below.
+          </p>
+
+          <div className="hub-primary-cta-grid">
+            <button
+              type="button"
+              className="hub-mode-card casual"
+              onClick={() => openPlayMenu('Casual')}
+            >
+              <span className="hub-mode-icon">🎮</span>
+              <div className="hub-mode-copy">
+                <strong>Casual Match</strong>
+                <span>Quick queue, private room, or custom Bo1 / Bo3</span>
+              </div>
+              <span className="hub-mode-arrow">→</span>
+            </button>
+
+            <button
+              type="button"
+              className="hub-mode-card ranked"
+              onClick={() => openPlayMenu('Ranked')}
+            >
+              <span className="hub-mode-icon">🏆</span>
+              <div className="hub-mode-copy">
+                <strong>Ranked Match</strong>
+                <span>5 placement games &amp; Season 1 ladder MMR</span>
+              </div>
+              <span className="hub-mode-arrow">→</span>
+            </button>
+          </div>
+
+          {/* Secondary Action Bar: Loadout + Quick Links */}
+          <div className="hub-secondary-strip">
+            <button
+              type="button"
+              className="hub-quick-pill deck-pill"
+              onClick={() => {
+                setDeckboxNotice(null);
+                setShowDeckPickerModal(true);
               }}
             >
-              <div>
-                <h3 style={{ margin: '0 0 4px', fontSize: '16.5px', color: '#fde047' }}>
-                  {isAlphaTester
-                    ? '🧪 Alpha Tester Mode Active'
-                    : '🧪 Alpha Playtester Grant Available!'}
-                </h3>
-                <p style={{ margin: 0, fontSize: '13px', color: '#f3e8ff' }}>
-                  {isAlphaTester
-                    ? 'Your account is flagged as an Alpha Tester with 1,000,000 Pony Points and full catalog access.'
-                    : 'Verified Alpha testers can claim 1,000,000 Pony Points and unlock every card in the database to test all decks & interactions.'}
-                </p>
-              </div>
-              {canClaimAlphaTester && (
-                <button
-                  type="button"
-                  className="mlp-cloud-btn"
-                  style={{ width: 'auto', padding: '11px 22px', fontSize: '14px' }}
-                  onClick={() => setShowAlphaTesterModal(true)}
-                >
-                  🧪 Activate Alpha Tester Mode
-                </button>
-              )}
-            </div>
-          )}
-
-          <div className="cloud-panel">
-            <h3>☁️ Matchmaking Control Center</h3>
-
-            <div className="matchmaking-grid">
-              <div className="match-subbox">
-                <span
-                  style={{
-                    fontSize: '12.5px',
-                    fontWeight: 900,
-                    color: '#ff9ebb',
-                    marginBottom: '10px',
-                    textTransform: 'uppercase',
-                  }}
-                >
-                  Match Mode &amp; Series Format
-                </span>
-                <div className="mode-radio-group">
-                  <label className={`mode-radio-label ${matchMode === 'Casual' ? 'active' : ''}`}>
-                    <input
-                      type="radio"
-                      name="matchMode"
-                      checked={matchMode === 'Casual'}
-                      onChange={() => setMatchMode('Casual')}
-                    />
-                    Casual
-                  </label>
-                  <label className={`mode-radio-label ${matchMode === 'Ranked' ? 'active' : ''}`}>
-                    <input
-                      type="radio"
-                      name="matchMode"
-                      checked={matchMode === 'Ranked'}
-                      onChange={() => setMatchMode('Ranked')}
-                    />
-                    Ranked (5 Placement Seeding)
-                  </label>
-                  <label className={`mode-radio-label ${matchFormat === 'BO1' ? 'active' : ''}`}>
-                    <input
-                      type="radio"
-                      name="matchFormat"
-                      checked={matchFormat === 'BO1'}
-                      onChange={() => setMatchFormat('BO1')}
-                    />
-                    ⚡ Best of 1 (BO1)
-                  </label>
-                  <label className={`mode-radio-label ${matchFormat === 'BO3' ? 'active' : ''}`}>
-                    <input
-                      type="radio"
-                      name="matchFormat"
-                      checked={matchFormat === 'BO3'}
-                      onChange={() => setMatchFormat('BO3')}
-                    />
-                    🏆 Best of 3 (BO3 • Up to 3 Decks)
-                  </label>
-                </div>
-              </div>
-
-              <div className="match-subbox">
-                <span
-                  style={{
-                    fontSize: '12.5px',
-                    fontWeight: 900,
-                    color: '#ff9ebb',
-                    marginBottom: '10px',
-                    textTransform: 'uppercase',
-                  }}
-                >
-                  Deckbox Loadout ({activeDeckboxIds.length}/{MAX_DECKBOX_SLOTS} Saved)
-                </span>
-                <div className="deck-select-inner">
-                  <div className="deckbox-summary-chips">
-                    {activeDeckboxIds.map((id, idx) => {
-                      const d = getDeckById(id);
-                      const isLead = idx === 0;
-                      return (
-                        <div
-                          key={id}
-                          className={`deckbox-summary-chip ${isLead ? 'lead' : ''}`}
-                        >
-                          <span>
-                            {isLead ? '★ ' : `${idx + 1}. `}
-                            {d ? d.name : id}
-                          </span>
-                          <span style={{ fontSize: '11px', color: '#ffd700', fontWeight: 800 }}>
-                            {d?.element || ''}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                  <button
-                    type="button"
-                    className="mlp-cloud-btn secondary"
-                    onClick={() => {
-                      setDeckboxNotice(null);
-                      setShowDeckPickerModal(true);
-                    }}
-                  >
-                    🃏 Manage Loadout ({activeDeckboxIds.length}/{MAX_DECKBOX_SLOTS})
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              className="mlp-cloud-btn"
-              onClick={() => queueWithDeck(selectedDeck, matchMode, matchFormat, activeDeckboxIds)}
-            >
-              ✨ START {matchMode.toUpperCase()} ({matchFormat}) MATCH ✨
+              🃏 Loadout: <strong>{leadDeck?.name || 'Starter Deck'}</strong> ({activeDeckboxIds.length}/{MAX_DECKBOX_SLOTS})
             </button>
-          </div>
 
-          <div className="cloud-panel quick-play-module">
-            <h3 style={{ marginBottom: '6px', color: '#fffdf7' }}>
-              ⚡ Quick Play (Single Starter Duel)
-            </h3>
-            <p style={{ fontSize: '13.5px', color: '#fce7f3', marginBottom: '16px', maxWidth: '520px' }}>
-              Pick any 1 starter deck and jump straight into a fast Best-of-1 casual duel—no 3-deck box needed!
-            </p>
             <button
               type="button"
-              className="mlp-cloud-btn"
-              style={{ maxWidth: '300px', padding: '12px 26px', fontSize: '15px' }}
+              className="hub-quick-pill"
               onClick={() => setShowQuickPlayStarterModal(true)}
             >
-              🚀 Quick Play (Pick a Starter)
+              ⚡ Quick Starter Duel
+            </button>
+
+            {onNavigateTab && (
+              <>
+                <button
+                  type="button"
+                  className="hub-quick-pill"
+                  onClick={() => onNavigateTab('stable')}
+                >
+                  The Stable
+                </button>
+                <button
+                  type="button"
+                  className="hub-quick-pill"
+                  onClick={() => onNavigateTab('binder')}
+                >
+                  Binder
+                </button>
+                <button
+                  type="button"
+                  className="hub-quick-pill"
+                  onClick={() => onNavigateTab('shop')}
+                >
+                  Card Shop
+                </button>
+                <button
+                  type="button"
+                  className="hub-quick-pill"
+                  onClick={() => onNavigateTab('standings')}
+                >
+                  Standings
+                </button>
+              </>
+            )}
+
+            <button
+              type="button"
+              className="hub-quick-pill"
+              onClick={() => setShowUpdatesDrawer(true)}
+            >
+              ✨ Patch Notes
             </button>
           </div>
+        </header>
 
-          <div className="lobby-dual-grid">
-            <div className="cloud-panel">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                <h3 style={{ margin: 0 }}>🎮 Live Matches &amp; Lobbies</h3>
+        {/* FULL-WIDTH LIVE MATCH LOBBY */}
+        <section className="cloud-panel hub-lobby-panel">
+          <div className="hub-lobby-topbar">
+            <div>
+              <h3 style={{ margin: 0 }}>🎮 Live Match Lobby</h3>
+              <p className="hub-lobby-sub">
+                {filteredRooms.length} room{filteredRooms.length === 1 ? '' : 's'} shown • Join an open seat or spectate live games
+              </p>
+            </div>
+
+            <div className="hub-lobby-actions">
+              <button
+                type="button"
+                className="mlp-cloud-btn small-pill"
+                onClick={() => setShowHostModal(true)}
+              >
+                + Host Custom Lobby
+              </button>
+              <button
+                type="button"
+                className="mlp-cloud-btn secondary small-pill"
+                onClick={handleRefreshRooms}
+              >
+                🔄 Refresh
+              </button>
+            </div>
+          </div>
+
+          <div className="hub-lobby-controls">
+            <div className="hub-filter-pills">
+              {(['ALL', 'CASUAL', 'RANKED', 'OPEN'] as LobbyFilter[]).map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  className={`hub-filter-pill ${lobbyFilter === f ? 'active' : ''}`}
+                  onClick={() => setLobbyFilter(f)}
+                >
+                  {f === 'ALL'
+                    ? 'All'
+                    : f === 'CASUAL'
+                    ? 'Casual'
+                    : f === 'RANKED'
+                    ? 'Ranked'
+                    : 'Open Only'}
+                </button>
+              ))}
+            </div>
+
+            <form onSubmit={handleJoinByCode} className="hub-code-form">
+              <input
+                type="text"
+                className="hub-input"
+                placeholder="Room Code (e.g. AB12CD)"
+                value={joinCodeInput}
+                onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
+                maxLength={8}
+              />
+              <button type="submit" className="mlp-cloud-btn secondary small-pill">
+                Join Code
+              </button>
+              {isAdmin && joinCodeInput.trim().length > 0 && (
+                <button
+                  type="button"
+                  className="mlp-cloud-btn small-pill danger-pill"
+                  onClick={() => handleAdminDestroyRoom(joinCodeInput)}
+                  title="Admin: Force-close room by code"
+                >
+                  Destroy
+                </button>
+              )}
+            </form>
+          </div>
+
+          {filteredRooms.length === 0 ? (
+            <div className="hub-empty-rooms">
+              <div style={{ fontSize: '30px', marginBottom: '6px' }}>🌙</div>
+              <strong>No matching lobbies right now</strong>
+              <p>Host a custom table or click Casual / Ranked above to start matchmaking.</p>
+              <button
+                type="button"
+                className="mlp-cloud-btn small-pill"
+                onClick={() => setShowHostModal(true)}
+              >
+                + Host Custom Lobby
+              </button>
+            </div>
+          ) : (
+            <div className="hub-rooms-grid">
+              {filteredRooms.map((room) => (
+                <div key={room.code} className="hub-room-card">
+                  <div className="hub-room-card-top">
+                    <span className="hub-room-code">
+                      {room.hasPassword ? '🔒 ' : '🌐 '}
+                      {room.code}
+                    </span>
+                    <span className={`hub-room-mode-tag ${room.mode.toLowerCase()}`}>
+                      {room.mode} • {room.matchFormat || 'BO1'}
+                    </span>
+                  </div>
+
+                  <div className="hub-room-name">{room.name}</div>
+                  <div className="hub-room-details">
+                    Host: <strong>{room.host}</strong> • {room.playerCount}/2 Seated • {room.status}
+                  </div>
+
+                  <div className="hub-room-card-actions">
+                    {room.status === 'Waiting' && room.playerCount < 2 ? (
+                      <button
+                        type="button"
+                        className="mlp-cloud-btn small-pill"
+                        onClick={() => handleRoomButtonClick(room, 'JOIN')}
+                      >
+                        Join Match
+                      </button>
+                    ) : room.allowSpectators ? (
+                      <button
+                        type="button"
+                        className="mlp-cloud-btn secondary small-pill"
+                        onClick={() => handleRoomButtonClick(room, 'SPECTATE')}
+                      >
+                        Spectate
+                      </button>
+                    ) : (
+                      <span className="hub-private-badge">Private View</span>
+                    )}
+
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        className="mlp-cloud-btn small-pill danger-pill"
+                        onClick={() => handleAdminDestroyRoom(room.code, room.name)}
+                        title="Admin: Force-destroy this room"
+                      >
+                        Destroy
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* PLAY SUB-MENU MODAL (Casual / Ranked → Mode & Series Format) */}
+      {playMenuMode && (
+        <div className="hub-modal-backdrop" onClick={() => setPlayMenuMode(null)}>
+          <div
+            className="hub-picker-modal"
+            style={{ maxWidth: '580px' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="hub-modal-head">
+              <div>
+                <span className="hub-modal-kicker">
+                  {playMenuMode === 'Ranked' ? 'Season 1 Ladder' : 'Friendly Play'}
+                </span>
+                <h3 style={{ margin: 0, color: '#ffd700' }}>
+                  {playMenuMode === 'Ranked' ? '🏆 Ranked Match' : '🎮 Casual Match'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                className="hub-close-x"
+                onClick={() => setPlayMenuMode(null)}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="hub-submenu-section">
+              <label className="hub-submenu-label">1. Choose How to Play</label>
+              <div className="hub-segmented-row">
+                <button
+                  type="button"
+                  className={`hub-seg-btn ${playSubAction === 'QUEUE' ? 'active' : ''}`}
+                  onClick={() => setPlaySubAction('QUEUE')}
+                >
+                  Quick Queue
+                </button>
+                <button
+                  type="button"
+                  className={`hub-seg-btn ${playSubAction === 'HOST' ? 'active' : ''}`}
+                  onClick={() => setPlaySubAction('HOST')}
+                >
+                  Host Lobby
+                </button>
+                <button
+                  type="button"
+                  className={`hub-seg-btn ${playSubAction === 'JOIN_CODE' ? 'active' : ''}`}
+                  onClick={() => setPlaySubAction('JOIN_CODE')}
+                >
+                  Join with Code
+                </button>
+              </div>
+            </div>
+
+            <div className="hub-submenu-section">
+              <label className="hub-submenu-label">2. Series Format</label>
+              <div className="hub-segmented-row">
+                <button
+                  type="button"
+                  className={`hub-seg-btn ${matchFormat === 'BO1' ? 'active' : ''}`}
+                  onClick={() => setMatchFormat('BO1')}
+                >
+                  ⚡ Best of 1 (BO1)
+                </button>
+                <button
+                  type="button"
+                  className={`hub-seg-btn ${matchFormat === 'BO3' ? 'active' : ''}`}
+                  onClick={() => setMatchFormat('BO3')}
+                >
+                  🏆 Best of 3 (BO3 • 3 Decks)
+                </button>
+              </div>
+            </div>
+
+            <div className="hub-submenu-section">
+              <label className="hub-submenu-label">
+                3. Active Loadout ({activeDeckboxIds.length}/{MAX_DECKBOX_SLOTS})
+              </label>
+              <div className="hub-loadout-inline">
+                <div className="deckbox-summary-chips" style={{ flex: 1 }}>
+                  {activeDeckboxIds.map((id, idx) => {
+                    const d = getDeckById(id);
+                    return (
+                      <div key={id} className={`deckbox-summary-chip ${idx === 0 ? 'lead' : ''}`}>
+                        <span>
+                          {idx === 0 ? '★ ' : `${idx + 1}. `}
+                          {d ? d.name : id}
+                        </span>
+                        <span style={{ color: '#ffd700', fontSize: '11px' }}>
+                          {d?.element || ''}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
                 <button
                   type="button"
                   className="mlp-cloud-btn secondary small-pill"
-                  onClick={handleRefreshRooms}
+                  onClick={() => setShowDeckPickerModal(true)}
                 >
-                  🔄 Refresh
+                  Edit Decks
                 </button>
               </div>
+            </div>
 
-              <form
-                onSubmit={handleJoinByCode}
-                style={{ display: 'flex', gap: '8px', marginBottom: '12px' }}
-              >
+            {playSubAction === 'JOIN_CODE' ? (
+              <form onSubmit={handleJoinByCode} className="hub-submenu-join-form">
                 <input
                   type="text"
                   className="hub-input"
@@ -1192,234 +1282,160 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
                   value={joinCodeInput}
                   onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
                   maxLength={8}
-                  style={{ padding: '8px 12px', fontSize: '12.5px' }}
+                  autoFocus
                 />
-                <button
-                  type="submit"
-                  className="mlp-cloud-btn secondary small-pill"
-                  style={{ whiteSpace: 'nowrap' }}
-                >
-                  Join Code
+                <button type="submit" className="mlp-cloud-btn">
+                  Join Room
                 </button>
-                {isAdmin && joinCodeInput.trim().length > 0 && (
-                  <button
-                    type="button"
-                    className="mlp-cloud-btn small-pill"
-                    style={{
-                      background: 'linear-gradient(135deg, #dc2626, #991b1b)',
-                      borderColor: '#fca5a5',
-                      whiteSpace: 'nowrap',
-                    }}
-                    onClick={() => handleAdminDestroyRoom(joinCodeInput)}
-                    title="Admin: Force-close room by code"
-                  >
-                    💥 Destroy
-                  </button>
-                )}
               </form>
+            ) : playSubAction === 'HOST' ? (
+              <button
+                type="button"
+                className="mlp-cloud-btn"
+                onClick={() => {
+                  setPlayMenuMode(null);
+                  setShowHostModal(true);
+                }}
+              >
+                Continue to Host Settings →
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="mlp-cloud-btn"
+                onClick={() => queueWithDeck(selectedDeck, playMenuMode, matchFormat, activeDeckboxIds)}
+              >
+                Start {playMenuMode} ({matchFormat}) Queue
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
-              {liveRooms.length === 0 ? (
-                <div
-                  style={{
-                    padding: '28px 16px',
-                    textAlign: 'center',
-                    color: '#e9d5ff',
-                    background: 'rgba(18, 5, 29, 0.5)',
-                    borderRadius: '20px',
-                    border: '1.5px dashed rgba(255, 158, 187, 0.4)',
-                    fontSize: '13.5px',
-                  }}
-                >
-                  No open or active public lobbies right now. Host a room or start Quick Play!
-                </div>
-              ) : (
-                <div className="live-rooms-list">
-                  {liveRooms.map((room) => (
-                    <div key={room.code} className="live-room-row">
-                      <div className="live-room-meta">
-                        <span className="live-room-title">
-                          {room.hasPassword ? '🔒 ' : '🌐 '}
-                          {room.name}{' '}
-                          <span style={{ fontSize: '11px', color: '#fde047' }}>
-                            [{room.code}]
-                          </span>
-                        </span>
-                        <span className="live-room-sub">
-                          Host: {room.host} • {room.mode} • <strong>{room.matchFormat || 'BO1'}</strong> • {room.playerCount}/2 Players • {room.status}
-                        </span>
-                      </div>
-
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                        {room.status === 'Waiting' && room.playerCount < 2 ? (
-                          <button
-                            type="button"
-                            className="mlp-cloud-btn small-pill"
-                            onClick={() => handleRoomButtonClick(room, 'JOIN')}
-                          >
-                            ⚔️ Join
-                          </button>
-                        ) : room.allowSpectators ? (
-                          <button
-                            type="button"
-                            className="mlp-cloud-btn secondary small-pill"
-                            onClick={() => handleRoomButtonClick(room, 'SPECTATE')}
-                          >
-                            👁️ Spectate
-                          </button>
-                        ) : (
-                          <span style={{ fontSize: '11.5px', color: '#f472b6', fontWeight: 800 }}>
-                            🚫 Private View
-                          </span>
-                        )}
-
-                        {isAdmin && (
-                          <button
-                            type="button"
-                            className="mlp-cloud-btn small-pill"
-                            style={{
-                              background: 'linear-gradient(135deg, #dc2626, #991b1b)',
-                              borderColor: '#fca5a5',
-                              padding: '7px 12px',
-                            }}
-                            onClick={() => handleAdminDestroyRoom(room.code, room.name)}
-                            title="Admin: Force-destroy this room"
-                          >
-                            💥 Destroy
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
+      {/* CLEAN HOST CUSTOM / PRIVATE LOBBY MODAL */}
+      {showHostModal && (
+        <div className="hub-modal-backdrop" onClick={() => setShowHostModal(false)}>
+          <div
+            className="hub-picker-modal"
+            style={{ maxWidth: '500px' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="hub-modal-head">
+              <div>
+                <span className="hub-modal-kicker">Custom Table</span>
+                <h3 style={{ margin: 0, color: '#ffd700' }}>🔐 Host Custom / Private Lobby</h3>
+              </div>
+              <button
+                type="button"
+                className="hub-close-x"
+                onClick={() => setShowHostModal(false)}
+              >
+                ✕
+              </button>
             </div>
 
-            <div className="cloud-panel">
-              <h3>🔐 Host Custom / Private Lobby</h3>
-              <form className="private-match-form" onSubmit={handleCreatePrivateMatch}>
+            <form className="private-match-form" onSubmit={handleCreatePrivateMatch}>
+              <div>
+                <label className="hub-submenu-label">Lobby Title</label>
                 <input
                   type="text"
                   className="hub-input"
-                  placeholder="Lobby Title (e.g., Friendship Duel)"
+                  placeholder={`${activeDisplayName}'s Lobby`}
                   value={privateRoomName}
                   onChange={(e) => setPrivateRoomName(e.target.value)}
                 />
+              </div>
+
+              <div className="hub-segmented-row">
+                <button
+                  type="button"
+                  className={`hub-seg-btn ${matchMode === 'Casual' ? 'active' : ''}`}
+                  onClick={() => setMatchMode('Casual')}
+                >
+                  Casual
+                </button>
+                <button
+                  type="button"
+                  className={`hub-seg-btn ${matchMode === 'Ranked' ? 'active' : ''}`}
+                  onClick={() => setMatchMode('Ranked')}
+                >
+                  Ranked
+                </button>
+              </div>
+
+              <div className="hub-segmented-row">
+                <button
+                  type="button"
+                  className={`hub-seg-btn ${matchFormat === 'BO1' ? 'active' : ''}`}
+                  onClick={() => setMatchFormat('BO1')}
+                >
+                  ⚡ Best of 1
+                </button>
+                <button
+                  type="button"
+                  className={`hub-seg-btn ${matchFormat === 'BO3' ? 'active' : ''}`}
+                  onClick={() => setMatchFormat('BO3')}
+                >
+                  🏆 Best of 3
+                </button>
+              </div>
+
+              <div>
+                <label className="hub-submenu-label">Password (Optional — blank = Public)</label>
                 <input
                   type="password"
                   className="hub-input"
-                  placeholder="Password (leave blank for public lobby)"
+                  placeholder="Leave blank to list publicly"
                   value={privatePassword}
                   onChange={(e) => setPrivatePassword(e.target.value)}
                 />
-                <label className="spectator-toggle-row">
-                  <span>👁️ Allow Spectators to Watch</span>
-                  <input
-                    type="checkbox"
-                    checked={allowSpectators}
-                    onChange={(e) => setAllowSpectators(e.target.checked)}
-                  />
-                </label>
-                <button type="submit" className="mlp-cloud-btn" style={{ padding: '12px 20px', fontSize: '14.5px' }}>
-                  ✨ Create {matchFormat} Waiting Lobby
-                </button>
-              </form>
-            </div>
-          </div>
-
-          <div className="hub-bottom-row">
-            <div className="cloud-panel">
-              <h3>🏆 Ranked Ladder</h3>
-              <div className="coming-soon-leaderboard-box">
-                <div style={{ fontSize: '36px' }}>👑✨</div>
-                <strong style={{ color: '#ffd700', fontSize: '17px' }}>
-                  Season 1 Ranked Active!
-                </strong>
-                <p style={{ margin: 0, fontSize: '13px', color: '#fbcfe8', lineHeight: 1.45 }}>
-                  Complete 5 seeding placement matches in Ranked Mode to calibrate your Equestrian Tier and climb the leaderboard.
-                </p>
-                {onNavigateTab && (
-                  <button
-                    type="button"
-                    className="mlp-cloud-btn secondary small-pill"
-                    style={{ marginTop: '6px' }}
-                    onClick={() => onNavigateTab('standings')}
-                  >
-                    📊 View Standings &amp; Placement Progress
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div className="cloud-panel">
-              <h3>✨ Site Updates &amp; Patch Notes</h3>
-              <div className="news-feed-scroll">
-                {siteUpdates.map((item, idx) => (
-                  <div key={item.id ?? idx} className="news-item">
-                    <div className="news-header-line">
-                      <span className="news-title">{item.title}</span>
-                      <span className="news-date-tag">{item.date}</span>
-                    </div>
-                    <p className="news-snippet">{item.snippet}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="cloud-panel chat-wireframe-panel">
-          <div>
-            <h3>💬 Equestrian Community Chat</h3>
-            <p style={{ fontSize: '12.5px', color: '#fbcfe8', lineHeight: '1.45', margin: '6px 0 10px' }}>
-              {canChat
-                ? 'Verified duelist chat is active. Keep discussions friendly and respectful!'
-                : 'Restricted Area: Only verified accounts over age 13 may read or post in Community Chat.'}
-            </p>
-          </div>
-
-          {canChat ? (
-            <>
-              <div className="chat-wireframe-messages">
-                {chatMessages.map((msg, i) => (
-                  <div
-                    key={msg.id ?? i}
-                    className="chat-wireframe-msg"
-                    style={msg.isCensored ? { fontStyle: 'italic', opacity: 0.8 } : undefined}
-                  >
-                    <span className="chat-wireframe-user">{msg.user}:</span> {msg.text}
-                  </div>
-                ))}
               </div>
 
-              <form onSubmit={handleSendChat} className="chat-wireframe-form">
+              <label className="spectator-toggle-row">
+                <span>Allow Spectators to Watch</span>
                 <input
-                  type="text"
-                  placeholder="Type a message to chat..."
-                  value={inputMsg}
-                  onChange={(e) => setInputMsg(e.target.value)}
+                  type="checkbox"
+                  checked={allowSpectators}
+                  onChange={(e) => setAllowSpectators(e.target.checked)}
                 />
-                <button
-                  type="submit"
-                  className="mlp-cloud-btn secondary"
-                  style={{ padding: '10px 20px' }}
-                >
-                  Send
-                </button>
-              </form>
-            </>
-          ) : (
-            <div className="chat-locked-shield">
-              <div style={{ fontSize: '42px' }}>🔒🛡️</div>
-              <strong style={{ color: '#ffd700', fontSize: '16px' }}>
-                Verified Duelists Only
-              </strong>
-              <p style={{ fontSize: '13px', color: '#e9d5ff', maxWidth: '300px', lineHeight: 1.5, margin: 0 }}>
-                To protect younger players, Community Chat messages and posting are hidden until your account is verified and out of Safe Mode.
-              </p>
-            </div>
-          )}
+              </label>
+
+              <button type="submit" className="mlp-cloud-btn">
+                Create {matchMode} ({matchFormat}) Lobby
+              </button>
+            </form>
+          </div>
         </div>
-      </div>
+      )}
+
+      {/* PATCH NOTES / SITE UPDATES MODAL */}
+      {showUpdatesDrawer && (
+        <div className="hub-modal-backdrop" onClick={() => setShowUpdatesDrawer(false)}>
+          <div className="hub-picker-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="hub-modal-head">
+              <h3 style={{ margin: 0, color: '#ffd700' }}>✨ Site Updates &amp; Patch Notes</h3>
+              <button
+                type="button"
+                className="hub-close-x"
+                onClick={() => setShowUpdatesDrawer(false)}
+              >
+                ✕
+              </button>
+            </div>
+            <div className="news-feed-scroll">
+              {siteUpdates.map((item, idx) => (
+                <div key={item.id ?? idx} className="news-item">
+                  <div className="news-header-line">
+                    <span className="news-title">{item.title}</span>
+                    <span className="news-date-tag">{item.date}</span>
+                  </div>
+                  <p className="news-snippet">{item.snippet}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ALPHA TESTER MODE DISCLAIMER & GRANT MODAL */}
       {showAlphaTesterModal && (
@@ -1432,32 +1448,15 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
             style={{ maxWidth: '520px' }}
             onClick={(e) => e.stopPropagation()}
           >
-            <h3
-              style={{
-                margin: '0 0 10px',
-                color: '#fde047',
-                fontFamily: 'Nunito, sans-serif',
-                fontWeight: 900,
-                fontSize: '21px',
-              }}
-            >
+            <h3 style={{ margin: '0 0 10px', color: '#fde047', fontWeight: 900, fontSize: '21px' }}>
               🧪 Alpha Playtester Grant &amp; Reset Notice
             </h3>
             <p style={{ fontSize: '14px', color: '#f3e8ff', lineHeight: 1.55, margin: '0 0 12px' }}>
               Activating <strong>Alpha Tester Mode</strong> will immediately grant your account:
             </p>
-            <ul
-              style={{
-                margin: '0 0 14px 20px',
-                padding: 0,
-                color: '#6ee7b7',
-                fontSize: '13.5px',
-                fontWeight: 800,
-                lineHeight: 1.6,
-              }}
-            >
-              <li>🪙 1,000,000 Pony Points</li>
-              <li>🃏 Complete Playset Access to Every Card in the Database</li>
+            <ul style={{ margin: '0 0 14px 20px', padding: 0, color: '#6ee7b7', fontSize: '13.5px', fontWeight: 800, lineHeight: 1.6 }}>
+              <li>1,000,000 Pony Points</li>
+              <li>Complete Playset Access to Every Card in the Database</li>
             </ul>
             <div
               style={{
@@ -1471,9 +1470,8 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
                 marginBottom: '18px',
               }}
             >
-              <strong>⚠️ Alpha Reset Acknowledgment:</strong> By proceeding, you acknowledge that
-              your account is being flagged for <strong>Alpha Testing</strong>, and any Pony Points,
-              unlocked cards, or progression earned during the initial Alpha period will likely be{' '}
+              <strong>Alpha Reset Acknowledgment:</strong> Any Pony Points, unlocked cards, or
+              progression earned during the initial Alpha period will likely be{' '}
               <strong>erased / reset</strong> when Alpha testing concludes.
             </div>
             <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
@@ -1494,14 +1492,14 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
               >
                 {claimingAlphaTester
                   ? 'Activating Alpha Mode...'
-                  : '✅ I Understand — Activate Alpha Tester Mode'}
+                  : 'I Understand — Activate Alpha Tester Mode'}
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* REDESIGNED 1–3 DECK LOADOUT PICKER */}
+      {/* 1–3 DECK LOADOUT PICKER */}
       {showDeckPickerModal && (
         <div
           className="hub-modal-backdrop"
@@ -1511,66 +1509,12 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
           }}
         >
           <div className="hub-picker-modal" onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ margin: '0 0 6px', color: '#ffd700', fontFamily: 'Nunito, sans-serif', fontWeight: 900, fontSize: '20px' }}>
+            <h3 style={{ margin: '0 0 6px', color: '#ffd700', fontWeight: 900, fontSize: '20px' }}>
               🃏 Manage Your Deckbox Loadout ({activeDeckboxIds.length}/{MAX_DECKBOX_SLOTS})
             </h3>
             <p style={{ margin: 0, fontSize: '13px', color: '#fbcfe8' }}>
-              Click any deck to add or remove it. Pack 1, 2, or 3 decks—your selection is automatically saved for your account.
+              Click any deck to add or remove it. Pack 1, 2, or 3 decks—your selection is saved automatically.
             </p>
-
-            {/* Live 3-Slot Preview Bar */}
-            <div className="deckbox-slot-strip">
-              {[0, 1, 2].map((slotIdx) => {
-                const deckId = activeDeckboxIds[slotIdx];
-                const deckObj = deckId ? getDeckById(deckId) : null;
-                const isLead = slotIdx === 0;
-                return (
-                  <div
-                    key={slotIdx}
-                    className={`deckbox-slot-card ${deckObj ? 'filled' : ''} ${
-                      isLead && deckObj ? 'lead' : ''
-                    }`}
-                  >
-                    {deckObj ? (
-                      <>
-                        <img
-                          src={deckObj.mane_image_url || CARD_BACK_FALLBACK}
-                          alt={deckObj.name}
-                          onError={(e) => {
-                            (e.currentTarget as HTMLImageElement).src = CARD_BACK_FALLBACK;
-                          }}
-                        />
-                        <div className="deckbox-slot-info">
-                          <span className="deckbox-slot-tag">
-                            {isLead ? '★ Lead Deck' : `Slot ${slotIdx + 1}`}
-                          </span>
-                          <span className="deckbox-slot-name" title={deckObj.name}>
-                            {deckObj.name}
-                          </span>
-                        </div>
-                        {activeDeckboxIds.length > 1 && (
-                          <button
-                            type="button"
-                            className="deckbox-slot-remove"
-                            title="Remove from loadout"
-                            onClick={() => handleToggleDeckInLoadout(deckObj.id)}
-                          >
-                            ✕
-                          </button>
-                        )}
-                      </>
-                    ) : (
-                      <div className="deckbox-slot-info" style={{ textAlign: 'center' }}>
-                        <span className="deckbox-slot-tag">Slot {slotIdx + 1}</span>
-                        <span style={{ fontSize: '11.5px', color: 'var(--ui-text-muted)' }}>
-                          Optional
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
 
             {deckboxNotice && (
               <div
@@ -1582,10 +1526,10 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
                   fontSize: '12.5px',
                   fontWeight: 800,
                   color: '#fde047',
-                  marginTop: '8px',
+                  marginTop: '10px',
                 }}
               >
-                ⚠️ {deckboxNotice}
+                {deckboxNotice}
               </div>
             )}
 
@@ -1611,7 +1555,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
                     <span style={{ fontSize: '11px', color: '#ffd700', fontWeight: 800 }}>
                       {deck.element} {deck.is_starter ? '• Starter' : '• Custom'}
                     </span>
-                    <div className="deckbox-option-actions">
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'center' }}>
                       {isLead ? (
                         <span
                           style={{
@@ -1636,7 +1580,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
                               handleSetLeadDeck(deck.id);
                             }}
                           >
-                            ★ Make Lead
+                            ★ Lead
                           </button>
                           <button
                             type="button"
@@ -1669,7 +1613,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
               })}
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
               <button
                 type="button"
                 className="mlp-cloud-btn"
@@ -1679,18 +1623,18 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
                   setShowDeckPickerModal(false);
                 }}
               >
-                ✓ Save Loadout ({activeDeckboxIds.length}/{MAX_DECKBOX_SLOTS})
+                Save Loadout ({activeDeckboxIds.length}/{MAX_DECKBOX_SLOTS})
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* SINGLE-DECK QUICK PLAY STARTER MODAL */}
+      {/* QUICK PLAY STARTER MODAL */}
       {showQuickPlayStarterModal && (
         <div className="hub-modal-backdrop" onClick={() => setShowQuickPlayStarterModal(false)}>
           <div className="hub-picker-modal" onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ margin: '0 0 6px', color: '#ffd700', fontFamily: 'Nunito, sans-serif', fontWeight: 900, fontSize: '20px' }}>
+            <h3 style={{ margin: '0 0 6px', color: '#ffd700', fontWeight: 900, fontSize: '20px' }}>
               ⚡ Quick Play — Choose Your Starter Deck
             </h3>
             <p style={{ margin: 0, fontSize: '13px', color: '#fbcfe8' }}>
@@ -1717,18 +1661,6 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
                     <span style={{ fontSize: '11px', color: '#ffd700', fontWeight: 800 }}>
                       {starter.element} {isSelected ? '• Selected' : ''}
                     </span>
-                    <span
-                      style={{
-                        fontSize: '11px',
-                        fontWeight: 900,
-                        padding: '4px 12px',
-                        borderRadius: '999px',
-                        background: isSelected ? '#fde047' : 'rgba(255,255,255,0.12)',
-                        color: isSelected ? '#1e1124' : '#fff',
-                      }}
-                    >
-                      {isSelected ? '✓ Selected' : 'Select'}
-                    </span>
                   </div>
                 );
               })}
@@ -1751,14 +1683,14 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
                   queueWithDeck(quickPlayStarterId, 'Casual', 'BO1', [quickPlayStarterId], true);
                 }}
               >
-                🚀 Launch Quick Play
+                Launch Quick Play
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* 1- OR 2-DECK LOADOUT CONFIRMATION PROMPT */}
+      {/* PARTIAL LOADOUT CONFIRM */}
       {loadoutConfirmPrompt && (
         <div className="hub-modal-backdrop" onClick={() => setLoadoutConfirmPrompt(null)}>
           <div
@@ -1766,30 +1698,13 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
             style={{ maxWidth: '460px' }}
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 style={{ margin: '0 0 8px', color: '#ffd700', fontFamily: 'Nunito, sans-serif', fontWeight: 900, fontSize: '19px' }}>
-              ⚠️ Confirm {loadoutConfirmPrompt.deckIds.length}-Deck Loadout
+            <h3 style={{ margin: '0 0 8px', color: '#ffd700', fontWeight: 900, fontSize: '19px' }}>
+              Confirm {loadoutConfirmPrompt.deckIds.length}-Deck Loadout
             </h3>
             <p style={{ fontSize: '14px', color: '#fbcfe8', margin: '0 0 12px', lineHeight: 1.5 }}>
-              Are you sure you wish to submit a{' '}
-              <strong>
-                {loadoutConfirmPrompt.deckIds.length}-deck
-              </strong>{' '}
-              loadout?
+              Submit your <strong>{loadoutConfirmPrompt.deckIds.length}-deck</strong> loadout for{' '}
+              <strong>{loadoutConfirmPrompt.actionLabel}</strong>?
             </p>
-            <div className="deckbox-summary-chips" style={{ marginBottom: '18px' }}>
-              {loadoutConfirmPrompt.deckIds.map((id, idx) => {
-                const d = getDeckById(id);
-                return (
-                  <div key={id} className={`deckbox-summary-chip ${idx === 0 ? 'lead' : ''}`}>
-                    <span>
-                      {idx === 0 ? '★ Lead: ' : `${idx + 1}. `}
-                      {d ? d.name : id}
-                    </span>
-                    <span style={{ color: '#ffd700', fontWeight: 800 }}>{d?.element || ''}</span>
-                  </div>
-                );
-              })}
-            </div>
             <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
               <button
                 type="button"
@@ -1799,7 +1714,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
                   setShowDeckPickerModal(true);
                 }}
               >
-                🃏 Edit Loadout
+                Edit Loadout
               </button>
               <button
                 type="button"
@@ -1814,13 +1729,14 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
                 style={{ padding: '9px 20px' }}
                 onClick={loadoutConfirmPrompt.onConfirm}
               >
-                Yes, Submit ({loadoutConfirmPrompt.deckIds.length}-Deck)
+                Yes, Submit
               </button>
             </div>
           </div>
         </div>
       )}
 
+      {/* PASSWORD PROMPT */}
       {passwordPromptRoom && (
         <div className="hub-modal-backdrop" onClick={() => setPasswordPromptRoom(null)}>
           <div
@@ -1828,9 +1744,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
             style={{ maxWidth: '420px' }}
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 style={{ margin: '0 0 8px', color: '#ffd700' }}>
-              🔒 Password Required
-            </h3>
+            <h3 style={{ margin: '0 0 8px', color: '#ffd700' }}>🔒 Password Required</h3>
             <p style={{ fontSize: '13px', color: '#fbcfe8', marginBottom: '14px' }}>
               Enter the password for <strong>{passwordPromptRoom.room.name}</strong>:
             </p>
@@ -1867,6 +1781,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
         </div>
       )}
 
+      {/* MATCHMAKING QUEUE OVERLAY */}
       {isSearchingQueue && (
         <div className="hub-modal-backdrop" onClick={handleCancelQueue}>
           <div
@@ -1875,18 +1790,9 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
             onClick={(e) => e.stopPropagation()}
           >
             <div style={{ fontSize: '36px', marginBottom: '10px' }}>✨🦄✨</div>
-            <h3 style={{ color: '#ffd700', marginBottom: '8px', justifyContent: 'center' }}>
-              Matchmaking in Progress
-            </h3>
-            <div
-              style={{
-                fontSize: '18px',
-                fontWeight: 900,
-                color: '#fde047',
-                marginBottom: '8px',
-              }}
-            >
-              ⏱️ {formatDuration(queueElapsedSec)} • {activeQueueCriteria.mode} ({activeQueueCriteria.matchFormat})
+            <h3 style={{ color: '#ffd700', marginBottom: '8px' }}>Matchmaking in Progress</h3>
+            <div style={{ fontSize: '18px', fontWeight: 900, color: '#fde047', marginBottom: '8px' }}>
+              {formatDuration(queueElapsedSec)} • {activeQueueCriteria.mode} ({activeQueueCriteria.matchFormat})
             </div>
             <p style={{ fontSize: '14px', color: '#e9d5ff', marginBottom: '20px' }}>
               {queueStatusText}
