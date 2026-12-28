@@ -83,7 +83,6 @@ export default function Navbar({
 }: NavbarProps) {
   const { user, logout } = useAuth();
 
-  // Strictly require isAdmin / is_admin === true (never isVerified or isSafeMode === false)
   const isAdmin = Boolean(user?.isAdmin === true || user?.is_admin === true);
   const displayPoints = user?.reward_points !== undefined ? user.reward_points : 500;
 
@@ -91,19 +90,23 @@ export default function Navbar({
   const statusColor = user?.isVerified ? '#34d399' : user?.isSafeMode ? '#fbbf24' : '#c084fc';
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [showBugModal, setShowBugModal] = useState(false);
   const [bugCategory, setBugCategory] = useState('UI_UX');
   const [bugSummary, setBugSummary] = useState('');
   const [submittingBug, setSubmittingBug] = useState(false);
 
-  const navItems = [
-    { id: 'hub', label: '🏰 Main Hub' },
-    { id: 'stable', label: '🐎 The Stable' },
+  const primaryNavItems = [
+    { id: 'hub', label: '🏰 Hub' },
+    { id: 'stable', label: '🐎 Decks' },
     { id: 'collection', label: '📖 Binder' },
-    { id: 'shop', label: '🛍️ Pony Shop' },
+    { id: 'shop', label: '🛍️ Shop' },
     { id: 'arcade', label: '🎮 Arcade' },
-    { id: 'community', label: '🌍 Community Deck Builds' },
     { id: 'standings', label: '🏆 Standings' },
+  ];
+
+  const secondaryNavItems = [
+    { id: 'community', label: '🌍 Community Decks' },
     { id: 'fanPage', label: '🎨 Fan Page' },
     { id: 'rules', label: '📜 Rules' },
   ];
@@ -111,6 +114,7 @@ export default function Navbar({
   const handleSelectTab = (tabId: string) => {
     setCurrentTab(tabId);
     setMobileMenuOpen(false);
+    setShowSettingsModal(false);
   };
 
   const handleSubmitGlobalBug = async (e: React.FormEvent) => {
@@ -174,15 +178,14 @@ export default function Navbar({
       <nav className={`mlp-navbar ${mobileMenuOpen ? 'mobile-open' : ''}`}>
         <div className="nav-top-row">
           <div className="nav-brand" onClick={() => handleSelectTab('hub')}>
-            <span className="nav-brand-crest">🦄✨</span>
+            <span className="nav-brand-crest">🦄</span>
             <span className="nav-brand-title">Equestria Clash</span>
           </div>
 
-          {/* Compact Mobile Quick Strip & Drawer Toggle */}
           <div className="nav-mobile-quick-actions">
             {user ? (
               <div className="points-badge mobile-compact-points" title="Pony Points">
-                <span>🪙</span> {displayPoints}
+                <span>🪙</span> {displayPoints.toLocaleString()}
               </div>
             ) : (
               <button
@@ -199,19 +202,31 @@ export default function Navbar({
 
             <button
               type="button"
+              className="nav-icon-btn"
+              aria-label="Settings and more"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                setShowSettingsModal(true);
+              }}
+            >
+              ⚙
+            </button>
+
+            <button
+              type="button"
               className="nav-mobile-hamburger"
               aria-expanded={mobileMenuOpen}
               aria-label="Toggle navigation menu"
               onClick={() => setMobileMenuOpen((prev) => !prev)}
             >
-              {mobileMenuOpen ? '✕ Close' : '☰ Menu'}
+              {mobileMenuOpen ? '✕' : '☰'}
             </button>
           </div>
         </div>
 
         <div className={`nav-collapsible-body ${mobileMenuOpen ? 'is-open' : ''}`}>
           <div className="nav-tabs-centered-beam">
-            {navItems.map((item) => (
+            {primaryNavItems.map((item) => (
               <button
                 key={item.id}
                 type="button"
@@ -233,159 +248,44 @@ export default function Navbar({
             )}
           </div>
 
-          <div className="nav-auth-container">
-            <div className="nav-theme-select-group">
-              <select
-                aria-label="Favorite Character Color Scheme"
-                className="nav-theme-select"
-                value={ponyTheme}
-                onChange={(e) => setPonyTheme(e.target.value as PonyThemeId)}
-                title="Choose your favorite character color scheme"
-              >
-                {PONY_THEME_OPTIONS.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
+          <div className="nav-right-cluster">
+            {user && (
+              <div className="points-badge desktop-only-points" title="Pony Points">
+                <span>🪙</span> {displayPoints.toLocaleString()} PP
+              </div>
+            )}
 
-              <select
-                aria-label="Accessibility and Contrast Mode"
-                className="nav-theme-select"
-                value={contrastMode}
-                onChange={(e) => setContrastMode(e.target.value as ContrastModeId)}
-                title="Choose accessibility and contrast mode"
-              >
-                {CONTRAST_MODE_OPTIONS.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                aria-label="Global Text Size"
-                className="nav-theme-select"
-                value={fontScale}
-                onChange={(e) => setFontScale(e.target.value as FontScaleId)}
-                title="Adjust global text size for PC and mobile"
-              >
-                {FONT_SCALE_OPTIONS.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                aria-label="Font Family"
-                className="nav-theme-select"
-                value={fontFamily}
-                onChange={(e) => setFontFamily(e.target.value as FontFamilyId)}
-                title="Switch to high-legibility font"
-              >
-                {FONT_FAMILY_OPTIONS.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="nav-utility-pill-row">
-              <button
-                type="button"
-                className={`nav-bug-report-btn ${reduceMotion ? 'is-dev-active' : ''}`}
-                onClick={() => setReduceMotion(!reduceMotion)}
-                title="Disable animations, foil shimmer, and bounce effects"
-              >
-                {reduceMotion ? '🧊 Motion: OFF' : '✨ Motion: ON'}
-              </button>
-
-              {isAdmin && (
-                <button
-                  type="button"
-                  className={`nav-bug-report-btn nav-dev-toggle-btn ${devMode ? 'is-dev-active' : ''}`}
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    onToggleDevMode();
-                  }}
-                  title="Switch between Production and Development backend/database"
-                >
-                  {devMode ? '🧪 DEV: ON' : '🧪 DEV: OFF'}
-                </button>
-              )}
-
-              <a
-                href={DISCORD_INVITE_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="nav-discord-btn"
-                title="Join the Equestria Clash Discord Server"
-                aria-label="Join Discord"
-              >
-                <svg
-                  className="nav-discord-icon"
-                  viewBox="0 0 127.14 96.36"
-                  xmlns="http://www.w3.org/2000/svg"
-                  aria-hidden="true"
-                >
-                  <path
-                    fill="currentColor"
-                    d="M107.7,8.07A105.15,105.15,0,0,0,77.26,0a77.19,77.19,0,0,0-3.3,6.83A96.67,96.67,0,0,0,53.22,6.83,77.19,77.19,0,0,0,49.88,0,105.15,105.15,0,0,0,19.44,8.07C3.66,31.58-1.86,54.65,1,77.53a105.17,105.17,0,0,0,32,16.09,79.35,79.35,0,0,0,6.77-11,68.29,68.29,0,0,1-10.65-5.11c.91-.66,1.8-1.34,2.65-2a75.58,75.58,0,0,0,51.52,0c.85.71,1.74,1.39,2.65,2a68.29,68.29,0,0,1-10.65,5.11,79.35,79.35,0,0,0,6.77,11,105.17,105.17,0,0,0,32-16.09C129.54,48.24,123.18,25.41,107.7,8.07ZM42.45,65.69C36.18,65.69,31,60,31,53S36.18,40.36,42.45,40.36,53.9,46,53.77,53,48.72,65.69,42.45,65.69Zm42.24,0C78.41,65.69,73.24,60,73.24,53S78.41,40.36,84.69,40.36,96.14,46,96,53,91,65.69,84.69,65.69Z"
-                  />
-                </svg>
-                <span>Discord</span>
-              </a>
-
-              <button
-                type="button"
-                className="nav-bug-report-btn nav-tutorial-btn"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  onOpenTutorial();
-                }}
-                title="New Player Guide & Rules Walkthrough"
-              >
-                📘 Tutorial
-              </button>
-
-              <button
-                type="button"
-                className="nav-bug-report-btn"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  setShowBugModal(true);
-                }}
-                title="Report a bug or UI issue"
-              >
-                🐞 Report Bug
-              </button>
-            </div>
+            <button
+              type="button"
+              className="nav-settings-trigger"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                setShowSettingsModal(true);
+              }}
+              title="Settings, Themes, Community Links & Help"
+              aria-label="Open Settings"
+            >
+              ⚙ <span className="nav-settings-label">Settings</span>
+            </button>
 
             {user ? (
-              <div className="user-profile-group">
-                <div className="points-badge desktop-only-points" title="Pony Points">
-                  <span>🪙</span> {displayPoints} Pts
+              <div className="user-profile-widget">
+                <div className="user-profile-text">
+                  <span className="user-welcome">{user.displayName || user.username}</span>
+                  <span className="user-status-tag" style={{ color: statusColor }}>
+                    {statusLabel}
+                  </span>
                 </div>
-                <div className="user-profile-widget">
-                  <div className="user-profile-text">
-                    <span className="user-welcome">Hi, {user.displayName || user.username}</span>
-                    <span className="user-status-tag" style={{ color: statusColor }}>
-                      {statusLabel}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileMenuOpen(false);
-                      logout();
-                    }}
-                    className="auth-action-btn logout-btn"
-                  >
-                    Logout
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    logout();
+                  }}
+                  className="auth-action-btn logout-btn"
+                >
+                  Logout
+                </button>
               </div>
             ) : (
               <button
@@ -403,6 +303,166 @@ export default function Navbar({
         </div>
       </nav>
 
+      {/* Consolidated Settings, Accessibility & Extra Links Modal */}
+      {showSettingsModal && (
+        <div className="nav-bug-backdrop" onClick={() => setShowSettingsModal(false)}>
+          <div className="nav-settings-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="nav-settings-head">
+              <h3>⚙ Settings &amp; Menu</h3>
+              <button
+                type="button"
+                className="nav-modal-close"
+                onClick={() => setShowSettingsModal(false)}
+                aria-label="Close settings"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="nav-settings-section">
+              <span className="nav-settings-section-title">Appearance &amp; Accessibility</span>
+              <div className="nav-settings-grid">
+                <label className="nav-settings-field">
+                  <span>Color Theme</span>
+                  <select
+                    className="nav-theme-select"
+                    value={ponyTheme}
+                    onChange={(e) => setPonyTheme(e.target.value as PonyThemeId)}
+                  >
+                    {PONY_THEME_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="nav-settings-field">
+                  <span>Contrast Mode</span>
+                  <select
+                    className="nav-theme-select"
+                    value={contrastMode}
+                    onChange={(e) => setContrastMode(e.target.value as ContrastModeId)}
+                  >
+                    {CONTRAST_MODE_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="nav-settings-field">
+                  <span>Text Size</span>
+                  <select
+                    className="nav-theme-select"
+                    value={fontScale}
+                    onChange={(e) => setFontScale(e.target.value as FontScaleId)}
+                  >
+                    {FONT_SCALE_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="nav-settings-field">
+                  <span>Font Style</span>
+                  <select
+                    className="nav-theme-select"
+                    value={fontFamily}
+                    onChange={(e) => setFontFamily(e.target.value as FontFamilyId)}
+                  >
+                    {FONT_FAMILY_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <div className="nav-settings-toggles">
+                <button
+                  type="button"
+                  className={`nav-bug-report-btn ${reduceMotion ? 'is-dev-active' : ''}`}
+                  onClick={() => setReduceMotion(!reduceMotion)}
+                >
+                  {reduceMotion ? '🧊 Motion: OFF' : '✨ Motion: ON'}
+                </button>
+
+                {isAdmin && (
+                  <button
+                    type="button"
+                    className={`nav-bug-report-btn nav-dev-toggle-btn ${devMode ? 'is-dev-active' : ''}`}
+                    onClick={() => {
+                      setShowSettingsModal(false);
+                      onToggleDevMode();
+                    }}
+                  >
+                    {devMode ? '🧪 DEV: ON' : '🧪 DEV: OFF'}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="nav-settings-section">
+              <span className="nav-settings-section-title">More Pages</span>
+              <div className="nav-settings-links">
+                {secondaryNavItems.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`nav-settings-link-btn ${currentTab === item.id ? 'active' : ''}`}
+                    onClick={() => handleSelectTab(item.id)}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="nav-settings-section">
+              <span className="nav-settings-section-title">Community &amp; Help</span>
+              <div className="nav-settings-links">
+                <a
+                  href={DISCORD_INVITE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="nav-discord-btn"
+                >
+                  Discord
+                </a>
+
+                <button
+                  type="button"
+                  className="nav-bug-report-btn nav-tutorial-btn"
+                  onClick={() => {
+                    setShowSettingsModal(false);
+                    onOpenTutorial();
+                  }}
+                >
+                  📘 Tutorial
+                </button>
+
+                <button
+                  type="button"
+                  className="nav-bug-report-btn"
+                  onClick={() => {
+                    setShowSettingsModal(false);
+                    setShowBugModal(true);
+                  }}
+                >
+                  🐞 Report Bug
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Global Bug Report Modal */}
       {showBugModal && (
         <div className="nav-bug-backdrop" onClick={() => setShowBugModal(false)}>
           <div className="nav-bug-modal" onClick={(e) => e.stopPropagation()}>
