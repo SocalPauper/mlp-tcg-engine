@@ -1,34 +1,35 @@
-@import url('https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Nunito:wght@700;800;900&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Nunito:wght@600;700;800;900&display=swap');
 
 .mlp-navbar {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: nowrap;
   background: linear-gradient(
     180deg,
     var(--ui-nav-bg-start) 0%,
     var(--ui-nav-bg-mid) 50%,
     var(--ui-nav-bg-end) 100%
   );
-  padding: 8px 18px;
-  border-bottom: 3px solid var(--ui-nav-border-bottom);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  padding: 10px 20px;
+  border-bottom: 2px solid var(--ui-nav-border-bottom);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
   font-family: 'Nunito', sans-serif;
   width: 100%;
   max-width: 100vw;
-  min-height: 58px;
+  min-height: 60px;
   box-sizing: border-box;
   z-index: 1000;
   position: sticky;
   top: 0;
-  gap: 14px;
+  gap: 16px;
 }
 
 .nav-top-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-shrink: 0;
+  flex: 0 0 auto;
 }
 
 .nav-mobile-quick-actions {
@@ -39,14 +40,14 @@
 
 .nav-icon-btn,
 .nav-mobile-hamburger {
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.09);
   color: #fff;
   border: 1.5px solid var(--ui-nav-border-top);
   border-radius: 999px;
-  padding: 5px 11px;
+  padding: 6px 12px;
   font-family: 'Nunito', sans-serif;
-  font-weight: 900;
-  font-size: 13px;
+  font-weight: 800;
+  font-size: 12px;
   cursor: pointer;
   white-space: nowrap;
 }
@@ -56,40 +57,36 @@
   flex: 1 1 auto;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 16px;
   min-width: 0;
 }
 
 /* Brand Emblem */
 .nav-brand {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 7px;
   cursor: pointer;
-  padding: 5px 12px;
+  padding: 6px 14px;
   border-radius: 999px;
-  background: rgba(30, 12, 46, 0.65);
+  background: rgba(18, 7, 32, 0.72);
   border: 1.5px solid var(--ui-nav-border-top);
   box-shadow: 0 0 14px var(--ui-nav-glow);
   white-space: nowrap;
   flex-shrink: 0;
-  transition: transform 0.18s ease;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
 }
 
 .nav-brand:hover {
-  transform: scale(1.03);
-}
-
-.nav-brand-crest {
-  font-size: 16px;
+  transform: scale(1.02);
+  box-shadow: 0 0 22px var(--ui-nav-glow);
 }
 
 .nav-brand-title {
   font-family: 'Cinzel Decorative', serif;
   font-weight: 900;
-  font-size: 14px;
-  letter-spacing: 0.4px;
-  background: linear-gradient(180deg, #fffbeb 0%, #fde047 50%, #f59e0b 100%);
+  font-size: 14.5px;
+  letter-spacing: 0.6px;
+  background: linear-gradient(180deg, #fffbeb 0%, #fde047 52%, #f59e0b 100%);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
 }
@@ -102,28 +99,30 @@
   gap: 6px;
   flex: 1 1 auto;
   min-width: 0;
+  flex-wrap: nowrap;
 }
 
 .nav-tab-btn {
-  height: 34px;
-  padding: 0 12px;
+  height: 36px;
+  padding: 0 14px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.06);
   color: var(--ui-text);
   border: 1.5px solid transparent;
   border-radius: 999px;
   cursor: pointer;
   font-family: 'Nunito', sans-serif;
   font-weight: 800;
-  font-size: 12.5px;
+  font-size: 13px;
   white-space: nowrap;
+  flex-shrink: 0;
   transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
 }
 
 .nav-tab-btn:hover {
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.14);
   border-color: var(--ui-nav-border-top);
   transform: translateY(-1px);
 }
@@ -152,65 +151,62 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-shrink: 0;
+  flex: 0 0 auto;
 }
 
 .points-badge {
   background: linear-gradient(135deg, #fde047 0%, #f59e0b 100%);
-  color: #451a03;
+  color: #3b1702;
   border: 1.5px solid #fffbeb;
-  padding: 5px 11px;
+  padding: 6px 12px;
   border-radius: 999px;
   font-weight: 900;
   font-size: 12px;
-  display: flex;
-  align-items: center;
-  gap: 4px;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .nav-settings-trigger {
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.08);
   color: var(--ui-text);
   border: 1.5px solid var(--ui-border);
   border-radius: 999px;
-  padding: 6px 12px;
+  padding: 6px 13px;
   font-family: 'Nunito', sans-serif;
   font-weight: 800;
-  font-size: 12px;
+  font-size: 12.5px;
   cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
   white-space: nowrap;
+  flex-shrink: 0;
   transition: background 0.16s ease, border-color 0.16s ease;
 }
 
 .nav-settings-trigger:hover {
-  background: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.16);
   border-color: var(--ui-nav-border-top);
 }
 
 .user-profile-widget {
   display: flex;
   align-items: center;
-  gap: 8px;
-  background: rgba(24, 10, 38, 0.8);
-  padding: 4px 10px;
+  gap: 10px;
+  background: rgba(18, 7, 32, 0.82);
+  padding: 5px 12px;
   border-radius: 999px;
   border: 1.5px solid var(--ui-accent);
+  flex-shrink: 0;
 }
 
 .user-profile-text {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  line-height: 1.1;
+  line-height: 1.15;
 }
 
 .user-welcome {
   font-weight: 800;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--ui-text);
   white-space: nowrap;
 }
@@ -224,13 +220,14 @@
   background: linear-gradient(135deg, var(--ui-accent), var(--ui-accent-secondary));
   color: #fff;
   border: 1.5px solid var(--ui-nav-border-top);
-  padding: 6px 12px;
+  padding: 6px 14px;
   border-radius: 999px;
   font-family: 'Nunito', sans-serif;
   font-weight: 900;
   font-size: 12px;
   cursor: pointer;
   white-space: nowrap;
+  flex-shrink: 0;
   transition: transform 0.16s ease, filter 0.16s ease;
 }
 
@@ -240,18 +237,18 @@
 }
 
 .logout-btn {
-  background: #4b5563;
+  background: rgba(75, 85, 99, 0.85);
   border-color: #9ca3af;
-  padding: 4px 9px;
-  font-size: 10.5px;
+  padding: 4px 10px;
+  font-size: 11px;
 }
 
 /* Modals (Settings & Bug Report) */
 .nav-bug-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(12, 4, 24, 0.82);
-  backdrop-filter: blur(6px);
+  background: rgba(10, 4, 20, 0.84);
+  backdrop-filter: blur(8px);
   z-index: 10000;
   display: flex;
   align-items: center;
@@ -263,43 +260,43 @@
 .nav-bug-modal {
   background: radial-gradient(circle at top, var(--ui-panel-bg) 0%, var(--ui-surface-bg) 100%);
   border: 2px solid var(--ui-nav-border-top);
-  border-radius: 24px;
-  padding: 22px 26px;
+  border-radius: 26px;
+  padding: 26px 28px;
   max-width: 520px;
   width: 100%;
   color: var(--ui-text);
   font-family: 'Nunito', sans-serif;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.88);
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.9);
 }
 
 .nav-settings-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 16px;
+  margin-bottom: 18px;
 }
 
 .nav-settings-head h3,
 .nav-bug-modal h3 {
   margin: 0;
   color: var(--ui-highlight);
-  font-size: 1.25rem;
+  font-size: 1.3rem;
 }
 
 .nav-modal-close {
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid var(--ui-border);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1.5px solid var(--ui-border);
   color: var(--ui-text);
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
   font-weight: 900;
   cursor: pointer;
 }
 
 .nav-settings-section {
-  padding-top: 14px;
-  margin-top: 14px;
+  padding-top: 16px;
+  margin-top: 16px;
   border-top: 1px solid rgba(255, 255, 255, 0.1);
 }
 
@@ -314,7 +311,7 @@
   font-size: 11px;
   font-weight: 900;
   text-transform: uppercase;
-  letter-spacing: 0.7px;
+  letter-spacing: 0.8px;
   color: var(--ui-text-muted);
   margin-bottom: 10px;
 }
@@ -338,10 +335,10 @@
   color: var(--ui-text);
   border: 1.5px solid var(--ui-border);
   border-radius: 12px;
-  padding: 7px 10px;
+  padding: 8px 10px;
   font-family: 'Nunito', sans-serif;
   font-weight: 800;
-  font-size: 12px;
+  font-size: 12.5px;
   cursor: pointer;
   outline: none;
 }
@@ -359,10 +356,10 @@
   color: var(--ui-text);
   border: 1.5px solid var(--ui-border);
   border-radius: 999px;
-  padding: 7px 14px;
+  padding: 7px 15px;
   font-family: 'Nunito', sans-serif;
   font-weight: 800;
-  font-size: 12px;
+  font-size: 12.5px;
   cursor: pointer;
 }
 
@@ -375,14 +372,13 @@
 .nav-discord-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
   background: #5865f2;
   color: #fff;
   border: 1.5px solid #99aab5;
-  padding: 6px 14px;
+  padding: 7px 15px;
   border-radius: 999px;
   font-weight: 900;
-  font-size: 12px;
+  font-size: 12.5px;
   text-decoration: none;
 }
 
@@ -390,11 +386,11 @@
   background: rgba(244, 63, 94, 0.2);
   color: #fecdd3;
   border: 1.5px solid #fb7185;
-  padding: 6px 14px;
+  padding: 7px 15px;
   border-radius: 999px;
   font-family: 'Nunito', sans-serif;
   font-weight: 900;
-  font-size: 12px;
+  font-size: 12.5px;
   cursor: pointer;
 }
 
@@ -463,16 +459,26 @@
   cursor: pointer;
 }
 
-@media (max-width: 1120px) {
-  .nav-settings-label {
-    display: none;
+/* Medium desktop: wrap center tabs onto their own row so nothing EVER collides */
+@media (max-width: 1280px) and (min-width: 901px) {
+  .mlp-navbar {
+    flex-wrap: wrap;
+    row-gap: 8px;
   }
-  .nav-tab-btn {
-    padding: 0 9px;
-    font-size: 12px;
+  .nav-collapsible-body {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .nav-tabs-centered-beam {
+    order: 3;
+    flex: 0 0 100%;
+    justify-content: center;
+    padding-top: 8px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
   }
 }
 
+/* Mobile drawer */
 @media (max-width: 900px) {
   .mlp-navbar {
     flex-direction: column;
@@ -511,12 +517,12 @@
   .nav-tabs-centered-beam {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 7px;
+    gap: 8px;
   }
 
   .nav-tab-btn {
     width: 100%;
-    height: 38px;
+    height: 40px;
   }
 
   .nav-right-cluster {

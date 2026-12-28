@@ -34,31 +34,31 @@ interface NavbarProps {
 }
 
 const PONY_THEME_OPTIONS: { id: PonyThemeId; label: string }[] = [
-  { id: 'royal', label: '👑 Royal Equestria' },
-  { id: 'twilight', label: '🔮 Twilight Sparkle' },
-  { id: 'rainbow', label: '🌈 Rainbow Dash' },
-  { id: 'applejack', label: '🍎 Applejack' },
-  { id: 'rarity', label: '💎 Rarity' },
-  { id: 'fluttershy', label: '🦋 Fluttershy' },
-  { id: 'pinkie', label: '🎈 Pinkie Pie' },
+  { id: 'royal', label: 'Royal Equestria' },
+  { id: 'twilight', label: 'Twilight Sparkle' },
+  { id: 'rainbow', label: 'Rainbow Dash' },
+  { id: 'applejack', label: 'Applejack' },
+  { id: 'rarity', label: 'Rarity' },
+  { id: 'fluttershy', label: 'Fluttershy' },
+  { id: 'pinkie', label: 'Pinkie Pie' },
 ];
 
 const CONTRAST_MODE_OPTIONS: { id: ContrastModeId; label: string }[] = [
-  { id: 'standard', label: '✨ Standard' },
-  { id: 'uniform', label: '🫧 Uniform / Low-Glare' },
-  { id: 'light', label: '☀️ Light' },
-  { id: 'dark', label: '🌙 Dark' },
+  { id: 'standard', label: 'Standard' },
+  { id: 'uniform', label: 'Uniform / Low-Glare' },
+  { id: 'light', label: 'Light' },
+  { id: 'dark', label: 'Dark' },
 ];
 
 const FONT_SCALE_OPTIONS: { id: FontScaleId; label: string }[] = [
-  { id: 'normal', label: 'Aa 100% Text' },
-  { id: 'large', label: 'Aa 115% Text' },
-  { id: 'xlarge', label: 'Aa 130% Text' },
+  { id: 'normal', label: '100% Text' },
+  { id: 'large', label: '115% Text' },
+  { id: 'xlarge', label: '130% Text' },
 ];
 
 const FONT_FAMILY_OPTIONS: { id: FontFamilyId; label: string }[] = [
-  { id: 'default', label: '🔤 Default Font' },
-  { id: 'readable', label: '👓 Readable Font' },
+  { id: 'default', label: 'Default Font' },
+  { id: 'readable', label: 'Readable Font' },
 ];
 
 const DISCORD_INVITE_URL = 'https://discord.gg/7r3ZnU9N39';
@@ -86,7 +86,7 @@ export default function Navbar({
   const isAdmin = Boolean(user?.isAdmin === true || user?.is_admin === true);
   const displayPoints = user?.reward_points !== undefined ? user.reward_points : 500;
 
-  const statusLabel = user?.isVerified ? 'Verified ✓' : user?.isSafeMode ? 'Safe Mode 🔒' : 'Member';
+  const statusLabel = user?.isVerified ? 'Verified' : user?.isSafeMode ? 'Safe Mode' : 'Member';
   const statusColor = user?.isVerified ? '#34d399' : user?.isSafeMode ? '#fbbf24' : '#c084fc';
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -97,18 +97,18 @@ export default function Navbar({
   const [submittingBug, setSubmittingBug] = useState(false);
 
   const primaryNavItems = [
-    { id: 'hub', label: '🏰 Hub' },
-    { id: 'stable', label: '🐎 Decks' },
-    { id: 'collection', label: '📖 Binder' },
-    { id: 'shop', label: '🛍️ Shop' },
-    { id: 'arcade', label: '🎮 Arcade' },
-    { id: 'standings', label: '🏆 Standings' },
+    { id: 'hub', label: 'Hub' },
+    { id: 'stable', label: 'Decks' },
+    { id: 'collection', label: 'Binder' },
+    { id: 'shop', label: 'Shop' },
+    { id: 'arcade', label: 'Arcade' },
+    { id: 'standings', label: 'Standings' },
   ];
 
   const secondaryNavItems = [
-    { id: 'community', label: '🌍 Community Decks' },
-    { id: 'fanPage', label: '🎨 Fan Page' },
-    { id: 'rules', label: '📜 Rules' },
+    { id: 'community', label: 'Community Decks' },
+    { id: 'fanPage', label: 'Fan Page' },
+    { id: 'rules', label: 'Rules' },
   ];
 
   const handleSelectTab = (tabId: string) => {
@@ -160,7 +160,7 @@ export default function Navbar({
       }
 
       if (res.ok) {
-        alert('🐞 Thank you! Your bug report has been logged for review.');
+        alert('Thank you! Your bug report has been logged for review.');
         setBugSummary('');
         setShowBugModal(false);
       } else {
@@ -177,15 +177,14 @@ export default function Navbar({
     <>
       <nav className={`mlp-navbar ${mobileMenuOpen ? 'mobile-open' : ''}`}>
         <div className="nav-top-row">
-          <div className="nav-brand" onClick={() => handleSelectTab('hub')}>
-            <span className="nav-brand-crest">🦄</span>
+          <button type="button" className="nav-brand" onClick={() => handleSelectTab('hub')}>
             <span className="nav-brand-title">Equestria Clash</span>
-          </div>
+          </button>
 
           <div className="nav-mobile-quick-actions">
             {user ? (
               <div className="points-badge mobile-compact-points" title="Pony Points">
-                <span>🪙</span> {displayPoints.toLocaleString()}
+                {displayPoints.toLocaleString()} PP
               </div>
             ) : (
               <button
@@ -194,7 +193,7 @@ export default function Navbar({
                   setMobileMenuOpen(false);
                   onOpenAuth();
                 }}
-                className="auth-action-btn mobile-compact-login"
+                className="auth-action-btn"
               >
                 Login
               </button>
@@ -203,13 +202,13 @@ export default function Navbar({
             <button
               type="button"
               className="nav-icon-btn"
-              aria-label="Settings and more"
+              aria-label="Settings"
               onClick={() => {
                 setMobileMenuOpen(false);
                 setShowSettingsModal(true);
               }}
             >
-              ⚙
+              Settings
             </button>
 
             <button
@@ -219,7 +218,7 @@ export default function Navbar({
               aria-label="Toggle navigation menu"
               onClick={() => setMobileMenuOpen((prev) => !prev)}
             >
-              {mobileMenuOpen ? '✕' : '☰'}
+              {mobileMenuOpen ? 'Close' : 'Menu'}
             </button>
           </div>
         </div>
@@ -243,7 +242,7 @@ export default function Navbar({
                 className={`nav-tab-btn tab-admin ${currentTab === 'admin' ? 'active' : ''}`}
                 onClick={() => handleSelectTab('admin')}
               >
-                🛡️ Admin
+                Admin
               </button>
             )}
           </div>
@@ -251,7 +250,7 @@ export default function Navbar({
           <div className="nav-right-cluster">
             {user && (
               <div className="points-badge desktop-only-points" title="Pony Points">
-                <span>🪙</span> {displayPoints.toLocaleString()} PP
+                {displayPoints.toLocaleString()} PP
               </div>
             )}
 
@@ -263,9 +262,8 @@ export default function Navbar({
                 setShowSettingsModal(true);
               }}
               title="Settings, Themes, Community Links & Help"
-              aria-label="Open Settings"
             >
-              ⚙ <span className="nav-settings-label">Settings</span>
+              Settings
             </button>
 
             {user ? (
@@ -303,19 +301,19 @@ export default function Navbar({
         </div>
       </nav>
 
-      {/* Consolidated Settings, Accessibility & Extra Links Modal */}
+      {/* Consolidated Settings & Menu Modal */}
       {showSettingsModal && (
         <div className="nav-bug-backdrop" onClick={() => setShowSettingsModal(false)}>
           <div className="nav-settings-modal" onClick={(e) => e.stopPropagation()}>
             <div className="nav-settings-head">
-              <h3>⚙ Settings &amp; Menu</h3>
+              <h3>Settings &amp; Menu</h3>
               <button
                 type="button"
                 className="nav-modal-close"
                 onClick={() => setShowSettingsModal(false)}
                 aria-label="Close settings"
               >
-                ✕
+                X
               </button>
             </div>
 
@@ -389,7 +387,7 @@ export default function Navbar({
                   className={`nav-bug-report-btn ${reduceMotion ? 'is-dev-active' : ''}`}
                   onClick={() => setReduceMotion(!reduceMotion)}
                 >
-                  {reduceMotion ? '🧊 Motion: OFF' : '✨ Motion: ON'}
+                  {reduceMotion ? 'Motion: OFF' : 'Motion: ON'}
                 </button>
 
                 {isAdmin && (
@@ -401,7 +399,7 @@ export default function Navbar({
                       onToggleDevMode();
                     }}
                   >
-                    {devMode ? '🧪 DEV: ON' : '🧪 DEV: OFF'}
+                    {devMode ? 'DEV: ON' : 'DEV: OFF'}
                   </button>
                 )}
               </div>
@@ -443,7 +441,7 @@ export default function Navbar({
                     onOpenTutorial();
                   }}
                 >
-                  📘 Tutorial
+                  Tutorial
                 </button>
 
                 <button
@@ -454,7 +452,7 @@ export default function Navbar({
                     setShowBugModal(true);
                   }}
                 >
-                  🐞 Report Bug
+                  Report Bug
                 </button>
               </div>
             </div>
@@ -466,13 +464,13 @@ export default function Navbar({
       {showBugModal && (
         <div className="nav-bug-backdrop" onClick={() => setShowBugModal(false)}>
           <div className="nav-bug-modal" onClick={(e) => e.stopPropagation()}>
-            <h3>🐞 Report a Bug</h3>
+            <h3>Report a Bug</h3>
             <p>
-              Spot a visual glitch, deck builder issue, shop bug, or card text typo? Send it straight to the dev queue!
+              Spot a visual glitch, deck builder issue, shop bug, or card text typo? Send it to the dev queue.
             </p>
             <form onSubmit={handleSubmitGlobalBug} className="nav-bug-form">
               <label>
-                Category:
+                Category
                 <select value={bugCategory} onChange={(e) => setBugCategory(e.target.value)}>
                   <option value="UI_UX">UI / Navigation / Display</option>
                   <option value="DECK_BUILDER">The Stable / Deck Builder</option>
@@ -502,7 +500,7 @@ export default function Navbar({
                   Cancel
                 </button>
                 <button type="submit" className="auth-action-btn" disabled={submittingBug}>
-                  {submittingBug ? 'Sending...' : 'Submit Bug Report 🐞'}
+                  {submittingBug ? 'Sending...' : 'Submit Report'}
                 </button>
               </div>
             </form>
