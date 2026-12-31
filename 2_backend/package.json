@@ -18,7 +18,7 @@
   },
   "devDependencies": {
     "@types/multer": "^2.3.0",
-    "sharp": "^0.35.5",
+    "sharp": "^0.35.6",
     "tesseract.js": "^7.0.0"
   }
 }

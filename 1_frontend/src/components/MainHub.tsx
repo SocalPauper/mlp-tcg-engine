@@ -1,6 +1,7 @@
 ﻿import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useAuth } from '../App';
 import { getApiBaseUrl, getWsBaseUrl } from '../config';
+import { getMenuAssetUrl, MenuAssetSlot } from '../config/menuAssets';
 import { fetchWithSWR, invalidateTabCache } from '../utils/tabCache';
 import { LiveGameState } from './GameBoard';
 import { LobbySnapshot } from './MatchLobbyView';
@@ -54,6 +55,25 @@ interface MainHubProps {
 type LobbyFilter = 'ALL' | 'CASUAL' | 'RANKED' | 'OPEN';
 type PlaySubAction = 'QUEUE' | 'HOST' | 'JOIN_CODE';
 
+interface MenuCardDef {
+  id: string;
+  title: string;
+  subtitle: string;
+  assetSlot: MenuAssetSlot;
+  action: 'PLAY_MODAL' | 'TAB' | 'ACCOUNT_NOTE';
+  targetTab?: string;
+}
+
+const MENU_CARDS: MenuCardDef[] = [
+  { id: 'stable', title: 'The Stable', subtitle: 'Decks & Loadouts', assetSlot: 'stable', action: 'TAB', targetTab: 'stable' },
+  { id: 'collection', title: 'Card Binder', subtitle: 'Collection', assetSlot: 'binder', action: 'TAB', targetTab: 'collection' },
+  { id: 'shop', title: 'Canterlot Shop', subtitle: 'Packs & Deals', assetSlot: 'shop', action: 'TAB', targetTab: 'shop' },
+  { id: 'play', title: 'Play a Match', subtitle: 'Quick / Casual / Ranked', assetSlot: 'play', action: 'PLAY_MODAL' },
+  { id: 'arcade', title: 'Pony Arcade', subtitle: 'Mini-Games', assetSlot: 'arcade', action: 'TAB', targetTab: 'arcade' },
+  { id: 'standings', title: 'Standings', subtitle: 'Ladder & MMR', assetSlot: 'standings', action: 'TAB', targetTab: 'standings' },
+  { id: 'account', title: 'My Account', subtitle: 'Settings & Theme', assetSlot: 'account', action: 'ACCOUNT_NOTE' },
+];
+
 const CARD_BACK_FALLBACK =
   'https://pub-7c3c4a1adbf240ddbb5c65941361f846.r2.dev/cards/CardBack.webp';
 
@@ -105,10 +125,10 @@ const DEFAULT_STARTER_DECKS: SelectableDeck[] = [
 const DEFAULT_SITE_UPDATES: SiteUpdateEntry[] = [
   {
     id: 'default-1',
-    title: 'Streamlined Main Hub & Live Lobby Browser',
+    title: '1-Point Perspective Playmat Menu',
     date: 'Dec 2026',
     snippet:
-      'Removed lobby chat for a clean Quick Play / Casual / Ranked flow, prominent 3-slot Deckbox Loadout bar, and a full-width Live Match Lobby browser.',
+      'Pick any destination from your fanned hand of cards to cast it onto the tabletop playmat.',
   },
   {
     id: 'default-2',
@@ -187,7 +207,7 @@ function formatDuration(totalSeconds: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
-export default function MainHub({ onMatchJoined }: MainHubProps) {
+export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) {
   const { user, updateUserPoints, refreshUserSession } = useAuth();
   const isGuest = !user;
   const isAdmin = Boolean(user?.isAdmin === true || user?.is_admin === true);
@@ -196,6 +216,15 @@ export default function MainHub({ onMatchJoined }: MainHubProps) {
 
   const [showAlphaTesterModal, setShowAlphaTesterModal] = useState(false);
   const [claimingAlphaTester, setClaimingAlphaTester] = useState(false);
+
+  const [settingsMap, setSettingsMap] = useState<Record<string, string>>({});
+  const [customBgUrl, setCustomBgUrl] = useState<string>('');
+  const [bgOpacity, setBgOpacity] = useState<number>(1);
+
+  // Tabletop playmat card animation state
+  const [hoveredCardId, setHoveredCardId] = useState<string | null>(null);
+  const [placingCardId, setPlacingCardId] = useState<string | null>(null);
+  const [showPlayStageModal, setShowPlayStageModal] = useState(false);
 
   const storageKey = getLoadoutStorageKey(user?.id);
   const hydratedKeyRef = useRef<string>(storageKey);
@@ -257,9 +286,6 @@ export default function MainHub({ onMatchJoined }: MainHubProps) {
 
   const [siteUpdates, setSiteUpdates] = useState<SiteUpdateEntry[]>(DEFAULT_SITE_UPDATES);
   const [showUpdatesDrawer, setShowUpdatesDrawer] = useState(false);
-
-  const [customBgUrl, setCustomBgUrl] = useState<string>('');
-  const [bgOpacity, setBgOpacity] = useState<number>(1);
 
   const [playerDisplayName] = useState<string>(
     () => user?.displayName || user?.username || `Pony_${Math.floor(100 + Math.random() * 900)}`
@@ -362,6 +388,7 @@ export default function MainHub({ onMatchJoined }: MainHubProps) {
         { maxAgeMs: 25_000, forceRefresh }
       );
       if (data?.success && data.settings) {
+        setSettingsMap(data.settings);
         if (data.settings.bg_hub) setCustomBgUrl(data.settings.bg_hub);
         if (data.settings.bg_hub_opacity !== undefined) {
           setBgOpacity(parseFloat(data.settings.bg_hub_opacity));
@@ -579,6 +606,7 @@ export default function MainHub({ onMatchJoined }: MainHubProps) {
           handoffToMatchRef.current = true;
           setIsSearchingQueue(false);
           setPlayMenuMode(null);
+          setShowPlayStageModal(false);
           setShowHostModal(false);
           setShowQuickPlayStarterModal(false);
           onMatchJoined(socket, data.state, data.seat, data.lobby);
@@ -642,6 +670,7 @@ export default function MainHub({ onMatchJoined }: MainHubProps) {
     }
     const token = localStorage.getItem('token') || undefined;
     setPlayMenuMode(null);
+    setShowPlayStageModal(false);
     setActiveQueueCriteria({ mode: modeToUse, matchFormat: resolvedFormat });
     setQueueElapsedSec(0);
     setIsSearchingQueue(true);
@@ -700,6 +729,7 @@ export default function MainHub({ onMatchJoined }: MainHubProps) {
     const trimmedPass = privatePassword.trim();
     setShowHostModal(false);
     setPlayMenuMode(null);
+    setShowPlayStageModal(false);
     wsRef.current.send(
       JSON.stringify({
         type: 'CREATE_ROOM',
@@ -770,6 +800,7 @@ export default function MainHub({ onMatchJoined }: MainHubProps) {
     }
     const token = localStorage.getItem('token') || undefined;
     setPlayMenuMode(null);
+    setShowPlayStageModal(false);
     if (action === 'JOIN') {
       wsRef.current.send(
         JSON.stringify({
@@ -867,6 +898,24 @@ export default function MainHub({ onMatchJoined }: MainHubProps) {
     setPlayMenuMode(mode);
   };
 
+  const handlePlaymatCardClick = (card: MenuCardDef) => {
+    if (placingCardId) return;
+    setPlacingCardId(card.id);
+    setHoveredCardId(card.id);
+
+    window.setTimeout(() => {
+      setPlacingCardId(null);
+      if (card.action === 'PLAY_MODAL') {
+        setShowPlayStageModal(true);
+      } else if (card.action === 'TAB' && card.targetTab && onNavigateTab) {
+        onNavigateTab(card.targetTab);
+      } else if (card.action === 'ACCOUNT_NOTE') {
+        const trigger = document.querySelector<HTMLButtonElement>('.nav-settings-trigger');
+        if (trigger) trigger.click();
+      }
+    }, 460);
+  };
+
   const filteredRooms = liveRooms.filter((room) => {
     if (lobbyFilter === 'CASUAL') return room.mode === 'Casual';
     if (lobbyFilter === 'RANKED') return room.mode === 'Ranked';
@@ -874,58 +923,52 @@ export default function MainHub({ onMatchJoined }: MainHubProps) {
     return true;
   });
 
+  const uiBgUrl = getMenuAssetUrl('background', settingsMap);
+  const uiMatUrl = getMenuAssetUrl('playmat', settingsMap);
+  const resolvedBackdrop = uiBgUrl || customBgUrl;
+
   return (
     <div
-      className="hub-container"
+      className={`hub-playmat-root ${placingCardId ? 'is-placing-card' : ''}`}
       style={{
-        backgroundImage: customBgUrl ? `url(${customBgUrl})` : undefined,
-        backgroundBlendMode: customBgUrl ? 'overlay' : undefined,
+        backgroundImage: resolvedBackdrop ? `url(${resolvedBackdrop})` : undefined,
       }}
     >
-      {customBgUrl && (
-        <div
-          style={{
-            position: 'absolute',
-            inset: 0,
-            background: '#150624',
-            opacity: 1 - bgOpacity,
-            zIndex: 1,
-            pointerEvents: 'none',
-          }}
-        />
+      <div
+        className="hub-backdrop-scrim"
+        style={{ opacity: customBgUrl ? 1 - bgOpacity : 0.45 }}
+      />
+
+      {/* Alpha banner tucked cleanly at top */}
+      {(canClaimAlphaTester || isAlphaTester) && (
+        <div className="hub-alpha-banner hub-alpha-floating">
+          <div>
+            <strong>
+              {isAlphaTester ? 'Alpha Tester Mode Active' : 'Alpha Playtester Grant Available'}
+            </strong>
+            <span>
+              {isAlphaTester
+                ? '1,000,000 Pony Points and full catalog access enabled.'
+                : 'Claim 1,000,000 Pony Points and unlock every card.'}
+            </span>
+          </div>
+          {canClaimAlphaTester && (
+            <button
+              type="button"
+              className="mlp-cloud-btn small-pill"
+              onClick={() => setShowAlphaTesterModal(true)}
+            >
+              Activate Alpha Mode
+            </button>
+          )}
+        </div>
       )}
 
-      <div className="hub-clean-shell">
-        {(canClaimAlphaTester || isAlphaTester) && (
-          <div className="hub-alpha-banner">
-            <div>
-              <strong>
-                {isAlphaTester
-                  ? 'Alpha Tester Mode Active'
-                  : 'Alpha Playtester Grant Available'}
-              </strong>
-              <span>
-                {isAlphaTester
-                  ? '1,000,000 Pony Points and full catalog access enabled.'
-                  : 'Claim 1,000,000 Pony Points and unlock every card to test decks and interactions.'}
-              </span>
-            </div>
-            {canClaimAlphaTester && (
-              <button
-                type="button"
-                className="mlp-cloud-btn small-pill"
-                onClick={() => setShowAlphaTesterModal(true)}
-              >
-                Activate Alpha Mode
-              </button>
-            )}
-          </div>
-        )}
-
-        {/* HERO: 3 BIG, SIMPLE PRIMARY CARDS */}
-        <header className="hub-hero-header">
-          <div className="hub-hero-top">
-            <h1 className="hub-hero-title">Equestria Clash</h1>
+      {/* 1-POINT PERSPECTIVE TABLETOP STAGE */}
+      <div className="playmat-stage">
+        <header className="playmat-hud-header">
+          <h1 className="hub-hero-title">Equestria Clash</h1>
+          <div className="playmat-hud-actions">
             <button
               type="button"
               className="hub-patch-link"
@@ -933,261 +976,347 @@ export default function MainHub({ onMatchJoined }: MainHubProps) {
             >
               Patch Notes
             </button>
-          </div>
-          <p className="hub-hero-subtitle">
-            Pick a mode to start a duel, or join a live table below.
-          </p>
-
-          <div className="hub-primary-cta-grid three-col">
             <button
               type="button"
-              className="hub-mode-card quick"
-              onClick={() => setShowQuickPlayStarterModal(true)}
+              className="hub-patch-link"
+              onClick={() => setShowDeckPickerModal(true)}
             >
-              <span className="hub-mode-kicker">Starter Decks Only</span>
-              <strong className="hub-mode-title">Quick Play</strong>
-              <span className="hub-mode-desc">
-                Best of 1 match against a random opponent using only starter decks.
-              </span>
-              <span className="hub-mode-cta">Choose Starter Deck</span>
-            </button>
-
-            <button
-              type="button"
-              className="hub-mode-card casual"
-              onClick={() => openPlayMenu('Casual')}
-            >
-              <span className="hub-mode-kicker">Bo1 or Bo3</span>
-              <strong className="hub-mode-title">Casual Match</strong>
-              <span className="hub-mode-desc">
-                Quick queue, host a custom table, or join a friend by room code.
-              </span>
-              <span className="hub-mode-cta">Open Casual Menu</span>
-            </button>
-
-            <button
-              type="button"
-              className="hub-mode-card ranked"
-              onClick={() => openPlayMenu('Ranked')}
-            >
-              <span className="hub-mode-kicker">Best of 3 Only</span>
-              <strong className="hub-mode-title">Ranked Match</strong>
-              <span className="hub-mode-desc">
-                5 placement matches and Season 1 ladder MMR using your loadout.
-              </span>
-              <span className="hub-mode-cta">Enter Ranked</span>
+              Loadout ({activeDeckboxIds.length}/{MAX_DECKBOX_SLOTS})
             </button>
           </div>
         </header>
 
-        {/* PROMINENT VISUAL 3-SLOT DECKBOX LOADOUT */}
-        <section className="cloud-panel hub-loadout-bar">
-          <div className="hub-loadout-bar-head">
-            <div>
-              <h3 style={{ margin: 0 }}>Active Deckbox Loadout</h3>
-              <p className="hub-lobby-sub">
-                {activeDeckboxIds.length}/{MAX_DECKBOX_SLOTS} decks packed for Casual and Ranked Best-of-3 matches
-              </p>
+        {/* Receding Playmat Surface */}
+        <div className="playmat-perspective-wrap">
+          <div
+            className={`playmat-surface ${hoveredCardId ? 'has-target' : ''} ${
+              placingCardId ? 'pulse-active' : ''
+            }`}
+            style={{
+              backgroundImage: uiMatUrl ? `url(${uiMatUrl})` : undefined,
+            }}
+          >
+            <div className="playmat-stitched-border" />
+            <div className="playmat-target-ring">
+              <div className="playmat-target-inner" />
+              {placingCardId && <div className="playmat-magic-ripple" />}
             </div>
-            <button
-              type="button"
-              className="mlp-cloud-btn small-pill"
-              onClick={() => {
-                setDeckboxNotice(null);
-                setShowDeckPickerModal(true);
-              }}
-            >
-              Edit Loadout
-            </button>
+            <div className="playmat-prompt-text">
+              {hoveredCardId
+                ? MENU_CARDS.find((c) => c.id === hoveredCardId)?.subtitle
+                : 'Choose a card to cast onto the playmat'}
+            </div>
           </div>
+        </div>
 
-          <div className="hub-loadout-slots-grid">
-            {[0, 1, 2].map((slotIdx) => {
-              const deckId = activeDeckboxIds[slotIdx];
-              const deckObj = deckId ? getDeckById(deckId) : null;
-              const isLead = slotIdx === 0;
-              return (
-                <div
-                  key={slotIdx}
-                  className={`hub-loadout-slot ${deckObj ? 'filled' : 'empty'} ${
-                    isLead && deckObj ? 'lead' : ''
-                  }`}
+        {/* Fanned Hand of 7 Cards */}
+        <nav className="playmat-hand-fan" aria-label="Main Menu Cards">
+          {MENU_CARDS.map((card, index) => {
+            const centerOffset = index - (MENU_CARDS.length - 1) / 2;
+            const isHero = card.id === 'play';
+            const isHovered = hoveredCardId === card.id;
+            const isPlacing = placingCardId === card.id;
+            const cardArtUrl = getMenuAssetUrl(card.assetSlot, settingsMap);
+
+            return (
+              <button
+                key={card.id}
+                type="button"
+                className={`menu-card ${isHero ? 'is-hero' : ''} ${
+                  isHovered ? 'is-hovered' : ''
+                } ${isPlacing ? 'is-placing' : ''} ${
+                  placingCardId && !isPlacing ? 'is-dismissed' : ''
+                }`}
+                style={
+                  {
+                    '--fan-offset': centerOffset,
+                    '--fan-abs': Math.abs(centerOffset),
+                  } as React.CSSProperties
+                }
+                onMouseEnter={() => setHoveredCardId(card.id)}
+                onMouseLeave={() => setHoveredCardId(null)}
+                onFocus={() => setHoveredCardId(card.id)}
+                onBlur={() => setHoveredCardId(null)}
+                onClick={() => handlePlaymatCardClick(card)}
+              >
+                <div className="menu-card-foil" />
+                <div className="menu-card-art">
+                  <img
+                    src={cardArtUrl}
+                    alt={card.title}
+                    onError={(e) => {
+                      (e.currentTarget as HTMLImageElement).style.display = 'none';
+                    }}
+                  />
+                  <span className="menu-card-art-fallback">{card.title.charAt(0)}</span>
+                </div>
+                <div className="menu-card-footer">
+                  <span className="menu-card-title">{card.title}</span>
+                  <span className="menu-card-sub">{card.subtitle}</span>
+                </div>
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+
+      {/* PLAY A MATCH MODAL (Centered on Desktop, Full-Screen on Mobile) */}
+      {showPlayStageModal && (
+        <div
+          className="hub-modal-backdrop hub-play-stage-backdrop"
+          onClick={() => setShowPlayStageModal(false)}
+        >
+          <div
+            className="hub-picker-modal hub-play-stage-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="hub-modal-head">
+              <div>
+                <span className="hub-modal-kicker">Play a Match</span>
+                <h3 style={{ margin: 0, color: 'var(--ui-highlight)' }}>
+                  Choose Mode &amp; Live Lobbies
+                </h3>
+              </div>
+              <button
+                type="button"
+                className="hub-close-x"
+                onClick={() => setShowPlayStageModal(false)}
+                aria-label="Close Play Menu"
+              >
+                X
+              </button>
+            </div>
+
+            <div className="hub-primary-cta-grid three-col" style={{ marginBottom: '22px' }}>
+              <button
+                type="button"
+                className="hub-mode-card quick"
+                onClick={() => setShowQuickPlayStarterModal(true)}
+              >
+                <span className="hub-mode-kicker">Starter Decks Only</span>
+                <strong className="hub-mode-title">Quick Play</strong>
+                <span className="hub-mode-desc">
+                  Best of 1 match using only starter decks.
+                </span>
+                <span className="hub-mode-cta">Choose Starter Deck</span>
+              </button>
+
+              <button
+                type="button"
+                className="hub-mode-card casual"
+                onClick={() => openPlayMenu('Casual')}
+              >
+                <span className="hub-mode-kicker">Bo1 or Bo3</span>
+                <strong className="hub-mode-title">Casual Match</strong>
+                <span className="hub-mode-desc">
+                  Queue, host a custom table, or join by code.
+                </span>
+                <span className="hub-mode-cta">Open Casual Menu</span>
+              </button>
+
+              <button
+                type="button"
+                className="hub-mode-card ranked"
+                onClick={() => openPlayMenu('Ranked')}
+              >
+                <span className="hub-mode-kicker">Best of 3 Only</span>
+                <strong className="hub-mode-title">Ranked Match</strong>
+                <span className="hub-mode-desc">
+                  5 placement matches &amp; Season 1 ladder MMR.
+                </span>
+                <span className="hub-mode-cta">Enter Ranked</span>
+              </button>
+            </div>
+
+            {/* Active 3-Slot Deckbox */}
+            <div className="cloud-panel hub-loadout-bar" style={{ marginBottom: '20px', padding: '18px' }}>
+              <div className="hub-loadout-bar-head">
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '16px' }}>Active Deckbox Loadout</h3>
+                  <p className="hub-lobby-sub">
+                    {activeDeckboxIds.length}/{MAX_DECKBOX_SLOTS} decks packed for BO3
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="mlp-cloud-btn small-pill"
                   onClick={() => {
                     setDeckboxNotice(null);
                     setShowDeckPickerModal(true);
                   }}
                 >
-                  {deckObj ? (
-                    <>
-                      <img
-                        src={deckObj.mane_image_url || CARD_BACK_FALLBACK}
-                        alt={deckObj.name}
-                        onError={(e) => {
-                          (e.currentTarget as HTMLImageElement).src = CARD_BACK_FALLBACK;
-                        }}
-                      />
-                      <div className="hub-loadout-slot-meta">
-                        <span className="hub-loadout-slot-badge">
-                          {isLead ? 'Lead Deck' : `Swap Slot ${slotIdx + 1}`}
+                  Edit Loadout
+                </button>
+              </div>
+              <div className="hub-loadout-slots-grid">
+                {[0, 1, 2].map((slotIdx) => {
+                  const deckId = activeDeckboxIds[slotIdx];
+                  const deckObj = deckId ? getDeckById(deckId) : null;
+                  const isLead = slotIdx === 0;
+                  return (
+                    <div
+                      key={slotIdx}
+                      className={`hub-loadout-slot ${deckObj ? 'filled' : 'empty'} ${
+                        isLead && deckObj ? 'lead' : ''
+                      }`}
+                      onClick={() => {
+                        setDeckboxNotice(null);
+                        setShowDeckPickerModal(true);
+                      }}
+                    >
+                      {deckObj ? (
+                        <>
+                          <img
+                            src={deckObj.mane_image_url || CARD_BACK_FALLBACK}
+                            alt={deckObj.name}
+                            onError={(e) => {
+                              (e.currentTarget as HTMLImageElement).src = CARD_BACK_FALLBACK;
+                            }}
+                          />
+                          <div className="hub-loadout-slot-meta">
+                            <span className="hub-loadout-slot-badge">
+                              {isLead ? 'Lead Deck' : `Swap Slot ${slotIdx + 1}`}
+                            </span>
+                            <strong>{deckObj.name}</strong>
+                            <span className="hub-loadout-slot-el">
+                              {deckObj.element} / {deckObj.is_starter ? 'Starter' : 'Custom'}
+                            </span>
+                          </div>
+                        </>
+                      ) : (
+                        <div className="hub-loadout-empty-copy">
+                          <span>+ Add Swap Deck {slotIdx + 1}</span>
+                          <small>Optional for BO3</small>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Live Match Lobby */}
+            <div className="cloud-panel hub-lobby-panel" style={{ padding: '18px' }}>
+              <div className="hub-lobby-topbar">
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '16px' }}>Live Match Lobby</h3>
+                  <p className="hub-lobby-sub">
+                    {filteredRooms.length} room{filteredRooms.length === 1 ? '' : 's'} shown
+                  </p>
+                </div>
+                <div className="hub-lobby-actions">
+                  <button
+                    type="button"
+                    className="mlp-cloud-btn small-pill"
+                    onClick={() => setShowHostModal(true)}
+                  >
+                    + Host Lobby
+                  </button>
+                  <button
+                    type="button"
+                    className="mlp-cloud-btn secondary small-pill"
+                    onClick={handleRefreshRooms}
+                  >
+                    Refresh
+                  </button>
+                </div>
+              </div>
+
+              <div className="hub-lobby-controls">
+                <div className="hub-filter-pills">
+                  {(['ALL', 'CASUAL', 'RANKED', 'OPEN'] as LobbyFilter[]).map((f) => (
+                    <button
+                      key={f}
+                      type="button"
+                      className={`hub-filter-pill ${lobbyFilter === f ? 'active' : ''}`}
+                      onClick={() => setLobbyFilter(f)}
+                    >
+                      {f === 'ALL'
+                        ? 'All'
+                        : f === 'CASUAL'
+                        ? 'Casual'
+                        : f === 'RANKED'
+                        ? 'Ranked'
+                        : 'Open Only'}
+                    </button>
+                  ))}
+                </div>
+
+                <form onSubmit={handleJoinByCode} className="hub-code-form">
+                  <input
+                    type="text"
+                    className="hub-input"
+                    placeholder="Room Code"
+                    value={joinCodeInput}
+                    onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
+                    maxLength={8}
+                  />
+                  <button type="submit" className="mlp-cloud-btn secondary small-pill">
+                    Join Code
+                  </button>
+                </form>
+              </div>
+
+              {filteredRooms.length === 0 ? (
+                <div className="hub-empty-rooms">
+                  <strong>No matching lobbies right now</strong>
+                  <p>Host a custom table or pick Quick Play, Casual, or Ranked above.</p>
+                </div>
+              ) : (
+                <div className="hub-rooms-grid">
+                  {filteredRooms.map((room) => (
+                    <div key={room.code} className="hub-room-card">
+                      <div className="hub-room-card-top">
+                        <span className="hub-room-code">
+                          {room.hasPassword ? 'Private / ' : 'Open / '}
+                          {room.code}
                         </span>
-                        <strong>{deckObj.name}</strong>
-                        <span className="hub-loadout-slot-el">
-                          {deckObj.element} / {deckObj.is_starter ? 'Starter' : 'Custom'}
+                        <span className={`hub-room-mode-tag ${room.mode.toLowerCase()}`}>
+                          {room.mode} {room.matchFormat || 'BO1'}
                         </span>
                       </div>
-                    </>
-                  ) : (
-                    <div className="hub-loadout-empty-copy">
-                      <span>+ Add Swap Deck {slotIdx + 1}</span>
-                      <small>Optional for BO3</small>
+                      <div className="hub-room-name">{room.name}</div>
+                      <div className="hub-room-details">
+                        Host: <strong>{room.host}</strong> — {room.playerCount}/2 — {room.status}
+                      </div>
+                      <div className="hub-room-card-actions">
+                        {room.status === 'Waiting' && room.playerCount < 2 ? (
+                          <button
+                            type="button"
+                            className="mlp-cloud-btn small-pill"
+                            onClick={() => handleRoomButtonClick(room, 'JOIN')}
+                          >
+                            Join Match
+                          </button>
+                        ) : room.allowSpectators ? (
+                          <button
+                            type="button"
+                            className="mlp-cloud-btn secondary small-pill"
+                            onClick={() => handleRoomButtonClick(room, 'SPECTATE')}
+                          >
+                            Spectate
+                          </button>
+                        ) : (
+                          <span className="hub-private-badge">Private View</span>
+                        )}
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            className="mlp-cloud-btn small-pill danger-pill"
+                            onClick={() => handleAdminDestroyRoom(room.code, room.name)}
+                          >
+                            Destroy
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  )}
+                  ))}
                 </div>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* FULL-WIDTH LIVE MATCH LOBBY */}
-        <section className="cloud-panel hub-lobby-panel">
-          <div className="hub-lobby-topbar">
-            <div>
-              <h3 style={{ margin: 0 }}>Live Match Lobby</h3>
-              <p className="hub-lobby-sub">
-                {filteredRooms.length} room{filteredRooms.length === 1 ? '' : 's'} shown — join an open seat or spectate live games
-              </p>
-            </div>
-
-            <div className="hub-lobby-actions">
-              <button
-                type="button"
-                className="mlp-cloud-btn small-pill"
-                onClick={() => setShowHostModal(true)}
-              >
-                + Host Custom Lobby
-              </button>
-              <button
-                type="button"
-                className="mlp-cloud-btn secondary small-pill"
-                onClick={handleRefreshRooms}
-              >
-                Refresh
-              </button>
-            </div>
-          </div>
-
-          <div className="hub-lobby-controls">
-            <div className="hub-filter-pills">
-              {(['ALL', 'CASUAL', 'RANKED', 'OPEN'] as LobbyFilter[]).map((f) => (
-                <button
-                  key={f}
-                  type="button"
-                  className={`hub-filter-pill ${lobbyFilter === f ? 'active' : ''}`}
-                  onClick={() => setLobbyFilter(f)}
-                >
-                  {f === 'ALL'
-                    ? 'All'
-                    : f === 'CASUAL'
-                    ? 'Casual'
-                    : f === 'RANKED'
-                    ? 'Ranked'
-                    : 'Open Only'}
-                </button>
-              ))}
-            </div>
-
-            <form onSubmit={handleJoinByCode} className="hub-code-form">
-              <input
-                type="text"
-                className="hub-input"
-                placeholder="Room Code (e.g. AB12CD)"
-                value={joinCodeInput}
-                onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
-                maxLength={8}
-              />
-              <button type="submit" className="mlp-cloud-btn secondary small-pill">
-                Join Code
-              </button>
-              {isAdmin && joinCodeInput.trim().length > 0 && (
-                <button
-                  type="button"
-                  className="mlp-cloud-btn small-pill danger-pill"
-                  onClick={() => handleAdminDestroyRoom(joinCodeInput)}
-                >
-                  Destroy
-                </button>
               )}
-            </form>
+            </div>
           </div>
-
-          {filteredRooms.length === 0 ? (
-            <div className="hub-empty-rooms">
-              <strong>No matching lobbies right now</strong>
-              <p>Host a custom table or pick Quick Play, Casual, or Ranked above.</p>
-              <button
-                type="button"
-                className="mlp-cloud-btn small-pill"
-                onClick={() => setShowHostModal(true)}
-              >
-                + Host Custom Lobby
-              </button>
-            </div>
-          ) : (
-            <div className="hub-rooms-grid">
-              {filteredRooms.map((room) => (
-                <div key={room.code} className="hub-room-card">
-                  <div className="hub-room-card-top">
-                    <span className="hub-room-code">
-                      {room.hasPassword ? 'Private / ' : 'Open / '}
-                      {room.code}
-                    </span>
-                    <span className={`hub-room-mode-tag ${room.mode.toLowerCase()}`}>
-                      {room.mode} {room.matchFormat || 'BO1'}
-                    </span>
-                  </div>
-
-                  <div className="hub-room-name">{room.name}</div>
-                  <div className="hub-room-details">
-                    Host: <strong>{room.host}</strong> — {room.playerCount}/2 Seated — {room.status}
-                  </div>
-
-                  <div className="hub-room-card-actions">
-                    {room.status === 'Waiting' && room.playerCount < 2 ? (
-                      <button
-                        type="button"
-                        className="mlp-cloud-btn small-pill"
-                        onClick={() => handleRoomButtonClick(room, 'JOIN')}
-                      >
-                        Join Match
-                      </button>
-                    ) : room.allowSpectators ? (
-                      <button
-                        type="button"
-                        className="mlp-cloud-btn secondary small-pill"
-                        onClick={() => handleRoomButtonClick(room, 'SPECTATE')}
-                      >
-                        Spectate
-                      </button>
-                    ) : (
-                      <span className="hub-private-badge">Private View</span>
-                    )}
-
-                    {isAdmin && (
-                      <button
-                        type="button"
-                        className="mlp-cloud-btn small-pill danger-pill"
-                        onClick={() => handleAdminDestroyRoom(room.code, room.name)}
-                      >
-                        Destroy
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-      </div>
+        </div>
+      )}
 
       {/* PLAY SUB-MENU MODAL */}
       {playMenuMode && (
@@ -1500,22 +1629,6 @@ export default function MainHub({ onMatchJoined }: MainHubProps) {
               <li>1,000,000 Pony Points</li>
               <li>Complete Playset Access to Every Card in the Database</li>
             </ul>
-            <div
-              style={{
-                background: 'rgba(244, 63, 94, 0.16)',
-                border: '1.5px solid #fb7185',
-                borderRadius: '14px',
-                padding: '12px 14px',
-                fontSize: '13px',
-                color: '#fecdd3',
-                lineHeight: 1.5,
-                marginBottom: '18px',
-              }}
-            >
-              <strong>Alpha Reset Acknowledgment:</strong> Any Pony Points, unlocked cards, or
-              progression earned during the initial Alpha period will likely be{' '}
-              <strong>erased / reset</strong> when Alpha testing concludes.
-            </div>
             <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
               <button
                 type="button"
@@ -1532,9 +1645,7 @@ export default function MainHub({ onMatchJoined }: MainHubProps) {
                 disabled={claimingAlphaTester}
                 onClick={handleClaimAlphaTester}
               >
-                {claimingAlphaTester
-                  ? 'Activating Alpha Mode...'
-                  : 'I Understand — Activate Alpha Tester Mode'}
+                {claimingAlphaTester ? 'Activating...' : 'Activate Alpha Tester Mode'}
               </button>
             </div>
           </div>

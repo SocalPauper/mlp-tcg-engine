@@ -38,18 +38,46 @@
   gap: 8px;
 }
 
-.nav-icon-btn,
+/* Compact 3-bar hamburger button (mobile only) */
 .nav-mobile-hamburger {
-  background: rgba(255, 255, 255, 0.09);
-  color: #fff;
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  width: 38px;
+  height: 36px;
+  padding: 0;
+  background: rgba(255, 255, 255, 0.08);
   border: 1.5px solid var(--ui-nav-border-top);
-  border-radius: 999px;
-  padding: 6px 12px;
-  font-family: 'Nunito', sans-serif;
-  font-weight: 800;
-  font-size: 12px;
+  border-radius: 10px;
   cursor: pointer;
-  white-space: nowrap;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.nav-mobile-hamburger:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.nav-ham-bar {
+  display: block;
+  width: 18px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--ui-text, #fff);
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+
+.mlp-navbar.mobile-open .nav-mobile-hamburger .nav-ham-bar:nth-child(1) {
+  transform: translateY(6px) rotate(45deg);
+}
+
+.mlp-navbar.mobile-open .nav-mobile-hamburger .nav-ham-bar:nth-child(2) {
+  opacity: 0;
+}
+
+.mlp-navbar.mobile-open .nav-mobile-hamburger .nav-ham-bar:nth-child(3) {
+  transform: translateY(-6px) rotate(-45deg);
 }
 
 .nav-collapsible-body {
@@ -91,7 +119,7 @@
   -webkit-text-fill-color: transparent;
 }
 
-/* Clean Primary Tabs */
+/* Clean Primary Tabs (PC) */
 .nav-tabs-centered-beam {
   display: flex;
   align-items: center;
@@ -459,7 +487,7 @@
   cursor: pointer;
 }
 
-/* Medium desktop: wrap center tabs onto their own row so nothing EVER collides */
+/* Medium desktop: wrap center tabs onto their own row so nothing collides */
 @media (max-width: 1280px) and (min-width: 901px) {
   .mlp-navbar {
     flex-wrap: wrap;
@@ -478,7 +506,7 @@
   }
 }
 
-/* Mobile drawer */
+/* Mobile compact hamburger drawer */
 @media (max-width: 900px) {
   .mlp-navbar {
     flex-direction: column;
@@ -495,8 +523,7 @@
     display: flex;
   }
 
-  .desktop-only-points,
-  .nav-settings-trigger {
+  .desktop-only-points {
     display: none;
   }
 
@@ -527,7 +554,14 @@
 
   .nav-right-cluster {
     width: 100%;
+    flex-wrap: wrap;
     justify-content: space-between;
+  }
+
+  .nav-settings-trigger {
+    width: 100%;
+    height: 38px;
+    text-align: center;
   }
 
   .user-profile-widget {

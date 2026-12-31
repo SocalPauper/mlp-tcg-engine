@@ -92,6 +92,20 @@ type AdminTabKey =
 
 type TicketClassKey = 'BUG' | 'FEATURE' | 'QOL' | 'PROPOSAL';
 
+const R2_UI_ASSETS_BASE = 'https://pub-7c3c4a1adbf240ddbb5c65941361f846.r2.dev/ui_assets';
+
+const UI_ASSET_SLOTS = [
+  { key: 'main_menu_background', label: 'Main Menu Background', ratio: '16:9 (1920x1080)' },
+  { key: 'main_menu_playmat',    label: 'Playmat Texture',      ratio: '16:9 (1920x1080)' },
+  { key: 'menu_card_play',       label: 'Card: Play a Match',   ratio: '5:7 (600x840)' },
+  { key: 'menu_card_stable',     label: 'Card: The Stable',     ratio: '5:7 (600x840)' },
+  { key: 'menu_card_binder',     label: 'Card: Card Binder',    ratio: '5:7 (600x840)' },
+  { key: 'menu_card_shop',       label: 'Card: Canterlot Shop', ratio: '5:7 (600x840)' },
+  { key: 'menu_card_arcade',     label: 'Card: Pony Arcade',    ratio: '5:7 (600x840)' },
+  { key: 'menu_card_standings',  label: 'Card: Standings',      ratio: '5:7 (600x840)' },
+  { key: 'menu_card_account',    label: 'Card: My Account',     ratio: '5:7 (600x840)' },
+];
+
 const PRIORITY_COLORS: Record<string, string> = {
   CRITICAL: '#ef4444',
   HIGH: '#f97316',
@@ -234,7 +248,7 @@ export default function AdminPanel() {
   });
   const [loadingStats, setLoadingStats] = useState(false);
 
-  // Site Updates & Patch Notes State (persisted in media/settings -> site_updates)
+  // Site Updates & Patch Notes State
   const [siteUpdatesList, setSiteUpdatesList] = useState<SiteUpdateEntry[]>(INITIAL_FALLBACK_UPDATES);
   const [newUpdateTitle, setNewUpdateTitle] = useState('');
   const [newUpdateDate, setNewUpdateDate] = useState('Dec 2026 • Patch Note');
@@ -258,7 +272,7 @@ export default function AdminPanel() {
   const [chatMessages, setChatMessages] = useState<ChatMessageItem[]>([]);
   const [loadingChat, setLoadingChat] = useState(false);
 
-  // Theme & Binder States
+  // Theme, UI Assets & Binder States
   const [selectedBgTab, setSelectedBgTab] = useState<string>('hub');
   const [settings, setSettings] = useState<Record<string, string>>({});
   const [opacity, setOpacity] = useState<number>(1.0);
@@ -266,6 +280,12 @@ export default function AdminPanel() {
   const [binderTitle, setBinderTitle] = useState<string>('Equestria Royal Archive');
   const [binderArtist, setBinderArtist] = useState<string>('Equestria Clash Design Team');
   const [savingBinderTitle, setSavingBinderTitle] = useState(false);
+
+  // Main Menu R2 ui_assets Uploader States
+  const [selectedUiAssetKey, setSelectedUiAssetKey] = useState<string>(UI_ASSET_SLOTS[0].key);
+  const [uploadingUiAsset, setUploadingUiAsset] = useState<boolean>(false);
+  const [uiAssetStatus, setUiAssetStatus] = useState<string | null>(null);
+  const [uiAssetCacheBust, setUiAssetCacheBust] = useState<number>(Date.now());
 
   // User Management & Moderation States
   const [userSearchQuery, setUserSearchQuery] = useState('');
@@ -320,7 +340,7 @@ export default function AdminPanel() {
   const [newBugRoomCode, setNewBugRoomCode] = useState('');
   const [newBugNote, setNewBugNote] = useState('');
 
-  // Meta Deck Importer States (for Current Meta tab)
+  // Meta Deck Importer States
   const [metaDeckName, setMetaDeckName] = useState('');
   const [metaDeckAuthor, setMetaDeckAuthor] = useState('Equestria Meta Archive');
   const [metaDecklistText, setMetaDecklistText] = useState('');
@@ -373,6 +393,45 @@ export default function AdminPanel() {
   const authHeaders = (): Record<string, string> => {
     const token = localStorage.getItem('token');
     return token ? { Authorization: `Bearer ${token}` } : {};
+  };
+
+  const handleUploadUiAsset = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setUploadingUiAsset(true);
+    setUiAssetStatus('Compressing to WebP & uploading to R2 ui_assets/...');
+
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+
+      const res = await fetch(`${API_BASE_URL}/api/media/ui-assets/${selectedUiAssetKey}`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: formData,
+      });
+
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setUiAssetStatus(`Error: ${data.message || `HTTP ${res.status}`}`);
+        return;
+      }
+
+      const ver = data.version || Date.now();
+      setUiAssetCacheBust(ver);
+      setSettings((prev) => ({
+        ...prev,
+        [`ui_asset_ver_${selectedUiAssetKey}`]: String(ver),
+      }));
+      invalidateTabCache('media:settings');
+      setUiAssetStatus(`Uploaded ${data.key} (${data.sizeKb} KB)`);
+    } catch (err: any) {
+      setUiAssetStatus(`Network error: ${err?.message || 'Upload failed'}`);
+    } finally {
+      setUploadingUiAsset(false);
+      e.target.value = '';
+    }
   };
 
   const persistSiteUpdates = async (nextList: SiteUpdateEntry[]): Promise<boolean> => {
@@ -524,7 +583,7 @@ export default function AdminPanel() {
         return;
       }
     } catch {
-      // Fallback to media settings endpoint if dedicated route is not yet mounted
+      // Fallback
     }
 
     await fetch(`${API_BASE_URL}/api/media/settings`, {
@@ -1247,6 +1306,11 @@ export default function AdminPanel() {
   const openBugCount = bugReports.filter((b) => b.status !== 'RESOLVED').length;
   const currentTabBgUrl = settings[`bg_${selectedBgTab}`] || '';
   const currentBinderCoverUrl = settings['bg_binder_cover'] || '';
+  const selectedUiSlot =
+    UI_ASSET_SLOTS.find((slot) => slot.key === selectedUiAssetKey) || UI_ASSET_SLOTS[0];
+  const selectedUiAssetVer =
+    settings[`ui_asset_ver_${selectedUiAssetKey}`] || String(uiAssetCacheBust);
+  const selectedUiPreviewUrl = `${R2_UI_ASSETS_BASE}/${selectedUiAssetKey}.webp?v=${selectedUiAssetVer}`;
 
   return (
     <div
@@ -1804,7 +1868,6 @@ export default function AdminPanel() {
             </form>
           )}
 
-          {/* KPI Triage Strip */}
           <div className="ticket-kpi-strip">
             <div className="ticket-kpi-card kpi-open">
               <span>Open</span>
@@ -1832,7 +1895,6 @@ export default function AdminPanel() {
             </div>
           </div>
 
-          {/* Bulk Action Toolbar */}
           {filteredBugs.length > 0 && (
             <div className="ticket-bulk-bar">
               <div className="ticket-bulk-left">
@@ -1899,7 +1961,6 @@ export default function AdminPanel() {
             </div>
           )}
 
-          {/* Classification Quick-Filter Pills */}
           <div className="admin-filter-row" style={{ flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
             {(['ALL', 'BUG', 'FEATURE', 'QOL', 'PROPOSAL'] as const).map((cls) => {
               const active = bugClassFilter === cls;
@@ -1926,7 +1987,6 @@ export default function AdminPanel() {
             })}
           </div>
 
-          {/* Search, Filter & Sort Controls */}
           <div className="admin-filter-row" style={{ flexWrap: 'wrap', gap: '8px' }}>
             <input
               type="text"
@@ -2398,123 +2458,204 @@ export default function AdminPanel() {
         </div>
       )}
 
-      {/* TAB 7: GLOBAL THEME, TAB BACKGROUNDS & BINDER COVER + ARTIST CREDIT */}
+      {/* TAB 7: GLOBAL THEME, MAIN MENU UI ASSETS & BINDER COVER */}
       {activeTab === 'THEME_BINDER' && (
-        <div className="admin-two-col-grid">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+          {/* NEW: Main Menu Playmat & Card Assets (ui_assets/*.webp) */}
           <div className="panel-box">
-            <h3>🎨 Global Tab Background &amp; Opacity</h3>
+            <h3>Main Menu &amp; Playmat Assets (R2 ui_assets/ — Auto WebP)</h3>
             <p className="admin-subtext">
-              Upload wallpapers to R2 and adjust background opacity globally for all visitors.
+              Upload any PNG, JPG, or WebP. The backend automatically resizes, compresses, converts to WebP, and stores it under <code>ui_assets/&lt;key&gt;.webp</code> in Cloudflare R2.
             </p>
-            <label className="admin-field-label">
-              Target Tab:
-              <select value={selectedBgTab} onChange={(e) => handleTabChange(e.target.value)}>
-                <option value="hub">Main Hub (Landing Arena)</option>
-                <option value="stable">The Stable (Deck Builder)</option>
-                <option value="collection">Collection Binder</option>
-                <option value="shop">Card Shop</option>
-                <option value="fanPage">Fan Art &amp; Lore Page</option>
-                <option value="admin">Admin Panel</option>
-              </select>
-            </label>
 
-            <BackgroundUploader
-              tabKey={selectedBgTab}
-              currentUrl={currentTabBgUrl}
-              onUploaded={(newUrl) =>
-                setSettings((prev) => ({ ...prev, [`bg_${selectedBgTab}`]: newUrl }))
-              }
-            />
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '20px', alignItems: 'flex-start' }}>
+              <div style={{ flex: '1 1 280px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <label className="admin-field-label">
+                  Asset Slot:
+                  <select
+                    value={selectedUiAssetKey}
+                    onChange={(e) => {
+                      setSelectedUiAssetKey(e.target.value);
+                      setUiAssetStatus(null);
+                    }}
+                  >
+                    {UI_ASSET_SLOTS.map((slot) => (
+                      <option key={slot.key} value={slot.key}>
+                        {slot.label} — {slot.ratio}
+                      </option>
+                    ))}
+                  </select>
+                </label>
 
-            {currentTabBgUrl && (
-              <div className="admin-preview-box">
-                <img
-                  src={currentTabBgUrl}
-                  alt="Active Wallpaper Preview"
-                  style={{ width: '100%', height: '120px', objectFit: 'cover', opacity }}
+                <div style={{ fontSize: '12px', color: '#cbd5e1' }}>
+                  R2 target: <code>ui_assets/{selectedUiAssetKey}.webp</code>
+                </div>
+
+                <input
+                  type="file"
+                  accept="image/*"
+                  disabled={uploadingUiAsset}
+                  onChange={handleUploadUiAsset}
                 />
-              </div>
-            )}
 
-            <label className="admin-field-label">
-              Global Wallpaper Opacity: {Math.round(opacity * 100)}%
-              <input
-                type="range"
-                min="0.1"
-                max="1.0"
-                step="0.05"
-                value={opacity}
-                onChange={(e) => setOpacity(parseFloat(e.target.value))}
-                style={{ accentColor: '#ec4899', cursor: 'pointer' }}
-              />
-            </label>
-            <button
-              type="button"
-              onClick={handleSaveOpacity}
-              disabled={savingOpacity}
-              className="mlp-btn"
-            >
-              {savingOpacity ? 'Saving...' : 'Save Global Opacity'}
-            </button>
+                {uiAssetStatus && (
+                  <div
+                    style={{
+                      fontSize: '13px',
+                      fontWeight: 700,
+                      color: uiAssetStatus.startsWith('Error') || uiAssetStatus.startsWith('Network')
+                        ? '#f87171'
+                        : '#34d399',
+                    }}
+                  >
+                    {uiAssetStatus}
+                  </div>
+                )}
+              </div>
+
+              <div style={{ width: '220px', textAlign: 'center' }}>
+                <img
+                  key={selectedUiPreviewUrl}
+                  src={selectedUiPreviewUrl}
+                  alt={selectedUiSlot.label}
+                  style={{
+                    width: '100%',
+                    maxHeight: '220px',
+                    objectFit: 'cover',
+                    borderRadius: '12px',
+                    border: '1px solid var(--ui-border)',
+                    background: '#0f172a',
+                  }}
+                  onError={(e) => {
+                    (e.currentTarget as HTMLImageElement).style.opacity = '0.25';
+                  }}
+                  onLoad={(e) => {
+                    (e.currentTarget as HTMLImageElement).style.opacity = '1';
+                  }}
+                />
+                <div style={{ fontSize: '11px', color: '#94a3b8', marginTop: '6px' }}>
+                  Live preview ({selectedUiSlot.ratio})
+                </div>
+              </div>
+            </div>
           </div>
 
-          <div className="panel-box">
-            <h3>📖 Collection Binder Cover, Title &amp; Artist Credit</h3>
-            <p className="admin-subtext">
-              Customize the closed 3-ring binder front cover art, album title, and artist attribution displayed to all players.
-            </p>
+          <div className="admin-two-col-grid">
+            <div className="panel-box">
+              <h3>🎨 Global Tab Background &amp; Opacity</h3>
+              <p className="admin-subtext">
+                Upload wallpapers to R2 and adjust background opacity globally for all visitors.
+              </p>
+              <label className="admin-field-label">
+                Target Tab:
+                <select value={selectedBgTab} onChange={(e) => handleTabChange(e.target.value)}>
+                  <option value="hub">Main Hub (Landing Arena)</option>
+                  <option value="stable">The Stable (Deck Builder)</option>
+                  <option value="collection">Collection Binder</option>
+                  <option value="shop">Card Shop</option>
+                  <option value="fanPage">Fan Art &amp; Lore Page</option>
+                  <option value="admin">Admin Panel</option>
+                </select>
+              </label>
 
-            <label className="admin-field-label">
-              Global Binder Title:
-              <input
-                type="text"
-                placeholder="e.g., Equestria Royal Archive"
-                value={binderTitle}
-                onChange={(e) => setBinderTitle(e.target.value)}
-              />
-            </label>
-
-            <label className="admin-field-label">
-              Binder Cover Artist Credit:
-              <input
-                type="text"
-                placeholder="e.g., @ArtistHandle / DeviantArt / Pixiv"
-                value={binderArtist}
-                onChange={(e) => setBinderArtist(e.target.value)}
-              />
-            </label>
-
-            <button
-              type="button"
-              onClick={handleSaveBinderDetails}
-              disabled={savingBinderTitle}
-              className="mlp-btn"
-            >
-              {savingBinderTitle ? 'Saving Binder Details...' : 'Save Binder Title & Artist Credit'}
-            </button>
-
-            <div>
-              <span className="admin-field-label" style={{ marginBottom: '6px' }}>
-                Binder Cover Artwork (R2 Upload):
-              </span>
               <BackgroundUploader
-                tabKey="binder_cover"
-                currentUrl={currentBinderCoverUrl}
+                tabKey={selectedBgTab}
+                currentUrl={currentTabBgUrl}
                 onUploaded={(newUrl) =>
-                  setSettings((prev) => ({ ...prev, bg_binder_cover: newUrl }))
+                  setSettings((prev) => ({ ...prev, [`bg_${selectedBgTab}`]: newUrl }))
                 }
               />
+
+              {currentTabBgUrl && (
+                <div className="admin-preview-box">
+                  <img
+                    src={currentTabBgUrl}
+                    alt="Active Wallpaper Preview"
+                    style={{ width: '100%', height: '120px', objectFit: 'cover', opacity }}
+                  />
+                </div>
+              )}
+
+              <label className="admin-field-label">
+                Global Wallpaper Opacity: {Math.round(opacity * 100)}%
+                <input
+                  type="range"
+                  min="0.1"
+                  max="1.0"
+                  step="0.05"
+                  value={opacity}
+                  onChange={(e) => setOpacity(parseFloat(e.target.value))}
+                  style={{ accentColor: '#ec4899', cursor: 'pointer' }}
+                />
+              </label>
+              <button
+                type="button"
+                onClick={handleSaveOpacity}
+                disabled={savingOpacity}
+                className="mlp-btn"
+              >
+                {savingOpacity ? 'Saving...' : 'Save Global Opacity'}
+              </button>
             </div>
 
-            {currentBinderCoverUrl && (
-              <div className="admin-preview-box gold">
-                <img
-                  src={currentBinderCoverUrl}
-                  alt="Binder Cover Preview"
-                  style={{ width: '100%', height: '140px', objectFit: 'cover' }}
+            <div className="panel-box">
+              <h3>📖 Collection Binder Cover, Title &amp; Artist Credit</h3>
+              <p className="admin-subtext">
+                Customize the closed 3-ring binder front cover art, album title, and artist attribution displayed to all players.
+              </p>
+
+              <label className="admin-field-label">
+                Global Binder Title:
+                <input
+                  type="text"
+                  placeholder="e.g., Equestria Royal Archive"
+                  value={binderTitle}
+                  onChange={(e) => setBinderTitle(e.target.value)}
+                />
+              </label>
+
+              <label className="admin-field-label">
+                Binder Cover Artist Credit:
+                <input
+                  type="text"
+                  placeholder="e.g., @ArtistHandle / DeviantArt / Pixiv"
+                  value={binderArtist}
+                  onChange={(e) => setBinderArtist(e.target.value)}
+                />
+              </label>
+
+              <button
+                type="button"
+                onClick={handleSaveBinderDetails}
+                disabled={savingBinderTitle}
+                className="mlp-btn"
+              >
+                {savingBinderTitle ? 'Saving Binder Details...' : 'Save Binder Title & Artist Credit'}
+              </button>
+
+              <div>
+                <span className="admin-field-label" style={{ marginBottom: '6px' }}>
+                  Binder Cover Artwork (R2 Upload):
+                </span>
+                <BackgroundUploader
+                  tabKey="binder_cover"
+                  currentUrl={currentBinderCoverUrl}
+                  onUploaded={(newUrl) =>
+                    setSettings((prev) => ({ ...prev, bg_binder_cover: newUrl }))
+                  }
                 />
               </div>
-            )}
+
+              {currentBinderCoverUrl && (
+                <div className="admin-preview-box gold">
+                  <img
+                    src={currentBinderCoverUrl}
+                    alt="Binder Cover Preview"
+                    style={{ width: '100%', height: '140px', objectFit: 'cover' }}
+                  />
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

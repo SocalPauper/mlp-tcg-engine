@@ -1,5 +1,6 @@
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import multer from 'multer';
+import sharp from 'sharp';
 import { S3Client, PutObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import crypto from 'crypto';
 import path from 'path';
@@ -9,10 +10,10 @@ import { routeCache } from '../utils/ttlCache.js';
 
 const router = Router();
 
-// Store upload in memory buffer (max 10 MB) for direct R2 streaming
+// Store upload in memory buffer (max 15 MB) for Sharp processing & direct R2 streaming
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 10 * 1024 * 1024 },
+  limits: { fileSize: 15 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
     if (file.mimetype.startsWith('image/')) {
       cb(null, true);
@@ -21,6 +22,42 @@ const upload = multer({
     }
   },
 });
+
+const ALLOWED_UI_ASSETS: Record<string, { width: number; height: number; fit: 'cover' | 'inside' }> = {
+  main_menu_background: { width: 1920, height: 1080, fit: 'cover' },
+  main_menu_playmat:    { width: 1920, height: 1080, fit: 'cover' },
+  menu_card_play:       { width: 600,  height: 840,  fit: 'cover' },
+  menu_card_stable:     { width: 600,  height: 840,  fit: 'cover' },
+  menu_card_binder:     { width: 600,  height: 840,  fit: 'cover' },
+  menu_card_shop:       { width: 600,  height: 840,  fit: 'cover' },
+  menu_card_arcade:     { width: 600,  height: 840,  fit: 'cover' },
+  menu_card_standings:  { width: 600,  height: 840,  fit: 'cover' },
+  menu_card_account:    { width: 600,  height: 840,  fit: 'cover' },
+};
+
+const requireAdminUser = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  const userId = req.user?.id;
+  if (!userId) {
+    return res.status(401).json({ success: false, message: 'Unauthorized' });
+  }
+  try {
+    const { rows } = await pool.query(
+      'SELECT is_admin FROM auth.users WHERE id = $1 LIMIT 1',
+      [userId]
+    );
+    if (rows[0]?.is_admin !== true) {
+      return res.status(403).json({ success: false, message: 'Forbidden: Admin privileges required' });
+    }
+    next();
+  } catch (err: any) {
+    console.error('[MEDIA ADMIN AUTH ERROR]', err.message);
+    return res.status(500).json({ success: false, message: 'Authorization check failed' });
+  }
+};
 
 function getR2Client(): S3Client | null {
   const accountId = process.env.R2_ACCOUNT_ID;
@@ -61,7 +98,9 @@ async function ensureCosmeticsSchema() {
   `);
 }
 
-function getUserColumnForSlot(slotType: string): 'avatar_url' | 'equipped_playmat_url' | 'equipped_sleeve_url' | null {
+function getUserColumnForSlot(
+  slotType: string
+): 'avatar_url' | 'equipped_playmat_url' | 'equipped_sleeve_url' | null {
   const s = slotType.toUpperCase();
   if (s === 'AVATAR') return 'avatar_url';
   if (s === 'PLAYMAT') return 'equipped_playmat_url';
@@ -69,7 +108,7 @@ function getUserColumnForSlot(slotType: string): 'avatar_url' | 'equipped_playma
   return null;
 }
 
-// 1. Public: Fetch all global site settings (wallpapers, opacities, announcements)
+// 1. Public: Fetch all global site settings (wallpapers, opacities, announcements, UI asset versions)
 router.get('/settings', async (_req: Request, res: Response) => {
   try {
     const { rows } = await pool.query(
@@ -197,7 +236,87 @@ router.post('/upload', upload.single('file'), async (req: Request, res: Response
   }
 });
 
-// 5. Public Gallery Feed (Reusable for Fan Page & Admin Media Manager)
+// 5. Admin: Upload, compress, convert to WebP, and store under ui_assets/ in R2
+router.post(
+  '/ui-assets/:assetKey',
+  authenticateToken,
+  requireAdminUser,
+  upload.single('file'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const assetKey = String(req.params.assetKey || '').trim();
+      const spec = ALLOWED_UI_ASSETS[assetKey];
+      if (!spec) {
+        return res.status(400).json({
+          success: false,
+          message: `Invalid assetKey. Allowed: ${Object.keys(ALLOWED_UI_ASSETS).join(', ')}`,
+        });
+      }
+
+      if (!req.file) {
+        return res.status(400).json({ success: false, message: 'No image file provided.' });
+      }
+
+      const webpBuffer = await sharp(req.file.buffer)
+        .rotate()
+        .resize(spec.width, spec.height, { fit: spec.fit, position: 'center' })
+        .webp({ quality: 82, effort: 4 })
+        .toBuffer();
+
+      const r2Key = `ui_assets/${assetKey}.webp`;
+      const r2 = getR2Client();
+      const bucketName = process.env.R2_BUCKET_NAME;
+      const r2PublicBase = (process.env.R2_PUBLIC_URL || '').replace(/\/$/, '');
+
+      if (!r2 || !bucketName || !r2PublicBase) {
+        return res.status(500).json({
+          success: false,
+          message: 'R2 storage environment variables are not configured.',
+        });
+      }
+
+      await r2.send(
+        new PutObjectCommand({
+          Bucket: bucketName,
+          Key: r2Key,
+          Body: webpBuffer,
+          ContentType: 'image/webp',
+          CacheControl: 'public, max-age=300',
+        })
+      );
+
+      const version = Date.now();
+      const publicUrl = `${r2PublicBase}/${r2Key}?v=${version}`;
+      const updatedBy = String(req.user?.username || 'admin');
+
+      await pool.query(
+        `INSERT INTO auth.site_settings (setting_key, setting_value, updated_by, updated_at)
+         VALUES ($1, $2, $3, NOW())
+         ON CONFLICT (setting_key)
+         DO UPDATE SET setting_value = EXCLUDED.setting_value,
+                       updated_by = EXCLUDED.updated_by,
+                       updated_at = NOW()`,
+        [`ui_asset_ver_${assetKey}`, String(version), updatedBy]
+      );
+
+      return res.json({
+        success: true,
+        key: r2Key,
+        url: publicUrl,
+        sizeKb: Math.round(webpBuffer.length / 1024),
+        version,
+      });
+    } catch (err: any) {
+      console.error('[UI ASSET UPLOAD ERROR]', err.message);
+      return res.status(500).json({
+        success: false,
+        message: err.message || 'Failed to process and upload UI asset.',
+      });
+    }
+  }
+);
+
+// 6. Public Gallery Feed (Reusable for Fan Page & Admin Media Manager)
 router.get('/gallery/:category', async (req: Request, res: Response) => {
   try {
     const { category } = req.params;
@@ -215,7 +334,7 @@ router.get('/gallery/:category', async (req: Request, res: Response) => {
   }
 });
 
-// 6. Admin: Delete media entry (and remove from R2 if applicable)
+// 7. Admin: Delete media entry (and remove from R2 if applicable)
 router.delete('/item/:id', async (req: Request, res: Response) => {
   try {
     const { id } = req.params;

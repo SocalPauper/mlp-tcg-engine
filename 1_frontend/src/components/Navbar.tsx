@@ -97,11 +97,11 @@ export default function Navbar({
   const [submittingBug, setSubmittingBug] = useState(false);
 
   const primaryNavItems = [
-    { id: 'hub', label: 'Hub' },
-    { id: 'stable', label: 'Decks' },
-    { id: 'collection', label: 'Binder' },
-    { id: 'shop', label: 'Shop' },
-    { id: 'arcade', label: 'Arcade' },
+    { id: 'hub', label: 'Play' },
+    { id: 'stable', label: 'The Stable' },
+    { id: 'collection', label: 'Card Binder' },
+    { id: 'shop', label: 'Canterlot Shop' },
+    { id: 'arcade', label: 'Pony Arcade' },
     { id: 'standings', label: 'Standings' },
   ];
 
@@ -182,34 +182,11 @@ export default function Navbar({
           </button>
 
           <div className="nav-mobile-quick-actions">
-            {user ? (
+            {user && (
               <div className="points-badge mobile-compact-points" title="Pony Points">
                 {displayPoints.toLocaleString()} PP
               </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  onOpenAuth();
-                }}
-                className="auth-action-btn"
-              >
-                Login
-              </button>
             )}
-
-            <button
-              type="button"
-              className="nav-icon-btn"
-              aria-label="Settings"
-              onClick={() => {
-                setMobileMenuOpen(false);
-                setShowSettingsModal(true);
-              }}
-            >
-              Settings
-            </button>
 
             <button
               type="button"
@@ -218,7 +195,9 @@ export default function Navbar({
               aria-label="Toggle navigation menu"
               onClick={() => setMobileMenuOpen((prev) => !prev)}
             >
-              {mobileMenuOpen ? 'Close' : 'Menu'}
+              <span className="nav-ham-bar" />
+              <span className="nav-ham-bar" />
+              <span className="nav-ham-bar" />
             </button>
           </div>
         </div>
@@ -261,9 +240,9 @@ export default function Navbar({
                 setMobileMenuOpen(false);
                 setShowSettingsModal(true);
               }}
-              title="Settings, Themes, Community Links & Help"
+              title="My Account, Themes, Community Links & Help"
             >
-              Settings
+              My Account
             </button>
 
             {user ? (
@@ -301,12 +280,12 @@ export default function Navbar({
         </div>
       </nav>
 
-      {/* Consolidated Settings & Menu Modal */}
+      {/* Consolidated My Account & Settings Modal */}
       {showSettingsModal && (
         <div className="nav-bug-backdrop" onClick={() => setShowSettingsModal(false)}>
           <div className="nav-settings-modal" onClick={(e) => e.stopPropagation()}>
             <div className="nav-settings-head">
-              <h3>Settings &amp; Menu</h3>
+              <h3>My Account &amp; Settings</h3>
               <button
                 type="button"
                 className="nav-modal-close"
@@ -474,7 +453,7 @@ export default function Navbar({
                 <select value={bugCategory} onChange={(e) => setBugCategory(e.target.value)}>
                   <option value="UI_UX">UI / Navigation / Display</option>
                   <option value="DECK_BUILDER">The Stable / Deck Builder</option>
-                  <option value="SHOP_COLLECTION">Pony Shop / Binder</option>
+                  <option value="SHOP_COLLECTION">Canterlot Shop / Card Binder</option>
                   <option value="DATABASE_CARDS">Card Text / Rarity / Art</option>
                   <option value="OTHER">Other Issue</option>
                 </select>
