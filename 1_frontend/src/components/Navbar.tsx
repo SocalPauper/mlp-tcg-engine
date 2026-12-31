@@ -97,7 +97,7 @@ export default function Navbar({
   const [submittingBug, setSubmittingBug] = useState(false);
 
   const primaryNavItems = [
-    { id: 'hub', label: 'Play' },
+    { id: 'hub', label: 'Main Hub' },
     { id: 'stable', label: 'The Stable' },
     { id: 'collection', label: 'Card Binder' },
     { id: 'shop', label: 'Canterlot Shop' },

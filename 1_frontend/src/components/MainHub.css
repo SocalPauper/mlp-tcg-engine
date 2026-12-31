@@ -5,7 +5,7 @@
    ========================================================================= */
 
 .hub-playmat-root {
-  min-height: calc(100vh - 60px);
+  min-height: calc(100vh - 110px);
   width: 100%;
   background: radial-gradient(
     circle at 50% 20%,
@@ -50,10 +50,11 @@
   flex: 1 1 auto;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  justify-content: center;
   align-items: center;
-  padding: 20px 20px 28px;
-  min-height: calc(100vh - 60px);
+  gap: 12px;
+  padding: 16px 20px 24px;
+  min-height: calc(100vh - 110px);
   box-sizing: border-box;
 }
 
@@ -112,14 +113,15 @@
 .playmat-perspective-wrap {
   width: 100%;
   max-width: 1040px;
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: center;
   perspective: 1100px;
-  min-height: 240px;
+  height: clamp(230px, 36vh, 330px);
   position: relative;
   z-index: 4;
+  margin-bottom: -18px;
 }
 
 .playmat-surface {
@@ -233,8 +235,8 @@
   justify-content: center;
   width: 100%;
   max-width: 1240px;
-  padding: 12px 16px 8px;
-  min-height: 220px;
+  padding: 8px 16px 6px;
+  min-height: 210px;
   box-sizing: border-box;
 }
 
@@ -321,12 +323,12 @@
     transform: translateY(-34px) rotate(0deg) scale(1.1);
   }
   55% {
-    transform: translateY(-210px) rotateX(28deg) scale(0.92);
+    transform: translateY(-290px) rotateX(28deg) scale(0.95);
     box-shadow: 0 30px 60px rgba(0, 0, 0, 0.85), 0 0 46px var(--ui-nav-glow);
   }
   100% {
-    transform: translateY(-195px) rotateX(46deg) scale(0.76);
-    opacity: 0.92;
+    transform: translateY(-255px) rotateX(48deg) scale(0.8);
+    opacity: 0.96;
   }
 }
 
@@ -1075,7 +1077,8 @@
 
   .playmat-perspective-wrap {
     flex: 0 0 auto;
-    min-height: 170px;
+    height: 170px;
+    margin-bottom: 0;
   }
 
   .playmat-surface {
