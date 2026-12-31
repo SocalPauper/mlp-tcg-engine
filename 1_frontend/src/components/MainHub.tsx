@@ -221,6 +221,26 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
   const [customBgUrl, setCustomBgUrl] = useState<string>('');
   const [bgOpacity, setBgOpacity] = useState<number>(1);
 
+  // Mobile layout ordering (omits playmat and anchors Play card at top)
+  const [isMobileView, setIsMobileView] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(max-width: 900px)').matches : false
+  );
+
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 900px)');
+    const onChange = () => setIsMobileView(mq.matches);
+    onChange();
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  const orderedMenuCards = React.useMemo(() => {
+    if (!isMobileView) return MENU_CARDS;
+    const hero = MENU_CARDS.find((c) => c.id === 'play');
+    const rest = MENU_CARDS.filter((c) => c.id !== 'play');
+    return hero ? [hero, ...rest] : MENU_CARDS;
+  }, [isMobileView]);
+
   // Tabletop playmat card animation state + target ring ref
   const targetRingRef = useRef<HTMLDivElement | null>(null);
   const [castOffset, setCastOffset] = useState<{ x: number; y: number }>({ x: 0, y: -255 });
@@ -908,7 +928,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
 
     const cardRect = e.currentTarget.getBoundingClientRect();
     const ringEl = targetRingRef.current;
-    if (ringEl) {
+    if (!isMobileView && ringEl) {
       const ringRect = ringEl.getBoundingClientRect();
       const dx = ringRect.left + ringRect.width / 2 - (cardRect.left + cardRect.width / 2);
       const dy = ringRect.top + ringRect.height / 2 - (cardRect.top + cardRect.height / 2);
@@ -918,6 +938,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
     setPlacingCardId(card.id);
     setHoveredCardId(card.id);
 
+    const delayMs = isMobileView ? 140 : 460;
     window.setTimeout(() => {
       setPlacingCardId(null);
       if (card.action === 'PLAY_MODAL') {
@@ -928,7 +949,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
         const trigger = document.querySelector<HTMLButtonElement>('.nav-settings-trigger');
         if (trigger) trigger.click();
       }
-    }, 460);
+    }, delayMs);
   };
 
   const filteredRooms = liveRooms.filter((room) => {
@@ -1001,7 +1022,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
           </div>
         </header>
 
-        {/* Receding Playmat Surface */}
+        {/* Receding Playmat Surface (Desktop) */}
         <div className="playmat-perspective-wrap">
           <div
             className={`playmat-surface ${hoveredCardId ? 'has-target' : ''} ${
@@ -1024,10 +1045,11 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
           </div>
         </div>
 
-        {/* Fanned Hand of 7 Cards */}
+        {/* Fanned Hand of 7 Cards (Desktop) / Hero + Portrait Card Grid (Mobile) */}
         <nav className="playmat-hand-fan" aria-label="Main Menu Cards">
-          {MENU_CARDS.map((card, index) => {
-            const centerOffset = index - (MENU_CARDS.length - 1) / 2;
+          {orderedMenuCards.map((card, index) => {
+            const baseIndex = MENU_CARDS.findIndex((c) => c.id === card.id);
+            const centerOffset = baseIndex - (MENU_CARDS.length - 1) / 2;
             const isHero = card.id === 'play';
             const isHovered = hoveredCardId === card.id;
             const isPlacing = placingCardId === card.id;
@@ -1035,7 +1057,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
 
             return (
               <button
-                key={card.id}
+                key={`${card.id}-${index}`}
                 type="button"
                 className={`menu-card ${isHero ? 'is-hero' : ''} ${
                   isHovered ? 'is-hovered' : ''

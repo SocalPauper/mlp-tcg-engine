@@ -1075,34 +1075,35 @@
    ========================================================================= */
 
 @media (max-width: 900px) {
+  .hub-playmat-root {
+    min-height: calc(100dvh - 60px);
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
   .playmat-stage {
-    padding: 14px 12px 24px;
+    padding: 14px 14px 36px;
     justify-content: flex-start;
-    gap: 12px;
+    gap: 14px;
+    min-height: auto;
   }
 
+  .playmat-hud-header {
+    gap: 8px;
+  }
+
+  /* Omit the 3D playmat on mobile so the cards carry the screen */
   .playmat-perspective-wrap {
-    flex: 0 0 auto;
-    height: 170px;
-    margin-bottom: 0;
-  }
-
-  .playmat-surface {
-    height: 170px;
-    transform: rotateX(42deg);
-  }
-
-  .playmat-target-ring {
-    width: 92px;
-    height: 128px;
+    display: none;
   }
 
   .playmat-hand-fan {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-    padding: 4px 0 20px;
+    gap: 14px;
+    padding: 4px 0 16px;
     min-height: auto;
+    align-items: stretch;
   }
 
   .menu-card,
@@ -1110,29 +1111,55 @@
     width: 100%;
     margin: 0;
     transform: none;
-    aspect-ratio: 4 / 5;
+    border-radius: 18px;
+    box-shadow: 0 12px 26px rgba(0, 0, 0, 0.62);
   }
 
+  /* Hero Play card anchored near the top with real card framing */
   .menu-card.is-hero {
     grid-column: 1 / -1;
-    aspect-ratio: 16 / 9;
+    aspect-ratio: 16 / 10;
+    max-height: 250px;
+    border-width: 2.5px;
+    box-shadow: 0 16px 34px rgba(0, 0, 0, 0.72), 0 0 24px var(--ui-nav-glow);
   }
 
-  .menu-card:hover,
-  .menu-card:focus-visible,
+  /* Keep secondary cards as portrait trading cards rather than wide buttons */
+  .menu-card:not(.is-hero) {
+    aspect-ratio: 3 / 4;
+  }
+
+  .menu-card-footer {
+    padding: 10px 12px 11px;
+    background: linear-gradient(
+      180deg,
+      rgba(14, 6, 26, 0.25) 0%,
+      rgba(10, 4, 20, 0.92) 38%,
+      rgba(8, 3, 16, 0.99) 100%
+    );
+    border-top: 1px solid color-mix(in srgb, var(--ui-highlight) 28%, transparent);
+  }
+
+  .menu-card-title {
+    font-size: 13.5px;
+  }
+
+  .menu-card:active,
   .menu-card.is-hovered {
-    transform: scale(0.98);
+    transform: translateY(-3px) scale(0.985);
+    border-color: var(--ui-highlight);
+    box-shadow: 0 14px 28px rgba(0, 0, 0, 0.78), 0 0 26px var(--ui-nav-glow);
   }
 
   .menu-card.is-placing {
     animation: none;
     transform: scale(0.96);
     border-color: var(--ui-highlight);
-    box-shadow: 0 0 28px var(--ui-nav-glow);
+    box-shadow: 0 0 32px var(--ui-nav-glow);
   }
 
   .menu-card.is-dismissed {
-    opacity: 0.4;
+    opacity: 0.35;
     transform: none;
   }
 
