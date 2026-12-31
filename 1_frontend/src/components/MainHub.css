@@ -312,7 +312,7 @@
   transition: transform 0.6s ease;
 }
 
-/* Magical cast onto the playmat */
+/* Magical cast onto the playmat (exact measured center via --cast-x / --cast-y) */
 .menu-card.is-placing {
   z-index: 60;
   animation: castCardToPlaymat 0.46s cubic-bezier(0.22, 1, 0.36, 1) forwards;
@@ -324,14 +324,14 @@
   }
   55% {
     transform:
-      translate(calc(var(--fan-offset) * -108px), -290px)
+      translate(var(--cast-x, 0px), calc(var(--cast-y, -255px) - 24px))
       rotateX(28deg)
       scale(0.95);
     box-shadow: 0 30px 60px rgba(0, 0, 0, 0.85), 0 0 46px var(--ui-nav-glow);
   }
   100% {
     transform:
-      translate(calc(var(--fan-offset) * -108px), -255px)
+      translate(var(--cast-x, 0px), var(--cast-y, -255px))
       rotateX(48deg)
       scale(0.8);
     opacity: 0.96;

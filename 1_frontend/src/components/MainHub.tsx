@@ -221,7 +221,9 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
   const [customBgUrl, setCustomBgUrl] = useState<string>('');
   const [bgOpacity, setBgOpacity] = useState<number>(1);
 
-  // Tabletop playmat card animation state
+  // Tabletop playmat card animation state + target ring ref
+  const targetRingRef = useRef<HTMLDivElement | null>(null);
+  const [castOffset, setCastOffset] = useState<{ x: number; y: number }>({ x: 0, y: -255 });
   const [hoveredCardId, setHoveredCardId] = useState<string | null>(null);
   const [placingCardId, setPlacingCardId] = useState<string | null>(null);
   const [showPlayStageModal, setShowPlayStageModal] = useState(false);
@@ -898,8 +900,21 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
     setPlayMenuMode(mode);
   };
 
-  const handlePlaymatCardClick = (card: MenuCardDef) => {
+  const handlePlaymatCardClick = (
+    card: MenuCardDef,
+    e: React.MouseEvent<HTMLButtonElement>
+  ) => {
     if (placingCardId) return;
+
+    const cardRect = e.currentTarget.getBoundingClientRect();
+    const ringEl = targetRingRef.current;
+    if (ringEl) {
+      const ringRect = ringEl.getBoundingClientRect();
+      const dx = ringRect.left + ringRect.width / 2 - (cardRect.left + cardRect.width / 2);
+      const dy = ringRect.top + ringRect.height / 2 - (cardRect.top + cardRect.height / 2);
+      setCastOffset({ x: Math.round(dx), y: Math.round(dy) });
+    }
+
     setPlacingCardId(card.id);
     setHoveredCardId(card.id);
 
@@ -997,7 +1012,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
             }}
           >
             <div className="playmat-stitched-border" />
-            <div className="playmat-target-ring">
+            <div className="playmat-target-ring" ref={targetRingRef}>
               <div className="playmat-target-inner" />
               {placingCardId && <div className="playmat-magic-ripple" />}
             </div>
@@ -1031,13 +1046,15 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
                   {
                     '--fan-offset': centerOffset,
                     '--fan-abs': Math.abs(centerOffset),
+                    '--cast-x': isPlacing ? `${castOffset.x}px` : '0px',
+                    '--cast-y': isPlacing ? `${castOffset.y}px` : '-255px',
                   } as React.CSSProperties
                 }
                 onMouseEnter={() => setHoveredCardId(card.id)}
                 onMouseLeave={() => setHoveredCardId(null)}
                 onFocus={() => setHoveredCardId(card.id)}
                 onBlur={() => setHoveredCardId(null)}
-                onClick={() => handlePlaymatCardClick(card)}
+                onClick={(e) => handlePlaymatCardClick(card, e)}
               >
                 <div className="menu-card-foil" />
                 <div className="menu-card-art">
