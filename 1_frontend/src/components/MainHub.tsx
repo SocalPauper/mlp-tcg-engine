@@ -5,6 +5,7 @@ import { getMenuAssetUrl, MenuAssetSlot } from '../config/menuAssets';
 import { fetchWithSWR, invalidateTabCache } from '../utils/tabCache';
 import { LiveGameState } from './GameBoard';
 import { LobbySnapshot } from './MatchLobbyView';
+import { RulesGlossaryTab } from './RulesGlossaryTab';
 import './MainHub.css';
 
 interface SelectableDeck {
@@ -247,6 +248,19 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
   const [hoveredCardId, setHoveredCardId] = useState<string | null>(null);
   const [placingCardId, setPlacingCardId] = useState<string | null>(null);
   const [showPlayStageModal, setShowPlayStageModal] = useState(false);
+
+  // Interactive Closed Rulebook Tome overlay state
+  const [showRulesModal, setShowRulesModal] = useState(false);
+  const [isOpeningBook, setIsOpeningBook] = useState(false);
+
+  const handleOpenRulebook = () => {
+    if (isOpeningBook || showRulesModal) return;
+    setIsOpeningBook(true);
+    window.setTimeout(() => {
+      setIsOpeningBook(false);
+      setShowRulesModal(true);
+    }, 520);
+  };
 
   const storageKey = getLoadoutStorageKey(user?.id);
   const hydratedKeyRef = useRef<string>(storageKey);
@@ -1007,6 +1021,13 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
           <div className="playmat-hud-actions">
             <button
               type="button"
+              className="hub-patch-link hub-rules-mobile-btn"
+              onClick={() => setShowRulesModal(true)}
+            >
+              Rules
+            </button>
+            <button
+              type="button"
               className="hub-patch-link"
               onClick={() => setShowUpdatesDrawer(true)}
             >
@@ -1033,6 +1054,46 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
             }}
           >
             <div className="playmat-stitched-border" />
+
+            {/* Scattered face-down cards resting on the playmat */}
+            <div className="playmat-prop-cards" aria-hidden="true">
+              <img
+                src={CARD_BACK_FALLBACK}
+                alt=""
+                className="playmat-scattered-card card-prop-1"
+              />
+              <img
+                src={CARD_BACK_FALLBACK}
+                alt=""
+                className="playmat-scattered-card card-prop-2"
+              />
+              <img
+                src={CARD_BACK_FALLBACK}
+                alt=""
+                className="playmat-scattered-card card-prop-3"
+              />
+            </div>
+
+            {/* Interactive Closed Rulebook Tome */}
+            <button
+              type="button"
+              className={`playmat-closed-book ${isOpeningBook ? 'is-opening' : ''}`}
+              onClick={handleOpenRulebook}
+              aria-label="Open Rules & Glossary Book"
+              title="Open Rules & Glossary"
+            >
+              <span className="book-spine" />
+              <span className="book-pages-edge" />
+              <span className="book-cover-front">
+                <span className="book-corner tl" />
+                <span className="book-corner tr" />
+                <span className="book-corner bl" />
+                <span className="book-corner br" />
+                <span className="book-emblem">Rules</span>
+                <span className="book-sublabel">Field Guide</span>
+              </span>
+            </button>
+
             <div className="playmat-target-ring" ref={targetRingRef}>
               <div className="playmat-target-inner" />
               {placingCardId && <div className="playmat-magic-ripple" />}
@@ -1991,6 +2052,29 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
             <button type="button" className="mlp-cloud-btn secondary" onClick={handleCancelQueue}>
               Cancel &amp; Return
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* FOREGROUND STORYBOOK RULEBOOK MODAL */}
+      {showRulesModal && (
+        <div
+          className="hub-rules-modal-backdrop"
+          onClick={() => setShowRulesModal(false)}
+        >
+          <div
+            className="hub-rules-modal-shell"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              className="hub-rules-close-btn"
+              onClick={() => setShowRulesModal(false)}
+              aria-label="Close Rulebook"
+            >
+              ✕ Close Book
+            </button>
+            <RulesGlossaryTab />
           </div>
         </div>
       )}

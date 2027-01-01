@@ -1071,6 +1071,246 @@
 }
 
 /* =========================================================================
+   PLAYMAT PROPS: SCATTERED FACE-DOWN CARDS & CLOSED RULEBOOK TOME
+   ========================================================================= */
+
+.hub-rules-mobile-btn {
+  display: none;
+}
+
+.playmat-prop-cards {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.playmat-scattered-card {
+  position: absolute;
+  width: 68px;
+  aspect-ratio: 5 / 7;
+  border-radius: 7px;
+  border: 1.5px solid rgba(255, 224, 150, 0.45);
+  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.65);
+  object-fit: cover;
+  filter: brightness(0.92);
+}
+
+.playmat-scattered-card.card-prop-1 {
+  right: 12%;
+  top: 22%;
+  transform: rotate(18deg);
+}
+
+.playmat-scattered-card.card-prop-2 {
+  right: 17%;
+  top: 30%;
+  transform: rotate(-11deg);
+}
+
+.playmat-scattered-card.card-prop-3 {
+  right: 8%;
+  bottom: 18%;
+  transform: rotate(-28deg) scale(0.94);
+}
+
+/* Interactive Closed Leather Book on the left wing of the playmat */
+.playmat-closed-book {
+  position: absolute;
+  left: 9%;
+  top: 50%;
+  width: 112px;
+  height: 150px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  z-index: 6;
+  transform: translateY(-50%) rotate(-12deg) translateZ(8px);
+  transform-style: preserve-3d;
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), filter 0.25s ease;
+}
+
+.playmat-closed-book:hover,
+.playmat-closed-book:focus-visible {
+  transform: translateY(-58%) rotate(-6deg) translateZ(22px) scale(1.06);
+  filter: drop-shadow(0 0 18px var(--ui-nav-glow));
+  outline: none;
+}
+
+.book-spine {
+  position: absolute;
+  left: 0;
+  top: 2px;
+  bottom: 2px;
+  width: 14px;
+  border-radius: 5px 0 0 5px;
+  background: linear-gradient(90deg, #1d110a 0%, #4b2f1d 60%, #2a180e 100%);
+  border: 1px solid #9f7c43;
+}
+
+.book-pages-edge {
+  position: absolute;
+  left: 12px;
+  right: -5px;
+  top: 5px;
+  bottom: 5px;
+  border-radius: 0 5px 5px 0;
+  background: repeating-linear-gradient(
+    90deg,
+    #e9dcc0 0px,
+    #e9dcc0 2px,
+    #d2be96 2px,
+    #d2be96 4px
+  );
+  border-right: 1px solid #7c582b;
+  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.65);
+}
+
+.book-cover-front {
+  position: absolute;
+  inset: 0 0 0 10px;
+  border-radius: 3px 8px 8px 3px;
+  background:
+    radial-gradient(circle at 30% 25%, rgba(135, 86, 48, 0.35) 0%, transparent 60%),
+    linear-gradient(145deg, #54321e 0%, #301c11 58%, #1e110a 100%);
+  border: 2px solid #c9a15a;
+  box-shadow:
+    inset 0 0 16px rgba(0, 0, 0, 0.55),
+    0 12px 24px rgba(0, 0, 0, 0.72);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  transform-origin: left center;
+}
+
+.book-emblem {
+  font-family: 'Cinzel', 'Cinzel Decorative', Georgia, serif;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  color: #f3d08b;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.85);
+}
+
+.book-sublabel {
+  font-family: 'Nunito', sans-serif;
+  font-size: 9.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.9px;
+  color: #e6c68a;
+  opacity: 0.9;
+}
+
+/* Opening & flying to foreground animation */
+.playmat-closed-book.is-opening {
+  z-index: 80;
+  animation: openRulebookToForeground 0.52s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.playmat-closed-book.is-opening .book-cover-front {
+  animation: swingBookCoverOpen 0.52s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes openRulebookToForeground {
+  0% {
+    transform: translateY(-50%) rotate(-12deg) translateZ(8px) scale(1);
+    opacity: 1;
+  }
+  55% {
+    transform: translate(190%, -55%) rotateX(-36deg) rotate(0deg) translateZ(140px) scale(2.1);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(190%, -55%) rotateX(-48deg) rotate(0deg) translateZ(180px) scale(2.7);
+    opacity: 0;
+  }
+}
+
+@keyframes swingBookCoverOpen {
+  0% {
+    transform: rotateY(0deg);
+  }
+  100% {
+    transform: rotateY(-135deg);
+  }
+}
+
+/* Foreground Rulebook Modal Shell */
+.hub-rules-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9998;
+  background: rgba(12, 7, 4, 0.84);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 20px 12px 32px;
+  overflow-y: auto;
+  animation: fadeRulebookBackdrop 0.25s ease-out;
+}
+
+@keyframes fadeRulebookBackdrop {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.hub-rules-modal-shell {
+  position: relative;
+  width: 100%;
+  max-width: 1220px;
+  border-radius: 20px;
+  overflow: hidden;
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.9);
+  animation: revealRulebookTome 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes revealRulebookTome {
+  0% {
+    opacity: 0;
+    transform: scale(0.9) translateY(18px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.hub-rules-modal-shell .storybook-stage {
+  min-height: auto;
+  padding-top: 48px;
+}
+
+.hub-rules-close-btn {
+  position: absolute;
+  top: 12px;
+  right: 16px;
+  z-index: 20;
+  background: linear-gradient(180deg, #7a2e22 0%, #571f16 100%);
+  color: #fff6e5;
+  border: 1.5px solid #c9a15a;
+  border-radius: 999px;
+  padding: 6px 15px;
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5);
+}
+
+.hub-rules-close-btn:hover {
+  filter: brightness(1.12);
+}
+
+/* =========================================================================
    RESPONSIVE / MOBILE & REDUCED MOTION
    ========================================================================= */
 
@@ -1079,6 +1319,11 @@
     min-height: calc(100dvh - 60px);
     overflow-x: hidden;
     overflow-y: auto;
+  }
+
+  .hub-rules-mobile-btn {
+    display: inline-flex;
+    align-items: center;
   }
 
   .playmat-stage {
@@ -1176,6 +1421,15 @@
     padding: 18px 14px 32px;
   }
 
+  .hub-rules-modal-backdrop {
+    padding: 0;
+  }
+
+  .hub-rules-modal-shell {
+    border-radius: 0;
+    min-height: 100dvh;
+  }
+
   .hub-primary-cta-grid.three-col,
   .hub-loadout-slots-grid {
     grid-template-columns: 1fr;
@@ -1197,7 +1451,11 @@
   .menu-card-foil,
   .playmat-surface,
   .playmat-target-ring,
-  .playmat-magic-ripple {
+  .playmat-magic-ripple,
+  .playmat-closed-book,
+  .playmat-closed-book .book-cover-front,
+  .hub-rules-modal-backdrop,
+  .hub-rules-modal-shell {
     animation: none !important;
     transition: none !important;
   }
