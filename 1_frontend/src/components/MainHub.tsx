@@ -78,6 +78,9 @@ const MENU_CARDS: MenuCardDef[] = [
 const CARD_BACK_FALLBACK =
   'https://pub-7c3c4a1adbf240ddbb5c65941361f846.r2.dev/cards/CardBack.webp';
 
+const RULEBOOK_TOME_URL =
+  'https://pub-7c3c4a1adbf240ddbb5c65941361f846.r2.dev/ui_assets/rulebook_tome.webp';
+
 const DEFAULT_STARTER_DECKS: SelectableDeck[] = [
   {
     id: 'starter-sd01',
@@ -1074,7 +1077,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
               />
             </div>
 
-            {/* Interactive Closed Rulebook Tome */}
+           {/* Interactive Closed Rulebook Tome */}
             <button
               type="button"
               className={`playmat-closed-book ${isOpeningBook ? 'is-opening' : ''}`}
@@ -1082,16 +1085,11 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
               aria-label="Open Rules & Glossary Book"
               title="Open Rules & Glossary"
             >
-              <span className="book-spine" />
-              <span className="book-pages-edge" />
-              <span className="book-cover-front">
-                <span className="book-corner tl" />
-                <span className="book-corner tr" />
-                <span className="book-corner bl" />
-                <span className="book-corner br" />
-                <span className="book-emblem">Rules</span>
-                <span className="book-sublabel">Field Guide</span>
-              </span>
+              <img
+                src={RULEBOOK_TOME_URL}
+                alt="Rules Field Guide"
+                className="playmat-closed-book-img"
+              />
             </button>
 
             <div className="playmat-target-ring" ref={targetRingRef}>

@@ -1114,13 +1114,12 @@
   transform: rotate(-28deg) scale(0.94);
 }
 
-/* Interactive Closed Leather Book on the left wing of the playmat */
+/* Interactive Closed Leather Tome (R2 WebP Asset) */
 .playmat-closed-book {
   position: absolute;
-  left: 9%;
+  left: 8.5%;
   top: 50%;
-  width: 112px;
-  height: 150px;
+  width: 132px;
   padding: 0;
   border: none;
   background: transparent;
@@ -1131,78 +1130,19 @@
   transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), filter 0.25s ease;
 }
 
-.playmat-closed-book:hover,
-.playmat-closed-book:focus-visible {
-  transform: translateY(-58%) rotate(-6deg) translateZ(22px) scale(1.06);
-  filter: drop-shadow(0 0 18px var(--ui-nav-glow));
-  outline: none;
-}
-
-.book-spine {
-  position: absolute;
-  left: 0;
-  top: 2px;
-  bottom: 2px;
-  width: 14px;
-  border-radius: 5px 0 0 5px;
-  background: linear-gradient(90deg, #1d110a 0%, #4b2f1d 60%, #2a180e 100%);
-  border: 1px solid #9f7c43;
-}
-
-.book-pages-edge {
-  position: absolute;
-  left: 12px;
-  right: -5px;
-  top: 5px;
-  bottom: 5px;
-  border-radius: 0 5px 5px 0;
-  background: repeating-linear-gradient(
-    90deg,
-    #e9dcc0 0px,
-    #e9dcc0 2px,
-    #d2be96 2px,
-    #d2be96 4px
-  );
-  border-right: 1px solid #7c582b;
-  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.65);
-}
-
-.book-cover-front {
-  position: absolute;
-  inset: 0 0 0 10px;
-  border-radius: 3px 8px 8px 3px;
-  background:
-    radial-gradient(circle at 30% 25%, rgba(135, 86, 48, 0.35) 0%, transparent 60%),
-    linear-gradient(145deg, #54321e 0%, #301c11 58%, #1e110a 100%);
-  border: 2px solid #c9a15a;
-  box-shadow:
-    inset 0 0 16px rgba(0, 0, 0, 0.55),
-    0 12px 24px rgba(0, 0, 0, 0.72);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
+.playmat-closed-book-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  filter: drop-shadow(0 14px 20px rgba(0, 0, 0, 0.72));
   transform-origin: left center;
 }
 
-.book-emblem {
-  font-family: 'Cinzel', 'Cinzel Decorative', Georgia, serif;
-  font-size: 16px;
-  font-weight: 800;
-  letter-spacing: 1px;
-  color: #f3d08b;
-  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.85);
-}
-
-.book-sublabel {
-  font-family: 'Nunito', sans-serif;
-  font-size: 9.5px;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.9px;
-  color: #e6c68a;
-  opacity: 0.9;
+.playmat-closed-book:hover,
+.playmat-closed-book:focus-visible {
+  transform: translateY(-58%) rotate(-6deg) translateZ(22px) scale(1.07);
+  filter: drop-shadow(0 0 18px var(--ui-nav-glow));
+  outline: none;
 }
 
 /* Opening & flying to foreground animation */
@@ -1211,7 +1151,7 @@
   animation: openRulebookToForeground 0.52s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-.playmat-closed-book.is-opening .book-cover-front {
+.playmat-closed-book.is-opening .playmat-closed-book-img {
   animation: swingBookCoverOpen 0.52s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
