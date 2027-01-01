@@ -262,7 +262,7 @@ export default function MainHub({ onMatchJoined, onNavigateTab }: MainHubProps) 
     window.setTimeout(() => {
       setIsOpeningBook(false);
       setShowRulesModal(true);
-    }, 520);
+    }, 400);
   };
 
   const storageKey = getLoadoutStorageKey(user?.id);
