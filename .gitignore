@@ -1,2 +1,5 @@
 .env
 1_frontend/dist/
+
+2_backend/node_modules/
+node_modules/
