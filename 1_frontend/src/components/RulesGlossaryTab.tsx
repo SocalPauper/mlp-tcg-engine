@@ -3,6 +3,13 @@ import './RulesGlossaryTab.css';
 
 type ChapterId = 'BASICS' | 'ZONES' | 'KEYWORDS' | 'MECHANICS' | 'COMBAT' | 'INDEX';
 
+interface SampleVisual {
+  label: string;
+  imageUrl: string;
+  caption: string;
+  callouts?: { badge: string; text: string }[];
+}
+
 interface TomeEntry {
   id: string;
   term: string;
@@ -12,7 +19,18 @@ interface TomeEntry {
   details: string;
   rulingNote?: string;
   example?: string;
+  sampleVisual?: SampleVisual;
 }
+
+const R2_CARDS = {
+  maneApplejack: 'https://pub-7c3c4a1adbf240ddbb5c65941361f846.r2.dev/cards/SD01-RR04.webp',
+  charApplejack: 'https://pub-7c3c4a1adbf240ddbb5c65941361f846.r2.dev/cards/SD01D-U01.webp',
+  itemBucket: 'https://pub-7c3c4a1adbf240ddbb5c65941361f846.r2.dev/cards/SD01D-SPR04.webp',
+  eventDye: 'https://pub-7c3c4a1adbf240ddbb5c65941361f846.r2.dev/cards/SD01D-SPR01.webp',
+  sceneAcres: 'https://pub-7c3c4a1adbf240ddbb5c65941361f846.r2.dev/cards/SD01-ER04.webp',
+  storyStage1: 'https://pub-7c3c4a1adbf240ddbb5c65941361f846.r2.dev/cards/SD01D-C06.webp',
+  cardBack: 'https://pub-7c3c4a1adbf240ddbb5c65941361f846.r2.dev/cards/CardBack.webp',
+};
 
 const TOME_ENTRIES: TomeEntry[] = [
   {
@@ -20,220 +38,278 @@ const TOME_ENTRIES: TomeEntry[] = [
     term: 'Deck Construction & Setup',
     chapter: 'BASICS',
     badge: 'Core Rule',
-    summary: '1 Mane Character, 4 Story Cards (Stages I–IV), up to 15 Scenes, and up to 50 Main Deck cards.',
+    summary: '1 Mane Character, 4 Story Stages (I–IV), up to 15 Scenes, and 50 Main Deck cards.',
     details:
-      'Before the match begins, place your Mane Character face-up and stack your 4 Story Cards in Stage order (I → IV). Shuffle your Main Deck and place the top 4 cards face-down beneath your 4 Story Stages as secret Plans. Draw 5 cards for your opening Hand (you may take 1 mulligan), then deal opening Scenes from your Scene Deck into your Scene Area.',
+      'Place your Mane Character face-up and arrange your 4 Story Cards in order from Stage I to Stage IV. Shuffle your Main Deck and place the top 4 cards face-down beneath each Story Stage as secret Plans. Draw 5 cards for your opening Hand (1 optional mulligan), then place your opening Scene card into your Scene Area.',
     rulingNote:
-      'First-Turn Balance: The first player places their opening face-down Scene during setup, skips their Turn 1 Draw, and skips their Turn 1 Contact Phase.',
+      'First-Turn Balance: The starting player begins with 1 face-down Scene in play, skips their Turn 1 Draw, and skips their Turn 1 Contact Phase.',
+    sampleVisual: {
+      label: 'Opening Setup Example',
+      imageUrl: R2_CARDS.maneApplejack,
+      caption: 'Mane Character (Applejack • SD01-RR04) anchors your deck’s Element and Story.',
+      callouts: [
+        { badge: 'Mane', text: 'Sets your Element (Honesty)' },
+        { badge: 'Story I–IV', text: '1 secret Plan placed under each stage' },
+        { badge: 'Deck', text: '50 cards • Max 4 copies per card ID' },
+      ],
+    },
   },
   {
     id: 'harmony-cost',
-    term: 'Force of Harmony & Tapping Scenes',
+    term: 'Force of Harmony & Paying Costs',
     chapter: 'BASICS',
     badge: 'Resource Rule',
     summary: 'Tap (exhaust) untapped Scenes equal to a card’s Force of Harmony cost to play it.',
     details:
-      'Every Character, Item, and Event has a Force of Harmony cost. To play a card from your Hand, tap that many untapped Scenes in your Scene Area. Both face-up and face-down untapped Scenes can be tapped to pay Harmony costs, and exact Harmony is spent per card played.',
+      'Every Character, Item, and Event has a Force of Harmony cost printed in the upper corner. To play a card from your Hand, tap that many untapped Scenes in your Scene Area. Both face-up and face-down untapped Scenes can be tapped to pay Harmony costs, and exact Harmony is spent for each card.',
     example:
-      'Playing a 3-cost Character taps 3 untapped Scenes in your Scene Area, prioritizing matching/wildcard Scenes first.',
+      'Playing Applejack (SD01D-U01, Cost 3) taps 3 untapped Scenes in your Scene Area.',
+    sampleVisual: {
+      label: 'Scene Area Resource Example',
+      imageUrl: R2_CARDS.sceneAcres,
+      caption: 'Sweet Apple Acres (SD01-ER04) provides 1 Force of Harmony when tapped.',
+      callouts: [
+        { badge: 'Untapped', text: 'Available to pay Harmony costs' },
+        { badge: 'Face-Up', text: 'Eligible to flip face-down for Contact boosts' },
+        { badge: 'Refresh', text: 'All tapped Scenes untap at the start of your turn' },
+      ],
+    },
   },
   {
     id: 'elements-and-variants',
-    term: 'Type Marks, Rarities & Shining Variants',
+    term: 'Card Anatomy, Types & Rarities',
     chapter: 'BASICS',
     badge: 'Card Anatomy',
-    summary: 'Elements of Harmony + Everyday, rarities (RR, CR, GR, SR, SPR, ER, U, C, TK), and ※ / -S / D / N variants.',
+    summary: 'Read Force of Harmony, Inspiration, Card Type, Element, and Rarity at a glance.',
     details:
-      'Cards carry an Element of Harmony (Magic, Honesty, Kindness, Laughter, Generosity, Loyalty) or Everyday, traits/keywords, and rarity codes including RR (Mane Character), SPR (Item/Event), ER (Scene), and TK (Token). Shining chase versions use ※ / -S, and Scene cards may also have Day (D) or Night (N) variants.',
+      'Each card displays its Force of Harmony cost (top-left), Card Type (Character, Item, Event, Scene, Story, Mane Character), Element of Harmony (Magic, Honesty, Kindness, Laughter, Generosity, Loyalty, or Everyday), and Inspiration value for Characters during Contact. Shining variants (※ / -S) share copy limits with their base ID.',
     rulingNote:
-      'Copy limits count cards by their canonical base ID (ignoring ※ and -S), while Everyday cards have no standard playset cap.',
+      'Rarity tags include RR (Mane), SR (Super Rare), SPR (Item/Event), ER (Scene), U (Uncommon), C (Common), and TK (Token).',
+    sampleVisual: {
+      label: 'Character Anatomy',
+      imageUrl: R2_CARDS.charApplejack,
+      caption: 'Applejack (SD01D-U01) — Honesty Element Character.',
+      callouts: [
+        { badge: 'Cost: 3', text: 'Upper-left Force of Harmony' },
+        { badge: 'Inspo: 4', text: 'Base Inspiration used in Contact' },
+        { badge: 'Type', text: 'Character • Earth Pony' },
+      ],
+    },
   },
   {
     id: 'victory-conditions',
-    term: 'How to Win the Match & Deck Out',
+    term: 'Winning the Match & Deck Out',
     chapter: 'BASICS',
     badge: 'Victory & Loss',
-    summary: 'Complete Story Stage IV via Breakthrough to win, or win if your Rival cannot draw from an empty Main Deck.',
+    summary: 'Complete Story Stage IV via Breakthrough, or win when your Rival cannot draw.',
     details:
-      'Advancing to Story Stage IV through an uncontested lane Breakthrough wins the match (subject to any opposing unrevealed Plan lock). A player also loses immediately if they are required to draw from an empty Main Deck (Deck Out).',
+      'Advance through Story Stages I → IV using uncontested Breakthroughs. Promoting to Story Stage IV wins the match immediately (provided the opposing Plan at that stage does not lock progress). A player also loses immediately if required to draw from an empty Main Deck.',
+    sampleVisual: {
+      label: 'Story Stage Progression',
+      imageUrl: R2_CARDS.storyStage1,
+      caption: 'Story Stage I (SD01D-C06) — advancing triggers each stage’s bonus.',
+      callouts: [
+        { badge: 'Stage I–III', text: 'Grants draw, untap, or recovery effects' },
+        { badge: 'Stage IV', text: 'Game Win upon promotion' },
+      ],
+    },
   },
   {
     id: 'adventure-area',
-    term: 'Adventure Area & Duplicate Characters',
+    term: 'Adventure Area & Duplicate Copies',
     chapter: 'ZONES',
     badge: 'Zone Rule',
-    summary: '3 lanes (Left, Center, Right), 1 Character per lane, and multiple copies of the same Character are allowed.',
+    summary: '3 lanes (Left, Center, Right), 1 Character per lane; duplicates are allowed.',
     details:
-      'Your Adventure Area has three lanes: Left, Center, and Right. You may deploy multiple copies of the same Character across your lanes. Playing a Character into a lane that already has a Character sends the existing Character (and its attached Items/Presents) to the Retirement Area and triggers Farewell.',
+      'Your Adventure Area has three lanes: Left, Center, and Right. You may have multiple copies of the same Character across different lanes. Playing a Character into an occupied lane sends the previous Character (along with attached Items/Presents) to the Retirement Area and triggers Farewell.',
+    sampleVisual: {
+      label: 'Character Deployment',
+      imageUrl: R2_CARDS.charApplejack,
+      caption: 'Each lane holds one active Character facing the opponent’s lane.',
+      callouts: [
+        { badge: 'Lanes', text: 'Left, Center, and Right' },
+        { badge: 'Replace', text: 'Triggers Farewell on the retired Character' },
+      ],
+    },
   },
   {
     id: 'items-adorn',
-    term: 'Adorning Items & Adorn Restrictions',
+    term: 'Adorning Items & Events',
     chapter: 'ZONES',
-    badge: 'Card Type',
-    summary: 'Play Items onto a Character in your Adventure Area to add Inspiration, auras, or granted Adventure abilities.',
+    badge: 'Card Types',
+    summary: 'Attach Items to Characters for ongoing buffs; play Events for one-shot effects.',
     details:
-      'Items attach to a Character in a lane and must satisfy any "Only Adorn" restriction on the card. Replacing an Item on a Character sends the previous Item to the Retirement Area.',
+      'Items attach beneath a Character in your Adventure Area and must meet any "Only adorn" restriction on the card. Replacing an Item sends the previous Item to Retirement. Events resolve immediately during your Main Phase (or legal window) and then go to the Retirement Area.',
+    sampleVisual: {
+      label: 'Sample Item Card',
+      imageUrl: R2_CARDS.itemBucket,
+      caption: 'Apple Bucket (SD01D-SPR04) — Only adorns 「Applejack」.',
+      callouts: [
+        { badge: 'Item', text: 'Stays attached until Character retires or Item is replaced' },
+        { badge: 'Buff', text: '+3 Inspiration on your turn' },
+      ],
+    },
   },
   {
     id: 'retire-vs-remove',
     term: 'Retirement Area vs. Removed',
     chapter: 'ZONES',
     badge: 'Zone Rule',
-    summary: 'Retired cards go to the Retirement Area and trigger Farewell; Removed cards leave play without Farewell.',
+    summary: 'Retired cards trigger Farewell; Removed cards leave play without Farewell.',
     details:
-      'When a Character retires from Contact, card effects, or slot replacement, it moves to the Retirement Area and triggers Farewell effects unless prevented by a protection/shield effect (such as an Item moving to Retirement instead).',
+      'When a Character loses Contact, is replaced in its lane, or is retired by an effect, it moves to the Retirement Area and triggers Farewell unless protected by a shield or replacement effect. Cards explicitly "Removed" bypass the Retirement Area and do not trigger Farewell.',
   },
   {
     id: 'kw-appear',
     term: 'Appear',
     chapter: 'KEYWORDS',
-    badge: 'Trigger Keyword',
-    summary: 'Triggers when a Character enters a lane in your Adventure Area.',
+    badge: 'Trigger',
+    summary: 'Triggers immediately when a Character enters your Adventure Area.',
     details:
-      'When a Character is played or deployed into your Adventure Area, its Appear ability queues and resolves along with any compound clauses or board watchers.',
+      'When a Character is played into a lane, its Appear ability activates. If no valid target exists in play or Retirement (for example, buffing an 「Applejack」 when none is in your Adventure Area), the effect logs as skipped and play continues normally.',
   },
   {
     id: 'kw-farewell',
     term: 'Farewell',
     chapter: 'KEYWORDS',
-    badge: 'Trigger Keyword',
-    summary: 'Triggers when a Character retires from the Adventure Area to the Retirement Area.',
+    badge: 'Trigger',
+    summary: 'Triggers when a Character is sent to the Retirement Area.',
     details:
-      'Farewell abilities trigger when a Character is sent to the Retirement Area, resolving their effects in order.',
+      'Farewell abilities trigger whenever a Character retires from Contact, replacement, or card effect. Resolve all clauses in order, including deck searches or draws.',
   },
   {
     id: 'kw-adventure',
     term: 'Adventure',
     chapter: 'KEYWORDS',
     badge: 'Field Keyword',
-    summary: 'Activated tap abilities, continuous passives, or end-of-turn delayed triggers on Characters/Items.',
+    summary: 'Ongoing field passives, activated tap abilities, or end-of-turn triggers.',
     details:
-      'Adventure abilities can be activated tap abilities (such as "Adventure: Tap:"), continuous conditions while in play, or scheduled delayed triggers that resolve during the End Phase.',
+      'Adventure abilities apply while the Character or Item remains in play. Some are continuous passives (e.g., "+2 Inspiration while you have an untapped Scene"), while others require tapping the Character during your Main Phase.',
   },
   {
     id: 'kw-preplan',
     term: 'Pre-Plan',
     chapter: 'KEYWORDS',
     badge: 'Plan Keyword',
-    summary: 'Triggers when a face-down Plan card in the Story Area is revealed by Intervening.',
+    summary: 'Triggers when a face-down Plan card is revealed by an Intervene.',
     details:
-      'When an opponent chooses to Intervene your face-down Plan during a Breakthrough, the Plan card is revealed, any Pre-Plan trigger resolves, and the card moves to Retirement or Hand as specified.',
+      'When your opponent chooses to Intervene your face-down Plan during an uncontested Breakthrough, that Plan is flipped face-up, its Pre-Plan effect resolves, and then it moves to Retirement or Hand as instructed.',
+    sampleVisual: {
+      label: 'Hidden Plan Card',
+      imageUrl: R2_CARDS.cardBack,
+      caption: 'Plans sit face-down beneath Story Stages until Intervened.',
+    },
   },
   {
     id: 'kw-inspo-boost',
-    term: 'Inspo Boost & Multi-Scene Contact Boosts',
+    term: 'Scene Inspiration Boosts',
     chapter: 'KEYWORDS',
     badge: 'Scene Keyword',
-    summary: 'Flip eligible face-up Scenes face-down during Contact to boost your active Character’s Inspiration.',
+    summary: 'Flip face-up Scenes face-down during Contact to boost your Character’s Inspiration.',
     details:
-      'During a contested lane Contact, you can flip as many eligible face-up Scenes face-down as you choose during your boost window for that lane contact, adding each Scene’s Inspiration boost before passing once to the other player.',
+      'During a contested lane Contact, you may flip any number of eligible face-up Scenes face-down during your boost window, adding each Scene’s Inspiration boost before passing priority once to your opponent.',
     rulingNote:
-      'Turning a Scene face-down during a boost changes its face-up/face-down state; it can still be tapped for Harmony and can be turned face-up again by effects that target face-down Scenes.',
+      'Face-down Scenes can still be tapped for Force of Harmony and can be flipped face-up again by card effects.',
   },
   {
     id: 'kw-switch-positions',
     term: 'Switch Positions',
     chapter: 'KEYWORDS',
-    badge: 'Movement Keyword',
-    summary: 'Swap two Characters between lanes in an Adventure Area, keeping their state intact.',
+    badge: 'Movement',
+    summary: 'Swap two Characters between lanes while keeping all attachments and status.',
     details:
-      'When two Characters switch positions between lanes, they keep their attached Items, Treats, Presents, Inspiration boosts, and tapped/untapped status.',
+      'Swapped Characters carry their Items, Treats, Presents, Inspiration modifiers, and tapped/untapped state directly into their new lanes.',
   },
   {
     id: 'mech-treat',
     term: 'Treat for you! & Treat Counters',
     chapter: 'MECHANICS',
     badge: 'BP03 Mechanic',
-    summary: 'Place Treat counters onto Characters and track whether a Character currently has or has had a Treat.',
+    summary: 'Places Treat counters on Characters and records if they have had a Treat.',
     details:
-      'Effects with "Treat for you!" place Treat counters onto target Characters and mark that Character as having had a Treat (`hadTreat`), unlocking conditional buffs, removal costs, or scaling effects.',
+      'Effects with "Treat for you!" place Treat counters onto target Characters and mark `hadTreat` for the turn or match, enabling conditional buffs and removal costs.',
   },
   {
     id: 'mech-deliver-present',
-    term: 'Deliver Present',
+    term: 'Deliver & Unwrap Present',
     chapter: 'MECHANICS',
     badge: 'BP04 Mechanic',
-    summary: 'Place the top card of your Main Deck onto a Character as a Present.',
+    summary: 'Move the top card of your deck onto a Character as a Present, then unwrap to trigger.',
     details:
-      'Deliver Present moves the top card of your Main Deck onto a target Character as a Present and records that the Character has received a Present (`hadPresent`).',
-  },
-  {
-    id: 'mech-unwrap-present',
-    term: 'Unwrap Present',
-    chapter: 'MECHANICS',
-    badge: 'BP04 Mechanic',
-    summary: 'Move a Present from a Character to the Retirement Area and trigger unwrap watchers.',
-    details:
-      'Unwrapping a Present sends that Present card to the Retirement Area and triggers any abilities that activate when a Present is opened or unwrapped.',
+      'Deliver Present places the top card of your Main Deck onto a Character and marks `hadPresent`. Unwrap Present moves a Present to the Retirement Area and fires any unwrap watchers.',
   },
   {
     id: 'contact-order',
     term: 'Contact Phase & Lane Order',
     chapter: 'COMBAT',
     badge: 'Contact Phase',
-    summary: 'Resolve occupied lanes sequentially (Left → Center → Right) during Contact.',
+    summary: 'Resolve occupied lanes sequentially: Left → Center → Right.',
     details:
-      'Entering the Contact Phase steps through your lanes with Characters that have not yet acted this turn, resolving either a contested Contact against an opposing Character or an uncontested Breakthrough.',
+      'During the Contact Phase, each untapped Character that has not yet acted resolves either a contested Contact against the opposing Character or an uncontested Breakthrough.',
   },
   {
     id: 'contested-clash',
     term: 'Contested Contact & Total Inspiration',
     chapter: 'COMBAT',
     badge: 'Contact Phase',
-    summary: 'Compare total Inspiration (base + passives + items + auras + buffs/debuffs + boosts).',
+    summary: 'Compare total Inspiration (base + passives + items + buffs + Scene boosts).',
     details:
-      'After both players finish their boost decision for the lane, compare total Inspiration: the lower-Inspiration Character retires, and on a tie both Characters retire unless protected by a shield/effect.',
+      'After both players finish their boost window, compare total Inspiration. The lower Character retires. On a tie, both Characters retire unless protected by a shield or prevention effect.',
+    sampleVisual: {
+      label: 'Event Buff Example',
+      imageUrl: R2_CARDS.eventDye,
+      caption: 'Dye Advertisement (SD01D-SPR01) grants +2 Inspiration until end of turn.',
+    },
   },
   {
     id: 'breakthrough-choice',
-    term: 'Breakthrough: Progress Story vs. Intervene Plan',
+    term: 'Breakthrough: Story vs. Intervene',
     chapter: 'COMBAT',
     badge: 'Breakthrough',
-    summary: 'When the opposing lane is empty, advance your Story Stage or Intervene your Rival’s Plan.',
+    summary: 'When the opposing lane is empty, advance your Story or reveal a Rival Plan.',
     details:
-      'An uncontested lane lets you choose Progress Story (subject to the Story Lock rule if the Rival’s corresponding Plan at that stage is still face-down) or Intervene Plan to reveal the Rival’s next face-down Plan.',
+      'Choose Progress Story to advance your Stage (unless blocked by an opposing face-down Plan lock at that stage), or choose Intervene Plan to reveal your Rival’s next face-down Plan.',
   },
   {
     id: 'end-phase-limits',
-    term: 'End Phase Triggers & 10-Card Hand Limit',
+    term: 'End Phase & 10-Card Hand Limit',
     chapter: 'COMBAT',
     badge: 'End Phase',
-    summary: 'Resolve end-of-turn triggers, enforce the 10-card hand limit, and clear temporary modifiers.',
+    summary: 'Resolve delayed triggers, discard down to 10 cards, and clear temporary buffs.',
     details:
-      'During the End Phase, matching delayed triggers resolve first, any hand exceeding 10 cards discards down to 10 into the Retirement Area, temporary Inspiration boosts/debuffs and turn flags clear, and the next turn begins.',
+      'In the End Phase, resolve any matching delayed triggers first. If your Hand has more than 10 cards, discard down to 10 into the Retirement Area. Temporary Inspiration boosts/debuffs expire and the next turn begins.',
   },
 ];
 
-const CHAPTERS: { id: ChapterId; label: string; icon: string; ribbonClass: string }[] = [
-  { id: 'BASICS', label: 'I. Turn & Basics', icon: '✨', ribbonClass: 'ribbon-magic' },
-  { id: 'ZONES', label: 'II. Zones & Cards', icon: '🏰', ribbonClass: 'ribbon-honesty' },
-  { id: 'KEYWORDS', label: 'III. Keywords', icon: '📜', ribbonClass: 'ribbon-kindness' },
-  { id: 'MECHANICS', label: 'IV. Set Mechanics', icon: '🎁', ribbonClass: 'ribbon-laughter' },
-  { id: 'COMBAT', label: 'V. Contact & Story', icon: '⚔️', ribbonClass: 'ribbon-loyalty' },
-  { id: 'INDEX', label: 'Arcane Index', icon: '🔍', ribbonClass: 'ribbon-generosity' },
+const CHAPTERS: { id: ChapterId; label: string; ribbonClass: string }[] = [
+  { id: 'BASICS', label: 'I. Basics', ribbonClass: 'ribbon-magic' },
+  { id: 'ZONES', label: 'II. Zones', ribbonClass: 'ribbon-honesty' },
+  { id: 'KEYWORDS', label: 'III. Keywords', ribbonClass: 'ribbon-kindness' },
+  { id: 'MECHANICS', label: 'IV. Mechanics', ribbonClass: 'ribbon-laughter' },
+  { id: 'COMBAT', label: 'V. Contact', ribbonClass: 'ribbon-loyalty' },
+  { id: 'INDEX', label: 'Full Index', ribbonClass: 'ribbon-generosity' },
 ];
 
 const TURN_STEPS = [
   {
     step: '1. Ready & Untap',
-    detail: 'Untap all tapped Scenes in your Scene Area and all tapped Characters in your Adventure Area, and reset once-per-turn Mane abilities.',
+    detail: 'Untap all tapped Scenes and Characters, and reset once-per-turn Mane abilities.',
   },
   {
     step: '2. Draw & Scene Flip',
-    detail: 'Draw 1 card from your Main Deck and flip 1 Scene from your Scene Deck into your Scene Area (skipped on Turn 1 for the starting player).',
+    detail: 'Draw 1 card and flip 1 Scene from your Scene Deck (skipped on Turn 1 for the first player).',
   },
   {
     step: '3. Main Phase',
-    detail: 'Play Characters, adorn Items, use Events, and activate Mane Character or Adventure abilities.',
+    detail: 'Play Characters, adorn Items, cast Events, and use Mane or Adventure abilities.',
   },
   {
     step: '4. Contact Phase',
-    detail: 'Resolve occupied lanes in order for contested Contact (with Scene Inspiration Boosts) or uncontested Breakthrough (Progress Story or Intervene Plan).',
+    detail: 'Resolve occupied lanes (Left → Center → Right) for Contact or Breakthrough.',
   },
   {
     step: '5. End Phase',
-    detail: 'Resolve end-of-turn triggers, discard down to 10 cards in Hand if needed, clear temporary turn modifiers, and pass the turn.',
+    detail: 'Resolve End Phase triggers, discard down to 10 cards, clear temporary buffs, and pass.',
   },
 ];
 
@@ -242,6 +318,7 @@ export const RulesGlossaryTab: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedEntryId, setSelectedEntryId] = useState<string>(TOME_ENTRIES[0].id);
   const [activeTurnStep, setActiveTurnStep] = useState<number>(2);
+  const [flipDirection, setFlipDirection] = useState<'next' | 'prev'>('next');
 
   const visibleEntries = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -266,7 +343,11 @@ export const RulesGlossaryTab: React.FC = () => {
     );
   }, [visibleEntries, selectedEntryId]);
 
+  const currentChapterIdx = CHAPTERS.findIndex((c) => c.id === activeChapter);
+
   const handleSelectChapter = (chapterId: ChapterId) => {
+    const nextIdx = CHAPTERS.findIndex((c) => c.id === chapterId);
+    setFlipDirection(nextIdx >= currentChapterIdx ? 'next' : 'prev');
     setActiveChapter(chapterId);
     setSearchQuery('');
     const firstInChapter =
@@ -278,36 +359,48 @@ export const RulesGlossaryTab: React.FC = () => {
     }
   };
 
-  const currentChapterIdx = CHAPTERS.findIndex((c) => c.id === activeChapter);
+  const handleSelectEntry = (entryId: string) => {
+    const oldIdx = visibleEntries.findIndex((e) => e.id === activeEntry?.id);
+    const newIdx = visibleEntries.findIndex((e) => e.id === entryId);
+    setFlipDirection(newIdx >= oldIdx ? 'next' : 'prev');
+    setSelectedEntryId(entryId);
+  };
 
   return (
     <div className="storybook-stage">
-      <div className="storybook-ribbons">
+      {/* Cloth Ribbon Bookmarks */}
+      <div className="storybook-ribbons" role="tablist" aria-label="Rulebook Chapters">
         {CHAPTERS.map((chap) => (
           <button
             key={chap.id}
+            role="tab"
+            aria-selected={activeChapter === chap.id && !searchQuery}
             className={`ribbon-bookmark ${chap.ribbonClass} ${
               activeChapter === chap.id && !searchQuery ? 'active' : ''
             }`}
             onClick={() => handleSelectChapter(chap.id)}
           >
-            <span>{chap.icon}</span>
-            <span>{chap.label}</span>
+            {chap.label}
           </button>
         ))}
       </div>
 
+      {/* Aged Leather-Bound Storybook Cover */}
       <div className="storybook-cover">
         <div className="storybook-spread">
-          <div className="storybook-page storybook-page-left page-animate-in" key={`L-${activeChapter}-${searchQuery}`}>
+          {/* LEFT PAGE: Chapter Index & Search */}
+          <section
+            className={`storybook-page storybook-page-left page-flip-${flipDirection}`}
+            key={`L-${activeChapter}-${searchQuery}`}
+          >
             <div>
               <div className="chapter-kicker">
                 {searchQuery
-                  ? 'Arcane Search Results'
+                  ? 'Archive Search'
                   : CHAPTERS[currentChapterIdx]?.label || 'Compendium'}
               </div>
               <h2 className="chapter-title">
-                {searchQuery ? 'Searching the Tome' : 'The Elements of Harmony Rules'}
+                {searchQuery ? 'Matching Entries' : 'Field Guide to Harmony'}
               </h2>
 
               <div className="arcane-search-box">
@@ -316,13 +409,13 @@ export const RulesGlossaryTab: React.FC = () => {
                   className="arcane-search-input"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search rules, keywords, or mechanics (e.g., Present, Treat, Harmony)..."
+                  placeholder="Search rules, keywords, or costs..."
                 />
                 {searchQuery && (
                   <button
                     className="arcane-search-clear"
                     onClick={() => setSearchQuery('')}
-                    title="Clear search"
+                    aria-label="Clear search"
                   >
                     ×
                   </button>
@@ -331,8 +424,8 @@ export const RulesGlossaryTab: React.FC = () => {
 
               {visibleEntries.length === 0 ? (
                 <p className="storybook-prose">
-                  No pages in the royal archives matched <strong>&quot;{searchQuery}&quot;</strong>. Try searching for{' '}
-                  <em>Present</em>, <em>Treat</em>, <em>Pre-Plan</em>, or <em>Breakthrough</em>.
+                  No pages matched <strong>&ldquo;{searchQuery}&rdquo;</strong>. Try{' '}
+                  <em>Harmony</em>, <em>Appear</em>, <em>Breakthrough</em>, or <em>Present</em>.
                 </p>
               ) : (
                 <div className="tome-entry-list">
@@ -340,7 +433,7 @@ export const RulesGlossaryTab: React.FC = () => {
                     <button
                       key={entry.id}
                       className={`tome-entry-btn ${activeEntry?.id === entry.id ? 'selected' : ''}`}
-                      onClick={() => setSelectedEntryId(entry.id)}
+                      onClick={() => handleSelectEntry(entry.id)}
                     >
                       <div className="tome-entry-header">
                         <span className="tome-entry-term">{entry.term}</span>
@@ -353,70 +446,96 @@ export const RulesGlossaryTab: React.FC = () => {
               )}
             </div>
 
-            <div className="storybook-footer">
+            <footer className="storybook-footer">
               <button
                 className="page-turn-btn"
                 disabled={currentChapterIdx <= 0}
                 onClick={() => handleSelectChapter(CHAPTERS[currentChapterIdx - 1].id)}
               >
-                ← Previous Chapter
+                ← Prev Chapter
               </button>
-              <span>Page {currentChapterIdx * 2 + 1}</span>
-            </div>
-          </div>
+              <span className="folio-number">p. {currentChapterIdx * 2 + 1}</span>
+            </footer>
+          </section>
 
-          <div className="storybook-page storybook-page-right page-animate-in" key={`R-${activeEntry?.id}`}>
+          {/* RIGHT PAGE: Illuminated Ruling + Sample R2 Card Plate */}
+          <section
+            className={`storybook-page storybook-page-right page-flip-${flipDirection}`}
+            key={`R-${activeEntry?.id}`}
+          >
             <div>
-              <div className="chapter-kicker">Illuminated Ruling</div>
+              <div className="chapter-kicker">{activeEntry.badge}</div>
               <h2 className="chapter-title">{activeEntry.term}</h2>
 
               <div className="illuminated-scroll-box">
-                <h3>
-                  <span>✨</span> {activeEntry.summary}
-                </h3>
-                <p className="storybook-prose drop-cap" style={{ marginBottom: 0 }}>
-                  {activeEntry.details}
-                </p>
+                <p className="entry-lead">{activeEntry.summary}</p>
+                <p className="storybook-prose drop-cap">{activeEntry.details}</p>
+
+                {activeEntry.sampleVisual && (
+                  <figure className="sample-plate">
+                    <img
+                      src={activeEntry.sampleVisual.imageUrl}
+                      alt={activeEntry.sampleVisual.label}
+                      className="sample-plate-img"
+                      loading="lazy"
+                    />
+                    <figcaption className="sample-plate-meta">
+                      <div className="sample-plate-title">{activeEntry.sampleVisual.label}</div>
+                      <p className="sample-plate-caption">{activeEntry.sampleVisual.caption}</p>
+                      {activeEntry.sampleVisual.callouts && (
+                        <ul className="sample-callout-list">
+                          {activeEntry.sampleVisual.callouts.map((c) => (
+                            <li key={c.badge}>
+                              <span className="sample-callout-badge">{c.badge}</span>
+                              <span>{c.text}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </figcaption>
+                  </figure>
+                )}
 
                 {activeEntry.rulingNote && (
                   <div className="ruling-callout">
-                    <strong>⚖️ Official Judge Ruling:</strong> {activeEntry.rulingNote}
+                    <strong>Judge Ruling:</strong> {activeEntry.rulingNote}
                   </div>
                 )}
 
                 {activeEntry.example && (
                   <div className="example-callout">
-                    <strong>📖 Gameplay Example:</strong> {activeEntry.example}
+                    <strong>Example:</strong> {activeEntry.example}
                   </div>
                 )}
               </div>
 
               <div>
                 <div className="chapter-kicker" style={{ marginBottom: '6px' }}>
-                  Interactive Turn Flow (Click a Phase)
+                  Turn Sequence Reference
                 </div>
                 <div className="turn-stepper-grid">
                   {TURN_STEPS.map((item, idx) => (
-                    <div
+                    <button
+                      type="button"
                       key={item.step}
                       className={`turn-step-card ${activeTurnStep === idx ? 'active' : ''}`}
                       onClick={() => setActiveTurnStep(idx)}
                     >
                       <div className="turn-step-title">
                         <span>{item.step}</span>
-                        <span>{activeTurnStep === idx ? '▾' : '▸'}</span>
+                        <span className="turn-step-caret">{activeTurnStep === idx ? '▾' : '▸'}</span>
                       </div>
                       {activeTurnStep === idx && (
                         <p className="turn-step-desc">{item.detail}</p>
                       )}
-                    </div>
+                    </button>
                   ))}
                 </div>
               </div>
             </div>
 
-            <div className="storybook-footer">
-              <span>Page {currentChapterIdx * 2 + 2}</span>
+            <footer className="storybook-footer">
+              <span className="folio-number">p. {currentChapterIdx * 2 + 2}</span>
               <button
                 className="page-turn-btn"
                 disabled={currentChapterIdx >= CHAPTERS.length - 1}
@@ -424,8 +543,8 @@ export const RulesGlossaryTab: React.FC = () => {
               >
                 Next Chapter →
               </button>
-            </div>
-          </div>
+            </footer>
+          </section>
         </div>
       </div>
     </div>
