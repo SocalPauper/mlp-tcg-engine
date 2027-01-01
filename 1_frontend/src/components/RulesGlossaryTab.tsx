@@ -319,6 +319,8 @@ export const RulesGlossaryTab: React.FC = () => {
   const [selectedEntryId, setSelectedEntryId] = useState<string>(TOME_ENTRIES[0].id);
   const [activeTurnStep, setActiveTurnStep] = useState<number>(2);
   const [flipDirection, setFlipDirection] = useState<'next' | 'prev'>('next');
+  // Mobile single-page state so left & right pages never overlap vertically
+  const [mobilePage, setMobilePage] = useState<'INDEX' | 'DETAIL'>('INDEX');
 
   const visibleEntries = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -350,6 +352,7 @@ export const RulesGlossaryTab: React.FC = () => {
     setFlipDirection(nextIdx >= currentChapterIdx ? 'next' : 'prev');
     setActiveChapter(chapterId);
     setSearchQuery('');
+    setMobilePage('INDEX');
     const firstInChapter =
       chapterId === 'INDEX'
         ? TOME_ENTRIES[0]
@@ -364,6 +367,7 @@ export const RulesGlossaryTab: React.FC = () => {
     const newIdx = visibleEntries.findIndex((e) => e.id === entryId);
     setFlipDirection(newIdx >= oldIdx ? 'next' : 'prev');
     setSelectedEntryId(entryId);
+    setMobilePage('DETAIL');
   };
 
   return (
@@ -387,13 +391,13 @@ export const RulesGlossaryTab: React.FC = () => {
 
       {/* Aged Leather-Bound Storybook Cover */}
       <div className="storybook-cover">
-        <div className="storybook-spread">
+        <div className={`storybook-spread mobile-showing-${mobilePage.toLowerCase()}`}>
           {/* LEFT PAGE: Chapter Index & Search */}
           <section
             className={`storybook-page storybook-page-left page-flip-${flipDirection}`}
             key={`L-${activeChapter}-${searchQuery}`}
           >
-            <div>
+            <div className="page-scroll-body">
               <div className="chapter-kicker">
                 {searchQuery
                   ? 'Archive Search'
@@ -452,9 +456,18 @@ export const RulesGlossaryTab: React.FC = () => {
                 disabled={currentChapterIdx <= 0}
                 onClick={() => handleSelectChapter(CHAPTERS[currentChapterIdx - 1].id)}
               >
-                ← Prev Chapter
+                ← Prev
               </button>
               <span className="folio-number">p. {currentChapterIdx * 2 + 1}</span>
+              <button
+                className="page-turn-btn mobile-only-turn"
+                onClick={() => {
+                  setFlipDirection('next');
+                  setMobilePage('DETAIL');
+                }}
+              >
+                Read Page →
+              </button>
             </footer>
           </section>
 
@@ -463,7 +476,7 @@ export const RulesGlossaryTab: React.FC = () => {
             className={`storybook-page storybook-page-right page-flip-${flipDirection}`}
             key={`R-${activeEntry?.id}`}
           >
-            <div>
+            <div className="page-scroll-body">
               <div className="chapter-kicker">{activeEntry.badge}</div>
               <h2 className="chapter-title">{activeEntry.term}</h2>
 
@@ -535,13 +548,22 @@ export const RulesGlossaryTab: React.FC = () => {
             </div>
 
             <footer className="storybook-footer">
+              <button
+                className="page-turn-btn mobile-only-turn"
+                onClick={() => {
+                  setFlipDirection('prev');
+                  setMobilePage('INDEX');
+                }}
+              >
+                ← Index
+              </button>
               <span className="folio-number">p. {currentChapterIdx * 2 + 2}</span>
               <button
                 className="page-turn-btn"
                 disabled={currentChapterIdx >= CHAPTERS.length - 1}
                 onClick={() => handleSelectChapter(CHAPTERS[currentChapterIdx + 1].id)}
               >
-                Next Chapter →
+                Next →
               </button>
             </footer>
           </section>

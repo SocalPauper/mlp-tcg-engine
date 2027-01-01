@@ -6,7 +6,7 @@
 
 .storybook-stage {
   min-height: calc(100vh - 76px);
-  padding: 26px 16px 52px;
+  padding: 20px 16px 36px;
   background:
     radial-gradient(circle at 50% 0%, rgba(92, 62, 38, 0.35) 0%, rgba(28, 18, 12, 0.94) 70%),
     #1c120c;
@@ -25,7 +25,7 @@
   flex-wrap: wrap;
   justify-content: center;
   gap: 8px;
-  max-width: 1120px;
+  max-width: 1080px;
   width: 100%;
   margin-bottom: -8px;
   z-index: 6;
@@ -37,11 +37,11 @@
   border: 1px solid rgba(255, 240, 200, 0.35);
   border-bottom: none;
   border-radius: 8px 8px 0 0;
-  padding: 9px 16px 14px;
+  padding: 8px 15px 13px;
   font-family: 'Cinzel', Georgia, serif;
   font-weight: 700;
-  font-size: 12px;
-  letter-spacing: 0.6px;
+  font-size: 11.5px;
+  letter-spacing: 0.5px;
   color: #fff6e5;
   cursor: pointer;
   transform: translateY(5px);
@@ -69,14 +69,14 @@
 
 /* Weathered Leather Tome Cover */
 .storybook-cover {
-  max-width: 1180px;
+  max-width: 1100px;
   width: 100%;
   background:
     radial-gradient(circle at 20% 20%, rgba(120, 78, 46, 0.22) 0%, transparent 55%),
     linear-gradient(145deg, #4b2f1d 0%, #2d1b11 55%, #1d110a 100%);
   border: 3px solid #9f7c43;
-  border-radius: 18px;
-  padding: 16px;
+  border-radius: 16px;
+  padding: 14px;
   box-shadow:
     0 28px 65px rgba(0, 0, 0, 0.72),
     inset 0 0 0 1px rgba(255, 224, 160, 0.22),
@@ -86,17 +86,17 @@
   perspective: 1600px;
 }
 
-/* Open Two-Page Worn Parchment Spread */
+/* Open Two-Page Worn Parchment Spread (Proportioned like a real book) */
 .storybook-spread {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  border-radius: 10px;
+  border-radius: 9px;
   background: #ede0c4;
   box-shadow:
     0 10px 28px rgba(0, 0, 0, 0.55),
     0 0 0 1px rgba(92, 66, 38, 0.45);
   position: relative;
-  min-height: 640px;
+  height: min(74vh, 660px);
   overflow: hidden;
   transform-style: preserve-3d;
 }
@@ -108,13 +108,13 @@
   top: 0;
   bottom: 0;
   left: 50%;
-  width: 54px;
+  width: 50px;
   transform: translateX(-50%);
   background: linear-gradient(
     90deg,
     rgba(68, 44, 24, 0) 0%,
     rgba(68, 44, 24, 0.14) 36%,
-    rgba(38, 22, 10, 0.38) 50%,
+    rgba(38, 22, 10, 0.36) 50%,
     rgba(68, 44, 24, 0.14) 64%,
     rgba(68, 44, 24, 0) 100%
   );
@@ -122,16 +122,33 @@
   z-index: 5;
 }
 
-/* Aged Worn Parchment Pages */
+/* Aged Worn Parchment Pages with internal scrolling */
 .storybook-page {
-  padding: 32px 36px 26px;
+  padding: 24px 28px 16px;
   color: #342316;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  height: 100%;
+  min-height: 0;
   position: relative;
   box-sizing: border-box;
   backface-visibility: hidden;
+}
+
+.page-scroll-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 6px;
+}
+
+.page-scroll-body::-webkit-scrollbar {
+  width: 6px;
+}
+
+.page-scroll-body::-webkit-scrollbar-thumb {
+  background: rgba(162, 126, 76, 0.55);
+  border-radius: 6px;
 }
 
 .storybook-page-left {
@@ -151,12 +168,12 @@
 
 /* Smooth 3D Page-Flip Animations */
 .page-flip-next {
-  animation: flipPageNext 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: flipPageNext 0.38s cubic-bezier(0.22, 1, 0.36, 1);
   transform-origin: left center;
 }
 
 .page-flip-prev {
-  animation: flipPagePrev 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: flipPagePrev 0.38s cubic-bezier(0.22, 1, 0.36, 1);
   transform-origin: right center;
 }
 
@@ -185,66 +202,66 @@
 /* Typography & Illuminated Headings */
 .chapter-kicker {
   font-family: 'Nunito', sans-serif;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 800;
   text-transform: uppercase;
-  letter-spacing: 1.8px;
+  letter-spacing: 1.7px;
   color: #7c5228;
-  margin-bottom: 4px;
+  margin-bottom: 3px;
 }
 
 .chapter-title {
   font-family: 'Cinzel', Georgia, serif;
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 800;
   color: #2f1d12;
-  margin: 0 0 12px;
+  margin: 0 0 10px;
   line-height: 1.25;
   border-bottom: 2px solid rgba(145, 108, 56, 0.45);
-  padding-bottom: 9px;
+  padding-bottom: 8px;
 }
 
 .entry-lead {
   font-family: 'Nunito', sans-serif;
-  font-size: 14.5px;
+  font-size: 13.5px;
   font-weight: 800;
   color: #5b3216;
-  margin: 0 0 10px;
-  line-height: 1.4;
+  margin: 0 0 8px;
+  line-height: 1.38;
 }
 
 .drop-cap::first-letter {
   float: left;
   font-family: 'Cinzel', Georgia, serif;
-  font-size: 40px;
+  font-size: 34px;
   line-height: 0.86;
-  padding: 3px 9px 1px 0;
+  padding: 2px 8px 1px 0;
   color: #7a2e22;
   font-weight: 800;
 }
 
 .storybook-prose {
-  font-size: 14.5px;
-  line-height: 1.65;
+  font-size: 13.5px;
+  line-height: 1.58;
   color: #362519;
-  margin: 0 0 14px;
+  margin: 0 0 10px;
 }
 
 /* Archive Search Input */
 .arcane-search-box {
   position: relative;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
 }
 
 .arcane-search-input {
   width: 100%;
-  padding: 9px 36px 9px 13px;
+  padding: 8px 34px 8px 12px;
   border-radius: 8px;
   border: 1.5px solid #bfa47a;
   background: rgba(255, 251, 240, 0.85);
   color: #2f1d12;
   font-family: 'Nunito', sans-serif;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 700;
   box-sizing: border-box;
   box-shadow: inset 0 2px 4px rgba(92, 62, 32, 0.12);
@@ -258,15 +275,15 @@
 
 .arcane-search-clear {
   position: absolute;
-  right: 9px;
+  right: 8px;
   top: 50%;
   transform: translateY(-50%);
   background: #e8d8b7;
   border: none;
   color: #5b3216;
   border-radius: 50%;
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   font-weight: 900;
   cursor: pointer;
 }
@@ -275,19 +292,7 @@
 .tome-entry-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  max-height: 410px;
-  overflow-y: auto;
-  padding-right: 6px;
-}
-
-.tome-entry-list::-webkit-scrollbar {
-  width: 6px;
-}
-
-.tome-entry-list::-webkit-scrollbar-thumb {
-  background: #b99a6b;
-  border-radius: 6px;
+  gap: 7px;
 }
 
 .tome-entry-btn {
@@ -295,7 +300,7 @@
   background: rgba(255, 250, 238, 0.58);
   border: 1.5px solid rgba(162, 126, 76, 0.38);
   border-radius: 8px;
-  padding: 10px 13px;
+  padding: 9px 12px;
   cursor: pointer;
   transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
 }
@@ -317,21 +322,21 @@
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-  margin-bottom: 3px;
+  margin-bottom: 2px;
 }
 
 .tome-entry-term {
   font-family: 'Cinzel', Georgia, serif;
   font-weight: 700;
-  font-size: 13.5px;
+  font-size: 13px;
   color: #2f1d12;
 }
 
 .tome-entry-badge {
   font-family: 'Nunito', sans-serif;
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 800;
-  padding: 2px 8px;
+  padding: 2px 7px;
   border-radius: 999px;
   background: #e5d2ad;
   color: #5b3216;
@@ -340,37 +345,37 @@
 
 .tome-entry-preview {
   font-family: 'Nunito', sans-serif;
-  font-size: 12px;
+  font-size: 11.5px;
   color: #5c4532;
   margin: 0;
-  line-height: 1.38;
+  line-height: 1.35;
 }
 
 /* Right Page Content Frame */
 .illuminated-scroll-box {
   background: rgba(255, 251, 242, 0.72);
   border: 1.5px solid rgba(154, 118, 66, 0.45);
-  border-radius: 10px;
-  padding: 18px 20px;
-  margin-bottom: 16px;
+  border-radius: 9px;
+  padding: 14px 16px;
+  margin-bottom: 12px;
   box-shadow: inset 0 0 18px rgba(138, 102, 56, 0.08);
 }
 
 /* Sample R2 Card Illustration Plate */
 .sample-plate {
   display: grid;
-  grid-template-columns: 112px 1fr;
-  gap: 14px;
+  grid-template-columns: 96px 1fr;
+  gap: 12px;
   align-items: center;
-  margin: 14px 0 4px;
-  padding: 12px;
+  margin: 10px 0 4px;
+  padding: 10px;
   background: rgba(235, 220, 189, 0.55);
   border: 1.5px dashed rgba(138, 98, 52, 0.55);
   border-radius: 8px;
 }
 
 .sample-plate-img {
-  width: 112px;
+  width: 96px;
   aspect-ratio: 5 / 7;
   object-fit: cover;
   border-radius: 6px;
@@ -381,7 +386,7 @@
 
 .sample-plate-title {
   font-family: 'Cinzel', Georgia, serif;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 700;
   color: #4b2416;
   margin-bottom: 2px;
@@ -389,10 +394,10 @@
 
 .sample-plate-caption {
   font-family: 'Nunito', sans-serif;
-  font-size: 12px;
+  font-size: 11.5px;
   color: #4f3a29;
-  margin: 0 0 8px;
-  line-height: 1.35;
+  margin: 0 0 6px;
+  line-height: 1.32;
 }
 
 .sample-callout-list {
@@ -407,9 +412,9 @@
 .sample-callout-list li {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   font-family: 'Nunito', sans-serif;
-  font-size: 11.5px;
+  font-size: 11px;
   color: #362519;
 }
 
@@ -417,8 +422,8 @@
   background: #7a2e22;
   color: #fff6e5;
   font-weight: 800;
-  font-size: 10px;
-  padding: 2px 7px;
+  font-size: 9.5px;
+  padding: 2px 6px;
   border-radius: 4px;
   white-space: nowrap;
 }
@@ -426,33 +431,33 @@
 /* Ruling & Example Notes */
 .ruling-callout {
   background: rgba(122, 46, 34, 0.08);
-  border-left: 3.5px solid #7a2e22;
+  border-left: 3px solid #7a2e22;
   border-radius: 0 6px 6px 0;
-  padding: 10px 13px;
-  margin-top: 12px;
+  padding: 8px 11px;
+  margin-top: 10px;
   font-family: 'Nunito', sans-serif;
-  font-size: 12.5px;
+  font-size: 12px;
   color: #3e2017;
-  line-height: 1.48;
+  line-height: 1.42;
 }
 
 .example-callout {
   background: rgba(178, 128, 38, 0.12);
-  border-left: 3.5px solid #9c6b1c;
+  border-left: 3px solid #9c6b1c;
   border-radius: 0 6px 6px 0;
-  padding: 10px 13px;
-  margin-top: 9px;
+  padding: 8px 11px;
+  margin-top: 8px;
   font-family: 'Nunito', sans-serif;
-  font-size: 12.5px;
+  font-size: 12px;
   color: #3f2b14;
-  line-height: 1.48;
+  line-height: 1.42;
 }
 
 /* Turn Sequence Stepper */
 .turn-stepper-grid {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
 }
 
 .turn-step-card {
@@ -461,7 +466,7 @@
   background: rgba(255, 250, 238, 0.65);
   border: 1.5px solid rgba(162, 126, 76, 0.35);
   border-radius: 7px;
-  padding: 9px 13px;
+  padding: 8px 11px;
   cursor: pointer;
   transition: background 0.16s ease, border-color 0.16s ease;
 }
@@ -474,7 +479,7 @@
 .turn-step-title {
   font-family: 'Nunito', sans-serif;
   font-weight: 800;
-  font-size: 13px;
+  font-size: 12.5px;
   color: #2f1d12;
   display: flex;
   justify-content: space-between;
@@ -487,24 +492,26 @@
 
 .turn-step-desc {
   font-family: 'Nunito', sans-serif;
-  font-size: 12.5px;
+  font-size: 12px;
   color: #4d3826;
   margin: 4px 0 0;
-  line-height: 1.42;
+  line-height: 1.38;
 }
 
 /* Page Footer & Turn Buttons */
 .storybook-footer {
+  flex: 0 0 auto;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding-top: 12px;
-  margin-top: 14px;
+  padding-top: 10px;
+  margin-top: 10px;
   border-top: 1px solid rgba(145, 108, 56, 0.35);
   font-family: 'Cinzel', Georgia, serif;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 700;
   color: #6b4e31;
+  gap: 8px;
 }
 
 .page-turn-btn {
@@ -512,13 +519,14 @@
   color: #fff6e5;
   border: 1px solid #c9a15a;
   border-radius: 6px;
-  padding: 7px 14px;
+  padding: 6px 13px;
   font-family: 'Cinzel', Georgia, serif;
   font-weight: 700;
-  font-size: 11.5px;
+  font-size: 11px;
   letter-spacing: 0.4px;
   cursor: pointer;
   transition: transform 0.16s ease, filter 0.16s ease, opacity 0.16s ease;
+  white-space: nowrap;
 }
 
 .page-turn-btn:hover:not(:disabled) {
@@ -531,52 +539,75 @@
   cursor: not-allowed;
 }
 
-/* Responsive Single-Page Stack on Tablets & Mobile */
+.mobile-only-turn {
+  display: none;
+}
+
+/* =========================================================================
+   MOBILE SINGLE-PAGE FLIP VIEW (Zero Vertical Overlap)
+   ========================================================================= */
+
 @media (max-width: 920px) {
   .storybook-stage {
-    padding: 16px 10px 42px;
+    padding: 12px 10px 28px;
+    min-height: calc(100dvh - 56px);
   }
 
   .storybook-ribbons {
-    gap: 5px;
-    padding: 0 6px;
+    gap: 4px;
+    padding: 0 4px;
   }
 
   .ribbon-bookmark {
-    padding: 8px 10px 11px;
-    font-size: 10.5px;
+    padding: 7px 9px 10px;
+    font-size: 10px;
   }
 
   .storybook-cover {
-    padding: 10px;
-    border-radius: 14px;
+    padding: 8px;
+    border-radius: 12px;
   }
 
   .storybook-spread {
-    grid-template-columns: 1fr;
-    min-height: auto;
+    display: block;
+    height: auto;
+    min-height: 0;
+    overflow: hidden;
   }
 
   .storybook-spread::after {
     display: none;
   }
 
-  .storybook-page-left {
+  .storybook-page {
+    height: auto;
+    max-height: 76dvh;
+    padding: 18px 14px 14px;
     border-right: none;
-    border-bottom: 2px dashed rgba(138, 98, 52, 0.45);
+    border-bottom: none;
   }
 
-  .storybook-page {
-    padding: 20px 16px 18px;
+  /* Show exactly one page at a time on mobile */
+  .storybook-spread.mobile-showing-index .storybook-page-right {
+    display: none;
+  }
+
+  .storybook-spread.mobile-showing-detail .storybook-page-left {
+    display: none;
+  }
+
+  .mobile-only-turn {
+    display: inline-flex;
+    align-items: center;
   }
 
   .sample-plate {
-    grid-template-columns: 88px 1fr;
+    grid-template-columns: 82px 1fr;
     gap: 10px;
   }
 
   .sample-plate-img {
-    width: 88px;
+    width: 82px;
   }
 }
 
